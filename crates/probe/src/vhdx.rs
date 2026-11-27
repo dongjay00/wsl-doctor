@@ -52,8 +52,9 @@ fn find_vhdx(sys: &System, env: &WslEnv) -> Result<VhdxInfo, ProbeError> {
     )?;
     let base = parse_lxss(&json)?
         .into_iter()
-        .find(|entry| entry.name.eq_ignore_ascii_case(distro))
-        .map(|entry| entry.base)
+        .filter_map(|entry| Some((entry.name?, entry.base?)))
+        .find(|(name, _)| name.eq_ignore_ascii_case(distro))
+        .map(|(_, base)| base)
         .ok_or_else(|| {
             ProbeError::NotApplicable(format!("distribution `{distro}` is not in the registry"))
         })?;
@@ -67,12 +68,14 @@ fn find_vhdx(sys: &System, env: &WslEnv) -> Result<VhdxInfo, ProbeError> {
     Ok(VhdxInfo { path, file_size })
 }
 
+/// Fields are optional: a broken registration may lack them, and must not
+/// make the whole list unparsable.
 #[derive(Deserialize)]
 struct LxssEntry {
     #[serde(rename = "Name")]
-    name: String,
+    name: Option<String>,
     #[serde(rename = "Base")]
-    base: String,
+    base: Option<String>,
 }
 
 /// `ConvertTo-Json` emits a bare object for one item and an array for several.
@@ -233,6 +236,23 @@ mod tests {
 
         assert!(matches!(probed, Probed::Unavailable { .. }));
         assert!(runner.calls().is_empty());
+    }
+
+    #[test]
+    fn entries_with_null_fields_do_not_hide_the_current_distro() {
+        // A half-installed or broken registration can lack DistributionName/BasePath.
+        let json = format!(
+            r#"[{{"Name":null,"Base":null}},{{"Name":"broken","Base":null}},{}]"#,
+            LXSS_SINGLE.trim()
+        );
+        let runner = FakeRunner::new()
+            .with_stdout(&query_key(), &json)
+            .with_stdout(&wslpath_key(UBUNTU_VHDX_WIN), UBUNTU_VHDX_WSL);
+        let fs = FakeFs::new().with_len(UBUNTU_VHDX_WSL, GIB);
+
+        let probed = vhdx(&fake_system(fs, runner), &wsl2("Ubuntu-24.04"));
+
+        assert!(matches!(probed, Probed::Ok(_)), "{probed:?}");
     }
 
     #[test]
