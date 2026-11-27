@@ -270,15 +270,15 @@ Plan: tasks/plan.md
 **Estimated scope:** Medium
 
 ### Checkpoint C: doctor 완료
-- [ ] spec Success Criteria 1–10 전부 충족
-- [ ] 라이브러리 코드에 `unwrap()`/`expect()` 없음
-- [ ] Definition of Done 확인 (README 포함)
-- [ ] 사람 리뷰 → `/review`
+- [x] spec Success Criteria 1–10 전부 충족
+- [x] 라이브러리 코드에 `unwrap()`/`expect()` 없음
+- [x] Definition of Done 확인 (README 포함, LICENSE 추가)
+- [x] 사람 리뷰 → `/review` (Request changes → 수정 → 재리뷰 Approve)
 
 ---
 
 ## Carried over (from probe)
-- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope. doctor 작업과 독립이므로 원하는 시점에 별도로 진행
+- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — **remedy todo의 Carried over로 다시 이관 (2026-11-27)**
 
 ---
 
