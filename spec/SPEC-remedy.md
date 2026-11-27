@@ -87,7 +87,7 @@ pub trait Executor {
 - 셸을 거치지 않는다. 모든 명령은 인자 배열로 실행하고, 사용자·시스템에서 온 값을 셸 문자열에 넣지 않는다.
 
 ## Journal (기록과 되돌리기)
-- 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`).
+- 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`). 디렉터리는 0700, `journal.jsonl`은 0600(steps에 `.wslconfig` 내용이 들어갈 수 있어서 — Checkpoint A 후 결정, 기존 파일도 다음 기록 때 0600으로 바꾼다).
   - `journal.jsonl` — 추가만 하는 이벤트 로그. 한 줄에 이벤트 하나: `pending`(steps 포함) → `applied` / `failed` → `undone`. 한 수정의 현재 상태는 그 id의 마지막 이벤트다.
   - **백업은 `pending` 이벤트 안의 steps다.** 각 Step이 바꾸기 전 상태(`from`, `before`)와 쓸 내용(`to`, `after`)을 들고 있으므로 별도 백업 파일을 두지 않는다(Task 3 결정: 저장 위치가 하나라 백업과 기록이 어긋날 수 없다).
 - **`pending` 이벤트가 디스크에 저장된 뒤에만 적용한다.** 저장이 실패하면 아무것도 바꾸지 않는다.

@@ -4,7 +4,7 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,8 +117,14 @@ impl Journal {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600) // a new file is private; the steps may hold .wslconfig contents
             .open(&path)
             .map_err(err)?;
+        // A file created by an older version (or by hand) is made private too.
+        let private = std::fs::Permissions::from_mode(0o600);
+        if file.metadata().map_err(err)?.permissions().mode() & 0o777 != 0o600 {
+            file.set_permissions(private).map_err(err)?;
+        }
         file.write_all(line.as_bytes()).map_err(err)?;
         file.sync_all().map_err(err)
     }
@@ -213,6 +219,40 @@ mod tests {
 
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
+    }
+
+    #[test]
+    fn the_journal_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+
+        journal.append(&pending(1)).unwrap();
+
+        let mode = std::fs::metadata(journal.path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn an_existing_world_readable_journal_is_made_private_on_the_next_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        std::fs::write(journal.path(), "").unwrap();
+        std::fs::set_permissions(journal.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        journal.append(&pending(1)).unwrap();
+
+        let mode = std::fs::metadata(journal.path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]
