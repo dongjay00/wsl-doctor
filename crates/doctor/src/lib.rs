@@ -8,7 +8,7 @@ mod finding;
 pub mod render;
 mod report;
 
-pub use checks::{Check, GitAutocrlf, MntCRepo, Outcome, VhdxBloat, all_checks};
+pub use checks::{Check, GitAutocrlf, MntCRepo, Outcome, VhdxBloat, WslconfigMemory, all_checks};
 pub use finding::{Evidence, EvidenceValue, Finding, Fix, Severity, unavailable_reason};
 pub use report::Report;
 

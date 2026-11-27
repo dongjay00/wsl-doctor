@@ -87,8 +87,10 @@ expression: "render_json(&sample_report(), &healthy_snapshot()).unwrap()"
     "wslconfig": {
       "status": "ok",
       "value": {
+        "experimental": {
+          "automemoryreclaim": "gradual"
+        },
         "wsl2": {
-          "automemoryreclaim": "gradual",
           "memory": "8GB"
         }
       }

@@ -23,6 +23,36 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         })
     };
     match (lang, check_id, outcome) {
+        (Lang::En, "wslconfig-memory", "reclaim-disabled") => msg(
+            "Automatic memory reclaim is disabled, so WSL keeps cached memory instead of returning it to Windows.",
+            Some("autoMemoryReclaim = {reclaim}"),
+            Some("Remove the setting or set it to gradual (wsl-doctor fix wslconfig-memory)."),
+        ),
+        (Lang::En, "wslconfig-memory", "no-memory-limit") => msg(
+            "No memory limit is set for WSL, so it may use up to half of Windows memory.",
+            None,
+            Some("Set memory under [wsl2] in .wslconfig (wsl-doctor fix wslconfig-memory)."),
+        ),
+        (Lang::En, "wslconfig-memory", "ok") => msg(
+            "WSL memory settings look fine.",
+            Some("memory = {memory}"),
+            None,
+        ),
+        (Lang::Ko, "wslconfig-memory", "reclaim-disabled") => msg(
+            "메모리 자동 회수가 꺼져 있어서 WSL이 캐시 메모리를 Windows에 돌려주지 않습니다.",
+            Some("autoMemoryReclaim = {reclaim}"),
+            Some("이 설정을 지우거나 gradual로 바꾸세요 (wsl-doctor fix wslconfig-memory)."),
+        ),
+        (Lang::Ko, "wslconfig-memory", "no-memory-limit") => msg(
+            "WSL 메모리 상한이 설정되어 있지 않아 Windows 메모리의 절반까지 쓸 수 있습니다.",
+            None,
+            Some(".wslconfig의 [wsl2]에 memory를 설정하세요 (wsl-doctor fix wslconfig-memory)."),
+        ),
+        (Lang::Ko, "wslconfig-memory", "ok") => msg(
+            "WSL 메모리 설정에 문제가 없습니다.",
+            Some("memory = {memory}"),
+            None,
+        ),
         (Lang::En, "vhdx-bloat", "bloated") => msg(
             "The WSL disk file is {slack} larger than the space in use.",
             Some("file {vhdx_file_size}, used {root_disk_used} ({ratio})"),

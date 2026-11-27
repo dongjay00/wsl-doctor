@@ -3,10 +3,12 @@
 mod git_autocrlf;
 mod mnt_c_repo;
 mod vhdx_bloat;
+mod wslconfig_memory;
 
 pub use git_autocrlf::GitAutocrlf;
 pub use mnt_c_repo::MntCRepo;
 pub use vhdx_bloat::VhdxBloat;
+pub use wslconfig_memory::WslconfigMemory;
 
 use probe::StaticSnapshot;
 
@@ -55,6 +57,7 @@ pub(crate) fn assert_declared(check: &dyn Check, finding: &Finding) {
 pub fn all_checks() -> Vec<Box<dyn Check>> {
     vec![
         Box::new(MntCRepo),
+        Box::new(WslconfigMemory),
         Box::new(GitAutocrlf),
         Box::new(VhdxBloat),
     ]
@@ -92,7 +95,7 @@ pub(crate) fn healthy_snapshot() -> StaticSnapshot {
         }),
         windows_profile: Probed::Ok("/mnt/c/Users/user".into()),
         wslconfig: Probed::Ok(Some(WslConfig::parse(
-            "[wsl2]\nmemory=8GB\nautoMemoryReclaim=gradual\n",
+            "[wsl2]\nmemory=8GB\n[experimental]\nautoMemoryReclaim=gradual\n",
         ))),
         vhdx: Probed::Ok(VhdxInfo {
             path: "/mnt/c/Users/user/AppData/Local/wsl/x/ext4.vhdx".into(),

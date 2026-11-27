@@ -189,14 +189,20 @@ Plan: tasks/plan.md
 
 ## Task 7: `wslconfig-memory`
 
-**Description:** `[wsl2] autoMemoryReclaim`이 `gradual`/`dropcache`(대소문자 무시)가 아니면 Warn/`no-memory-reclaim`. 그건 괜찮은데 `[wsl2] memory`가 없으면 Info/`no-memory-limit`. 파일 없음(`Ok(None)`)은 Warn. reclaim 판단을 `page-cache`가 재사용할 함수로 둔다. fix는 `WindowsScript`.
+**Description:** ~~`[wsl2] autoMemoryReclaim`이 `gradual`/`dropcache`가 아니면 Warn~~ → **공식 문서 확인 후 변경(spec `a4db4b2`):** `[experimental]`(없으면 `[wsl2]`) `autoMemoryReclaim`이 `disabled`일 때만 Warn/`reclaim-disabled`. 아니면서 `[wsl2] memory`가 없으면 Info/`no-memory-limit`. 파일 없음(`Ok(None)`)은 Info. reclaim 판단을 `page-cache`가 재사용할 함수로 둔다. fix는 `WindowsScript`.
 
 **Acceptance criteria:**
-- [ ] reclaim 값별(`gradual`, `DropCache`, `disabled`, 빈 값, 없음) 테스트, 파일 없음 → Warn, `Unavailable` → Unknown
-- [ ] memory 상한 없음 → Info, 둘 다 있음 → Ok
-- [ ] 두 언어 문구, 완전성 테스트 통과
+- [x] reclaim 값별(`disabled`, `Disabled`, `gradual`, `dropCache`, 알 수 없는 값, 빈 값, 없음) 테스트, `[experimental]`이 `[wsl2]`보다 우선, 파일 없음 → Info, `Unavailable` → Unknown
+- [x] memory 상한 없음 → Info, 둘 다 괜찮음 → Ok, 이 PC의 실제 `.wslconfig` fixture → Ok
+- [x] 두 언어 문구, 완전성 테스트 통과
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (doctor 61, probe 99)
+
+**Status:** ✅ done
+- 구현 전 공식 문서 확인(https://learn.microsoft.com/en-us/windows/wsl/wsl-config, 2026-10-16): 섹션은 `[experimental]`, 기본값 `dropCache`, 알 수 없는 값도 `dropCache`처럼 동작. spec의 `[wsl2]`·"없으면 꺼짐" 가정이 틀려서 사람 결정을 받아 spec부터 수정. 개발 PC WSL 2.7.10.0.
+- `healthy_snapshot()`의 reclaim을 `[experimental]`로 옮김 → JSON 스냅샷의 embedded snapshot 부분만 바뀐 것을 diff로 확인하고 갱신.
+- 실제 실행: `wslconfig-memory` Ok(`memory = 12GB`), Warn은 `vhdx-bloat`만, exit 1.
+- 덤으로 관찰: `wsl.exe --version`의 한국어 라벨이 `���`로 깨짐 — Windows 명령 출력이 CP949라는 실증(probe 리뷰 R1 근거).
 
 **Dependencies:** Task 3, Task 4
 
@@ -206,11 +212,11 @@ Plan: tasks/plan.md
 
 ## Task 8: `page-cache`
 
-**Description:** (Cached + Buffers + SReclaimable) ÷ MemTotal ≥ 30% 이고 reclaim이 켜져 있지 않으면 Warn/`large-cache`/`Fix::InWsl`. `.wslconfig`가 `Unavailable`이면 reclaim 여부를 모르므로 Unknown.
+**Description:** (Cached + Buffers + SReclaimable) ÷ MemTotal ≥ 30% 이고 reclaim이 **꺼져 있으면**(`reclaim_disabled`, 즉 명시적 `disabled`) Warn/`large-cache`/`Fix::InWsl`. `.wslconfig`가 `Unavailable`이면 reclaim 여부를 모르므로 Unknown.
 
 **Acceptance criteria:**
-- [ ] 30% 경계 3지점 테스트, 30% 이상이지만 reclaim 켜짐 → Ok
-- [ ] `memory` 또는 `wslconfig`가 `Unavailable` → Unknown, `wslconfig`가 `Ok(None)`(파일 없음) → reclaim 꺼짐으로 판정
+- [ ] 30% 경계 3지점 테스트(reclaim `disabled` 상태에서), 30% 이상이지만 reclaim 켜짐(설정 없음 포함) → Ok
+- [ ] `memory` 또는 `wslconfig`가 `Unavailable` → Unknown, `wslconfig`가 `Ok(None)`(파일 없음) → reclaim 켜짐(기본값)으로 판정 → Ok
 - [ ] 두 언어 문구 (evidence: 캐시 크기, 전체, 비율), 완전성 테스트 통과
 
 **Verification:**
@@ -225,7 +231,7 @@ Plan: tasks/plan.md
 
 ### Checkpoint B: 점검 5개
 - [ ] Success Criteria 1, 3 충족
-- [ ] Success Criteria 6: 이 PC에서 page-cache·wslconfig-memory·vhdx-bloat Warn, mnt-c-repo·git-autocrlf Ok, 종료 코드 1 (실측값 기록)
+- [ ] Success Criteria 6: 이 PC에서 vhdx-bloat만 Warn, 나머지 Ok, 종료 코드 1 (실측값 기록) — Task 7에서 spec 변경
 - [ ] 사람 리뷰: 실제 리포트
 
 ---
