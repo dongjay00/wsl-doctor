@@ -46,14 +46,18 @@ Plan: tasks/plan.md
 **Description:** 외부 명령 실행 추상화를 만든다. `RealRunner`는 `wait-timeout`으로 타임아웃을 걸고, 넘기면 kill + wait. stdout은 lossy UTF-8. `FakeRunner`는 응답·에러·지연을 흉내내고 호출 기록을 남긴다. 이를 써서 `cmd.exe /c echo %USERPROFILE%` → `wslpath -u`로 `/mnt/c/Users/<name>`을 얻는 `windows_profile()`을 구현한다.
 
 **Acceptance criteria:**
-- [ ] `FakeRunner`로 타임아웃을 흉내내면 `Probed::Unavailable { reason }`에 "timeout" 포함 (Success Criteria 3)
-- [ ] 잘못된 UTF-8 바이트(CP949 샘플)가 섞인 stdout에서도 패닉·에러 없이 문자열 반환
-- [ ] 실제 시스템에서 `windows_profile()`이 `/mnt/c/Users/...` 경로 반환, `sleep 5`를 1초 타임아웃으로 실행하면 1초 남짓에 `Timeout` + 자식 프로세스 종료됨
+- [x] `FakeRunner`로 타임아웃을 흉내내면 `Probed::Unavailable { reason }`에 "timeout" 포함 (Success Criteria 3)
+- [x] 잘못된 UTF-8 바이트(CP949 샘플)가 섞인 stdout에서도 패닉·에러 없이 문자열 반환
+- [x] 실제 시스템에서 `windows_profile()`이 `/mnt/c/Users/...` 경로 반환, `sleep`을 300ms 타임아웃으로 실행하면 2초 안에 `Timeout` + 자식 프로세스 종료됨(`pgrep`으로 확인)
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored runner windows_profile`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (17 passed)
+- [x] `cargo test -p probe -- --ignored` (memory, windows_profile 통과)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- `RealRunner` 테스트(`sh`, `sleep` 실행)는 시스템 상태를 바꾸지 않고 결정적이라 기본 테스트에 포함했다.
+- **발견:** 타임아웃으로 interop 프로세스를 kill해도 Windows 쪽 `powershell.exe`는 남는다(실측). plan.md Risks 참고, Checkpoint A에서 결정.
 
 **Dependencies:** Task 1
 

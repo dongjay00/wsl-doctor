@@ -1,5 +1,6 @@
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProbeError {
@@ -16,6 +17,22 @@ pub enum ProbeError {
     },
     #[error("{what}: cannot parse line `{line}`")]
     Parse { what: &'static str, line: String },
+    #[error("cannot run `{program}`: {source}")]
+    Spawn {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("`{program}` timeout after {after:?}")]
+    Timeout { program: String, after: Duration },
+    #[error("`{program}` exited with {status:?}: {stderr}")]
+    CommandFailed {
+        program: String,
+        status: Option<i32>,
+        stderr: String,
+    },
+    #[error("{what}: unexpected output `{output}`")]
+    UnexpectedOutput { what: &'static str, output: String },
 }
 
 /// Outcome of a single probe. One unavailable item never fails a whole snapshot.

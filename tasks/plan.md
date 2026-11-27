@@ -34,7 +34,7 @@ T1 workspace + Fs + Probed + fakes + memory
 
 ### Phase 1: Foundation (아키텍처 관통 + 가장 위험한 외부 명령)
 - [x] Task 1: workspace 골격과 `memory()` 세로 조각
-- [ ] Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
+- [x] Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
 
 ### Checkpoint A: Foundation
 - [ ] `cargo test --workspace`, clippy, fmt 통과
@@ -73,7 +73,7 @@ T1 workspace + Fs + Probed + fakes + memory
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | `powershell.exe` 첫 실행(콜드 스타트)이 3초를 넘김 | Med | Task 3에서 콜드/웜 각각 실측. 넘으면 타임아웃 값 조정을 spec 변경으로 제안 |
-| 타임아웃 후 자식 프로세스(`powershell.exe`)가 Windows 쪽에 남음 | Med | Task 2에서 kill 후 `wait()`까지 하는지 테스트. Windows 쪽 잔존은 실측으로 확인 |
+| 타임아웃 후 자식 프로세스(`powershell.exe`)가 Windows 쪽에 남음 | Med | **확인됨 (Task 2, 2026-11-27):** WSL 쪽 interop 프로세스를 SIGKILL해도 Windows 쪽 `powershell.exe`는 계속 실행된다. Linux 쪽 자식은 kill+reap된다(테스트로 보장). Windows 쪽 처리 방식은 Checkpoint A에서 결정 |
 | 레지스트리 출력 형식이 배포판마다 다름(`\\?\` 접두어 등) | Med | 실측 출력(Ubuntu + docker-desktop) 두 형식을 fixture로 |
 | `/proc/<pid>/status` 읽는 도중 프로세스 소멸 | Low | NotFound/ESRCH를 건너뛰는 fake 테스트(Task 9) |
 | 실측 시간 테스트(≤3s, ≤50ms)가 부하 상황에서 흔들림 | Low | `#[ignore]` 실제 시스템 테스트로만 두고 기본 테스트에서 제외 |
