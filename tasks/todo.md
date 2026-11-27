@@ -207,7 +207,7 @@ Plan: tasks/plan.md
 
 **Status:** ✅ done
 - 계획 변경: 스냅샷 테스트를 `tests/static_snapshot.rs` 대신 `src/snapshot.rs` 단위 테스트로 둠(fake를 쓰려면 통합 테스트에 `testing` feature 설정이 필요해서). 스냅샷 파일은 `src/snapshots/`.
-- **발견 (디버깅):** 실제 시스템 테스트를 병렬로 돌리면 Windows interop 호출이 몰려 `powershell.exe`가 3초 타임아웃을 넘긴다(3회 중 3회 일부 실패). 단독 ~320ms, 직렬 8/8 통과. 앱은 순차 호출이므로 테스트 명령을 `--test-threads=1`로 변경(capability map). **제품 타임아웃 값은 바꾸지 않음** → Checkpoint C에서 3초 유지로 결정.
+- **발견 (디버깅):** 실제 시스템 테스트를 병렬로 돌리면 Windows interop 호출이 몰려 `powershell.exe`가 3초 타임아웃을 넘긴다(3회 중 3회 일부 실패). 단독 ~320ms, 직렬 8/8 통과. 앱은 순차 호출이므로 테스트 명령을 `--test-threads=1`로 변경(capability map). ⚠️ **Task 8에서 정정:** 직렬에서도 드물게 발생한다(아래 Task 8 발견 참고) — 병렬은 빈도를 높일 뿐 원인이 아니었다. **제품 타임아웃 값은 바꾸지 않음** → Checkpoint C에서 3초 유지로 결정.
 
 **Dependencies:** Task 1–6
 
@@ -232,13 +232,17 @@ Plan: tasks/plan.md
 **Description:** `/proc/stat` 첫 줄을 `CpuSample`로 파싱하고, 두 샘플 사이의 사용률(0.0–100.0)을 계산한다. 전체 합산만(코어별은 Deferred).
 
 **Acceptance criteria:**
-- [ ] fixture 두 개(t0, t1)로 계산한 사용률이 손계산 값과 일치
-- [ ] 카운터가 같으면 0.0, 카운터가 줄어든 이상한 입력에서도 0.0–100.0 범위 유지(패닉 없음)
-- [ ] 깨진 입력 → `Unavailable`
+- [x] fixture 두 개(t0, t1)로 계산한 사용률이 손계산 값과 일치 (31/405 = 7.654%)
+- [x] 카운터가 같으면 0.0, 카운터가 줄어든 이상한 입력에서도 0.0–100.0 범위 유지(패닉 없음)
+- [x] 깨진 입력 → `Unavailable`
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (72 passed)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- 실제 시스템 확인: 같은 2초 구간에서 `vmstat`과 비교 8%↔8.2%, 10%↔10.6%, 6%↔5.6%.
+- 4필드만 있는 옛 커널 형식도 처리(iowait 등은 0).
 
 **Dependencies:** Task 1
 

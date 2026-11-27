@@ -3,6 +3,7 @@
 //! Every probe reads through [`System`] (filesystem, command runner, environment)
 //! so tests can substitute a fake system. Nothing in this crate changes system state.
 
+mod cpu;
 mod disk;
 mod env;
 mod error;
@@ -17,6 +18,7 @@ mod wslconfig;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+pub use cpu::{CpuSample, cpu_sample, parse_cpu_stat};
 pub use disk::{DiskUsage, root_disk};
 pub use env::{WslEnv, wsl_env};
 pub use error::{ProbeError, Probed};
