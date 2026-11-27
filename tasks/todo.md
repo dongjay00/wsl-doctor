@@ -109,14 +109,18 @@ Plan: tasks/plan.md
 **Description:** `<profile>/.wslconfig`를 읽어 `WslConfig`로 파싱한다. 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 diff를 만들 때 사용). 파일이 없으면 `Ok(None)`.
 
 **Acceptance criteria:**
-- [ ] 실측 `.wslconfig` fixture에서 `[wsl2]`의 `memory`, `swap`, `networkingMode`를 대소문자 무관하게 조회, 원문 문자열 그대로 보존
-- [ ] 주석·빈 줄·섹션 없는 키·중복 키·`swapFile=C:\\temp\\...` 같은 백슬래시 값 처리
-- [ ] 파일 없음 → `Ok(None)`, 읽기 권한 없음 → `Unavailable`
+- [x] 실측 `.wslconfig` fixture에서 `[wsl2]`의 `memory`, `swap`, `networkingMode`를 대소문자 무관하게 조회, 원문 문자열 그대로 보존
+- [x] 주석·빈 줄·섹션 없는 키·중복 키·`swapFile=C:\\temp\\...` 같은 백슬래시 값 처리
+- [x] 파일 없음 → `Ok(None)`, 읽기 권한 없음 → `Unavailable`
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored wslconfig` — 이 PC에서 `autoMemoryReclaim` 없음 확인
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (45 passed)
+- [x] `cargo test -p probe -- --ignored` — 이 PC에서 `autoMemoryReclaim = None` 확인
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- 파서 규칙: 중복 키는 마지막 값 사용, 값은 쓰인 그대로(백슬래시 이스케이프 해석 안 함), 줄 맨 앞의 `#`/`;`만 주석으로 취급(값 뒤 인라인 주석은 값의 일부), UTF-8 BOM 무시, CRLF 처리.
+- fixture는 실제 `.wslconfig`를 그대로 복사(CRLF 유지, 개인정보 없음 확인).
 
 **Dependencies:** Task 2 (`windows_profile` 경로)
 

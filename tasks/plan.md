@@ -43,7 +43,7 @@ T1 workspace + Fs + Probed + fakes + memory
 
 ### Phase 2: Windows 쪽 정보 (가장 불확실한 부분)
 - [x] Task 3: `wsl_env()`와 `vhdx()`
-- [ ] Task 4: `wslconfig()` INI 파서
+- [x] Task 4: `wslconfig()` INI 파서
 
 ### Checkpoint B: Windows 쪽
 - [ ] 이 PC에서 vhdx 162.6GB, `.wslconfig`의 `memory=12GB` 등이 실측과 일치

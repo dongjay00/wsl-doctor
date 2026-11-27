@@ -9,6 +9,7 @@ mod memory;
 mod sys;
 mod vhdx;
 mod windows;
+mod wslconfig;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -19,3 +20,4 @@ pub use memory::{MemInfo, memory, parse_meminfo};
 pub use sys::{CommandOutput, CommandRunner, Env, Fs, RealEnv, RealFs, RealRunner, System};
 pub use vhdx::{VhdxInfo, vhdx};
 pub use windows::windows_profile;
+pub use wslconfig::{WslConfig, wslconfig};
