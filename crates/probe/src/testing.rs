@@ -85,9 +85,16 @@ impl Fs for FakeFs {
     }
 
     /// A path exists if it was registered, or if any registered path lies below it.
+    /// Paths registered as `NotFound` do not count, and the empty path never exists
+    /// (both as on a real filesystem).
     fn exists(&self, path: &Path) -> bool {
+        if path.as_os_str().is_empty() {
+            return false;
+        }
         self.files
-            .keys()
+            .iter()
+            .filter(|(_, result)| !matches!(result, Err(io::ErrorKind::NotFound)))
+            .map(|(p, _)| p)
             .chain(self.lens.keys())
             .chain(self.stats.keys())
             .chain(self.dirs.iter())
@@ -215,5 +222,43 @@ pub fn fake_system(fs: FakeFs, runner: FakeRunner) -> System {
         fs: Box::new(fs),
         runner: Box::new(runner),
         env: Box::new(FakeEnv::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exists_matches_files_and_their_parent_directories() {
+        let fs = FakeFs::new().with_file("/a/b/c.txt", "x");
+
+        assert!(fs.exists(Path::new("/a/b/c.txt")));
+        assert!(fs.exists(Path::new("/a/b")));
+        assert!(fs.exists(Path::new("/")));
+        assert!(!fs.exists(Path::new("/a/bc")));
+    }
+
+    #[test]
+    fn a_path_registered_as_not_found_does_not_exist() {
+        let fs = FakeFs::new().with_error("/proc/999/status", io::ErrorKind::NotFound);
+
+        assert!(!fs.exists(Path::new("/proc/999/status")));
+    }
+
+    #[test]
+    fn a_path_registered_with_another_error_still_exists() {
+        // Like a real file you lack permission to read.
+        let fs = FakeFs::new().with_error("/root/secret", io::ErrorKind::PermissionDenied);
+
+        assert!(fs.exists(Path::new("/root/secret")));
+    }
+
+    #[test]
+    fn the_empty_path_does_not_exist() {
+        // Matches std::path::Path::exists on a real filesystem.
+        let fs = FakeFs::new().with_file("/a", "x");
+
+        assert!(!fs.exists(Path::new("")));
     }
 }
