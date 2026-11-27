@@ -53,7 +53,8 @@ fn check(json: bool) -> ExitCode {
             Err(err) => return fail(&format!("cannot serialize the report: {err}")),
         }
     } else {
-        let env = |key| std::env::var(key).ok();
+        // `var_os`: a non-UTF-8 value still counts as set, so precedence holds.
+        let env = |key| std::env::var_os(key).map(|v| v.to_string_lossy().into_owned());
         let lang = Lang::from_env_values(
             env("LC_ALL").as_deref(),
             env("LC_MESSAGES").as_deref(),

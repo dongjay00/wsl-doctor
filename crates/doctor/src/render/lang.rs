@@ -10,8 +10,9 @@ impl Lang {
     pub const ALL: [Lang; 2] = [Lang::En, Lang::Ko];
 
     /// Picks the language from the values of `LC_ALL`, `LC_MESSAGES` and `LANG`,
-    /// in that order of precedence; empty values are skipped. A value starting
-    /// with `ko` selects Korean; anything else (including none) selects English.
+    /// in that order of precedence; empty values are skipped. `ko`, or a value
+    /// starting with `ko_`, `ko.` or `ko@`, selects Korean; anything else
+    /// (including none, and other languages such as `kok_IN`) selects English.
     pub fn from_env_values(
         lc_all: Option<&str>,
         lc_messages: Option<&str>,
@@ -22,10 +23,16 @@ impl Lang {
             .flatten()
             .find(|value| !value.is_empty());
         match locale {
-            Some(value) if value.starts_with("ko") => Lang::Ko,
+            Some(value) if is_korean(value) => Lang::Ko,
             _ => Lang::En,
         }
     }
+}
+
+/// The language part of a POSIX locale (`ko` in `ko_KR.UTF-8@x`) is Korean.
+fn is_korean(locale: &str) -> bool {
+    let language = locale.split(['_', '.', '@']).next().unwrap_or_default();
+    language == "ko"
 }
 
 #[cfg(test)]
@@ -34,7 +41,14 @@ mod tests {
 
     #[test]
     fn korean_locales_select_korean() {
-        for value in ["ko", "ko_KR", "ko_KR.UTF-8", "ko_KR.utf8"] {
+        for value in [
+            "ko",
+            "ko_KR",
+            "ko_KR.UTF-8",
+            "ko_KR.utf8",
+            "ko.UTF-8",
+            "ko@euro",
+        ] {
             assert_eq!(
                 Lang::from_env_values(None, None, Some(value)),
                 Lang::Ko,
@@ -52,6 +66,8 @@ mod tests {
             Some("C.UTF-8"),
             Some("en_US.UTF-8"),
             Some("ja_JP.UTF-8"),
+            Some("kok_IN"),
+            Some("korean"),
         ] {
             assert_eq!(
                 Lang::from_env_values(None, None, value),
