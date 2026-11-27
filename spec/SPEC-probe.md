@@ -100,6 +100,7 @@ pub enum Probed<T> {
 ## Out of Scope (Deferred)
 - 디스크 I/O·네트워크 처리량 — Live 탭 V2 후보
 - 코어별 CPU 사용률 — V1은 전체 합산만
+- `/etc/wsl.conf`의 `[automount] root` 커스텀 경로 — V1의 `work_location`은 기본값 `/mnt/<drive>/`만 Windows 드라이브로 판별
 - 타임아웃 시 Windows 쪽 잔존 프로세스 정리 — interop 프로세스를 kill해도 Windows 쪽 `powershell.exe`는 남는다(실측). V1이 부르는 Windows 명령은 짧은 조회뿐이라 스스로 끝나므로 받아들인다. 정리하려면 표식 + `taskkill.exe`가 필요해 복잡도가 크다
 - Windows 쪽 vmmem 수치 — 관리자 권한 필요
 - `/mnt/c` 아래 git 저장소 **전체 검색** — V1은 현재 cwd만 본다(검색은 느리고 범위가 모호)

@@ -130,10 +130,10 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Small
 
-### Checkpoint B: Windows 쪽
-- [ ] 공통 Verification 통과
-- [ ] vhdx 크기, `.wslconfig` 값이 사전 조사 실측과 일치
-- [ ] 사람 리뷰
+### Checkpoint B: Windows 쪽 ✅
+- [x] 공통 Verification 통과
+- [x] vhdx 크기, `.wslconfig` 값이 사전 조사 실측과 일치
+- [x] 사람 리뷰 (추가 지적 없이 다음 `/build` 진행)
 
 ---
 
@@ -144,14 +144,18 @@ Plan: tasks/plan.md
 **Description:** `git config --show-origin --get core.autocrlf` / `core.eol`로 줄바꿈 설정과 출처를 읽고, `git rev-parse --show-toplevel`과 경로 접두어로 현재 작업 위치가 `/mnt/<drive>/` 위인지 판별한다.
 
 **Acceptance criteria:**
-- [ ] 설정 있음/없음(`git config` exit 1)/git 미설치(`Unavailable`)를 FakeRunner로 구분
-- [ ] `/mnt/c/...`, `/mnt/d/...`는 `on_windows_mount = true`, `/home/...`·`/mnt/wsl/...`은 false
-- [ ] git 저장소 밖이면 `git_root = None`
+- [x] 설정 있음/없음(`git config` exit 1)/git 미설치(`Unavailable`)를 FakeRunner로 구분
+- [x] `/mnt/c/...`, `/mnt/d/...`는 `on_windows_mount = true`, `/home/...`·`/mnt/wsl/...`은 false
+- [x] git 저장소 밖이면 `git_root = None`
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored git work_location`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (53 passed)
+- [x] `cargo test -p probe -- --ignored` — 이 PC: autocrlf/eol 미설정, git_root = wsl-doctor, on_windows_mount = false
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- `work_location`은 `/mnt/<한 글자>`만 Windows 드라이브로 본다. automount root 커스텀은 spec Out of Scope에 추가.
+- `git config`가 exit 1·0 이외(예: 설정 파일 손상)로 끝나면 stderr를 담아 `Unavailable`.
 
 **Dependencies:** Task 2
 

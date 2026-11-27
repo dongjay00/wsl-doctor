@@ -45,12 +45,12 @@ T1 workspace + Fs + Probed + fakes + memory
 - [x] Task 3: `wsl_env()`와 `vhdx()`
 - [x] Task 4: `wslconfig()` INI 파서
 
-### Checkpoint B: Windows 쪽
-- [ ] 이 PC에서 vhdx 162.6GB, `.wslconfig`의 `memory=12GB` 등이 실측과 일치
-- [ ] WSL2가 아닐 때 Windows 명령을 호출하지 않는 것을 fake 호출 기록으로 확인
+### Checkpoint B: Windows 쪽 ✅ (2026-11-27)
+- [x] 이 PC에서 vhdx 162.6GB, `.wslconfig`의 `memory=12GB` 등이 실측과 일치
+- [x] WSL2가 아닐 때 Windows 명령을 호출하지 않는 것을 fake 호출 기록으로 확인
 
 ### Phase 3: 나머지 정적 정보 + doctor용 묶음
-- [ ] Task 5: `git_settings()`와 `work_location()`
+- [x] Task 5: `git_settings()`와 `work_location()`
 - [ ] Task 6: `root_disk()`
 - [ ] Task 7: `static_snapshot()` 묶음과 JSON 직렬화
 

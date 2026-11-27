@@ -5,6 +5,7 @@
 
 mod env;
 mod error;
+mod git;
 mod memory;
 mod sys;
 mod vhdx;
@@ -16,6 +17,7 @@ pub mod testing;
 
 pub use env::{WslEnv, wsl_env};
 pub use error::{ProbeError, Probed};
+pub use git::{GitSettings, WorkLocation, git_settings, work_location};
 pub use memory::{MemInfo, memory, parse_meminfo};
 pub use sys::{CommandOutput, CommandRunner, Env, Fs, RealEnv, RealFs, RealRunner, System};
 pub use vhdx::{VhdxInfo, vhdx};
