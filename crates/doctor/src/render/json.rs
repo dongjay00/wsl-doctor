@@ -39,7 +39,7 @@ pub fn render_json(report: &Report, snapshot: &StaticSnapshot) -> serde_json::Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::checks::{all_checks, healthy_snapshot};
+    use crate::checks::healthy_snapshot;
     use crate::finding::{EvidenceValue, Finding, Fix, Severity};
     use crate::render::{Lang, message};
 
@@ -118,23 +118,106 @@ mod tests {
         assert_eq!(json["snapshot"], serde_json::to_value(&snapshot).unwrap());
     }
 
+    /// A snapshot on which every check warns, so every non-ok message is exercised.
+    fn troubled_snapshot() -> StaticSnapshot {
+        use probe::{DiskUsage, GitSettings, MemInfo, Probed, VhdxInfo, WorkLocation, WslConfig};
+        const GIB: u64 = 1 << 30;
+        StaticSnapshot {
+            memory: Probed::Ok(MemInfo {
+                total: 10 * GIB,
+                available: GIB,
+                free: 0,
+                cached: 5 * GIB,
+                buffers: 0,
+                swap_total: 0,
+                swap_free: 0,
+                sreclaimable: 0,
+            }),
+            root_disk: Probed::Ok(DiskUsage {
+                total: 1000 * GIB,
+                used: 50 * GIB,
+                available: 900 * GIB,
+            }),
+            wslconfig: Probed::Ok(Some(WslConfig::parse(
+                "[experimental]\nautoMemoryReclaim=disabled\n",
+            ))),
+            vhdx: Probed::Ok(VhdxInfo {
+                path: "/mnt/c/x/ext4.vhdx".into(),
+                file_size: 200 * GIB,
+            }),
+            git: Probed::Ok(GitSettings {
+                autocrlf: Some("true".into()),
+                eol: None,
+                origin: Some("file:/home/user/.gitconfig".into()),
+            }),
+            work_location: WorkLocation {
+                cwd: "/mnt/c/src/app".into(),
+                git_root: Some("/mnt/c/src/app".into()),
+                on_windows_mount: true,
+            },
+            ..healthy_snapshot()
+        }
+    }
+
+    /// The literal parts of a template between `{placeholders}` that are long
+    /// enough to be distinctive.
+    fn literal_fragments(template: &str) -> Vec<&str> {
+        template
+            .split(['{', '}'])
+            .step_by(2)
+            .map(str::trim)
+            .filter(|part| part.chars().count() >= 12)
+            .collect()
+    }
+
+    #[test]
+    fn every_check_warns_on_the_troubled_snapshot() {
+        let report = crate::run_all(&troubled_snapshot());
+
+        for f in &report.findings {
+            assert_eq!(
+                f.severity,
+                Severity::Warn,
+                "{}: {:?}",
+                f.check_id,
+                f.outcome
+            );
+        }
+    }
+
     #[test]
     fn json_contains_no_human_text_in_any_language() {
-        let report = crate::run_all(&healthy_snapshot());
-        let text = render_json(&report, &healthy_snapshot()).unwrap();
+        for snapshot in [healthy_snapshot(), troubled_snapshot()] {
+            let report = crate::run_all(&snapshot);
+            let json = render_json(&report, &snapshot).unwrap();
 
-        for check in all_checks() {
-            for outcome in check.outcomes() {
+            for f in &report.findings {
                 for lang in Lang::ALL {
-                    if let Some(msg) = message(check.id(), outcome.name, lang) {
-                        assert!(
-                            !text.contains(msg.summary),
-                            "{lang:?} text in JSON: {}",
-                            msg.summary
-                        );
+                    let Some(msg) = message(f.check_id, f.outcome, lang) else {
+                        continue;
+                    };
+                    for template in [Some(msg.summary), msg.evidence, msg.action]
+                        .into_iter()
+                        .flatten()
+                    {
+                        for fragment in literal_fragments(template) {
+                            assert!(
+                                !json.contains(fragment),
+                                "{lang:?} text in JSON: {fragment:?}"
+                            );
+                        }
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn literal_fragments_skip_placeholders_and_short_parts() {
+        assert_eq!(
+            literal_fragments("The WSL disk file is {slack} larger than the space in use."),
+            ["The WSL disk file is", "larger than the space in use."]
+        );
+        assert!(literal_fragments("file {a}, used {b}").is_empty());
     }
 }

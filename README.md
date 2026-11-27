@@ -66,9 +66,11 @@ If stdout is closed before the program starts (`>&-`), output is discarded and t
 | `page-cache` | Page cache is ≥ 30% of WSL memory **and** `autoMemoryReclaim` is `disabled`, so Windows cannot get that memory back. | Free the cache from inside WSL |
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled`. Info when no `[wsl2] memory` limit is set (WSL may then use up to half of Windows memory). | Script to edit `.wslconfig` on Windows |
 | `git-autocrlf` | `core.autocrlf = true`, which checks files out with CRLF inside WSL and breaks shell scripts. | `git config` change inside WSL |
-| `vhdx-bloat` | The distro's `ext4.vhdx` is ≥ 20 GiB **and** ≥ 1.5× larger than the space in use (the file never shrinks by itself). | Script to compact the disk on Windows |
+| `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space (the file never shrinks by itself). | Script to compact the disk on Windows |
 
-`autoMemoryReclaim` is read from `[experimental]` in `.wslconfig` (falling back to `[wsl2]`). Following the [WSL documentation](https://learn.microsoft.com/en-us/windows/wsl/wsl-config), its default is `dropCache`, so reclaim counts as off only when it is explicitly `disabled`.
+`autoMemoryReclaim` is read from `[experimental]` in `.wslconfig`, where the [WSL documentation](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) places it; a copy under `[wsl2]` is ignored. Its default is `dropCache`, so reclaim counts as off only when it is explicitly `disabled`. The documentation gives no case rule for the value, so `wsl-doctor` compares it ignoring case. An empty `memory=` counts as no limit.
+
+A `page-cache` warning always comes with a `wslconfig-memory` warning: both are caused by `autoMemoryReclaim=disabled`.
 
 ### Unknown findings
 
