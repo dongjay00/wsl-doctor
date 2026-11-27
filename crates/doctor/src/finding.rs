@@ -13,6 +13,17 @@ pub enum Severity {
     Unknown,
 }
 
+impl Severity {
+    /// The order to show findings in: what needs attention first.
+    /// Shared by the text report and the TUI.
+    pub const DISPLAY_ORDER: [Severity; 4] = [
+        Severity::Warn,
+        Severity::Info,
+        Severity::Unknown,
+        Severity::Ok,
+    ];
+}
+
 /// What kind of fix `remedy` can offer. `doctor` itself never changes anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -119,6 +130,19 @@ pub fn unavailable_reason<T>(probed: &Probed<T>) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_order_puts_what_needs_attention_first() {
+        assert_eq!(
+            Severity::DISPLAY_ORDER,
+            [
+                Severity::Warn,
+                Severity::Info,
+                Severity::Unknown,
+                Severity::Ok
+            ]
+        );
+    }
 
     #[test]
     fn new_finding_defaults_to_ok_outcome_without_fix() {

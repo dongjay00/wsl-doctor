@@ -24,7 +24,7 @@ pub fn format_value(value: &EvidenceValue) -> String {
 /// Renders `report` as text: Warn, then Info, Unknown, Ok, then a summary line.
 pub fn render_text(report: &Report, lang: Lang) -> String {
     let mut out = String::new();
-    for severity in DISPLAY_ORDER {
+    for severity in Severity::DISPLAY_ORDER {
         for finding in report.findings.iter().filter(|f| f.severity == severity) {
             render_finding(&mut out, finding, lang);
         }
@@ -41,12 +41,6 @@ pub fn render_text(report: &Report, lang: Lang) -> String {
     out
 }
 
-const DISPLAY_ORDER: [Severity; 4] = [
-    Severity::Warn,
-    Severity::Info,
-    Severity::Unknown,
-    Severity::Ok,
-];
 const INDENT: &str = "        ";
 
 fn render_finding(out: &mut String, finding: &Finding, lang: Lang) {
@@ -216,6 +210,9 @@ mod tests {
             findings: vec![
                 Finding::new("git-autocrlf", Severity::Ok),
                 Finding::unknown("vhdx-bloat", "`powershell.exe` timeout after 3s"),
+                Finding::new("mnt-c-repo", Severity::Info)
+                    .outcome("on-windows-drive")
+                    .evidence("cwd", EvidenceValue::Text("/mnt/c/Users/user".into())),
                 Finding::new("git-autocrlf", Severity::Warn)
                     .outcome("autocrlf-true")
                     .evidence("autocrlf", EvidenceValue::Text("true".into()))
@@ -239,13 +236,17 @@ mod tests {
     }
 
     #[test]
-    fn warnings_come_first_then_unknown_then_ok() {
+    fn findings_are_shown_warn_info_unknown_ok() {
         let text = render_text(&sample_report(), Lang::En);
 
-        let warn = text.find("WARN").unwrap();
-        let unknown = text.find("UNKNOWN").unwrap();
-        let ok = text.find("OK ").unwrap();
-        assert!(warn < unknown && unknown < ok, "{text}");
+        let at = |label: &str| {
+            text.lines()
+                .position(|l| l.starts_with(label))
+                .unwrap_or_else(|| panic!("no {label} line in {text}"))
+        };
+        assert!(at("WARN") < at("INFO"), "{text}");
+        assert!(at("INFO") < at("UNKNOWN"), "{text}");
+        assert!(at("UNKNOWN") < at("OK"), "{text}");
     }
 
     #[test]
@@ -264,7 +265,7 @@ mod tests {
 
         assert!(
             text.trim_end()
-                .ends_with("1 warning, 0 info, 1 unknown, 1 ok"),
+                .ends_with("1 warning, 1 info, 1 unknown, 1 ok"),
             "{text}"
         );
     }

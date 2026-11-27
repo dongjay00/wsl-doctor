@@ -5,7 +5,10 @@ expression: "render_text(&sample_report(), Lang::Ko)"
 WARN    git-autocrlf      Git이 체크아웃할 때 줄바꿈을 CRLF로 바꿔서 WSL의 셸 스크립트가 깨질 수 있습니다.
         근거: core.autocrlf = true, 설정 위치 file:/home/user/.gitconfig
         조치: core.autocrlf를 input으로 바꾸세요 (wsl-doctor fix git-autocrlf).
+INFO    mnt-c-repo        현재 디렉터리가 Windows 드라이브에 있어서 WSL2에서 파일 접근이 느립니다.
+        근거: 현재 디렉터리 /mnt/c/Users/user
+        조치: 프로젝트 파일은 Linux 파일 시스템(예: ~/projects)에 두세요.
 UNKNOWN vhdx-bloat        확인할 수 없음: `powershell.exe` timeout after 3s
 OK      git-autocrlf      core.autocrlf가 true로 설정되어 있지 않습니다.
 
-경고 1개, 정보 0개, 확인 불가 1개, 정상 1개
+경고 1개, 정보 1개, 확인 불가 1개, 정상 1개
