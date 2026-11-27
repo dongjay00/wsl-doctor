@@ -52,9 +52,14 @@ Test:         cargo test --workspace
 Real-system:  cargo test --workspace -- --ignored --test-threads=1
               # 실제 WSL에서만, 읽기 전용. 직렬 실행(병렬은 interop 지연 빈도를 높인다).
               # Windows interop은 직렬에서도 가끔(실험 140회 중 1회) 3초 넘게 멈춘다.
-              # `timeout` 사유로 실패하면 한 번 다시 실행한다. 다시 실행해도 실패하거나
-              # timeout 이외의 사유로 실패하면 진짜 실패로 본다. 테스트 기준은 낮추지 않는다.
-              # (Task 8 결정)
+              # `timeout` 사유로 실패하면 한 번 다시 실행한다.
+              # 다시 실행해도 `timeout`으로만 실패하면 바로 코드 실패로 보지 않고
+              #   python3 -I scripts/interop_latency.py
+              # 를 돌린다. 실험에서도 지연이 나오면 환경 문제(interop 지연 구간)로 기록하고
+              # 잠시 뒤 다시 실행한다. 실험이 깨끗한데도 실패하면 진짜 실패다.
+              # timeout 이외의 사유로 실패하면 언제나 진짜 실패다. 테스트 기준은 낮추지 않는다.
+              # (Task 8 결정, Task 9 이후 보완: 지연은 시간대에 몰려서 발생)
+Interop:      python3 -I scripts/interop_latency.py [runs]   # Windows interop 지연 측정
 Lint:         cargo clippy --workspace --all-targets -- -D warnings
 Format:       cargo fmt --all -- --check
 Run:          cargo run -p wsl-doctor -- <args>
@@ -102,3 +107,4 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
 - 점검 플러그인 시스템 — `Check` trait으로 충분
 - "Fix all" 일괄 수정 — 위험
 - WSL1, 여러 배포판 동시 진단
+- **Windows interop 응답 시간 점검 (doctor check 후보)** — 개발 중 직접 겪음: `cmd.exe`/`powershell.exe` 호출이 특정 시간대에 몰려 2~3초 넘게 멈춘다(`scripts/interop_latency.py`로 측정). V2에서 점검 항목으로 검토

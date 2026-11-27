@@ -77,7 +77,7 @@ T1 workspace + Fs + Probed + fakes + memory
 | 레지스트리 출력 형식이 배포판마다 다름(`\\?\` 접두어 등) | Med | 실측 출력(Ubuntu + docker-desktop) 두 형식을 fixture로 |
 | `/proc/<pid>/status` 읽는 도중 프로세스 소멸 | Low | NotFound/ESRCH를 건너뛰는 fake 테스트(Task 9) |
 | 실측 시간 테스트(≤3s, ≤50ms)가 부하 상황에서 흔들림 | Low | `#[ignore]` 실제 시스템 테스트로만 두고 기본 테스트에서 제외 |
-| Windows interop 호출이 가끔 3초 넘게 멈춤 | Med | **Task 8에서 원인 재조사:** 동시 호출만의 문제가 아니다. 직렬 실험 140회 중 1회 `cmd.exe`가 3초 넘게 실제로 살아 있었다(`try_wait` = None). SIGCHLD 유실·벽시계 점프 가설은 기각(`wait-timeout`은 `Instant` 사용). 병렬은 빈도를 높일 뿐. 제품은 3초·재시도 없음 유지(재확인). 실제 시스템 테스트는 기준을 낮추지 않고 `timeout` 실패 시 1회 재실행(capability map Commands) |
+| Windows interop 호출이 가끔 3초 넘게 멈춤 | Med | **Task 8에서 원인 재조사:** 동시 호출만의 문제가 아니다. 직렬 실험 140회 중 1회 `cmd.exe`가 3초 넘게 실제로 살아 있었다(`try_wait` = None). SIGCHLD 유실·벽시계 점프 가설은 기각(`wait-timeout`은 `Instant` 사용). 병렬은 빈도를 높일 뿐. 제품은 3초·재시도 없음 유지(재확인). 실제 시스템 테스트는 기준을 낮추지 않고 `timeout` 실패 시 1회 재실행, 그래도 timeout이면 `scripts/interop_latency.py`로 환경 확인(capability map Commands). **Task 9 이후 측정:** Task 9 직후 묶음 2회 연속 실패 → 직후 실험 140회 0건, 묶음 15회 0건 = 지연은 시간대에 몰려 발생, 메모리 압박 가설 기각 |
 | `rustix` statvfs feature 이름/시그니처 착오 | Low | Task 6에서 공식 문서(docs.rs) 확인 후 구현 (source-driven) |
 
 ## Open Questions
