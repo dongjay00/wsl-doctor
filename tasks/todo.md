@@ -279,3 +279,25 @@ Plan: tasks/plan.md
 
 ## Carried over (from probe)
 - [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope. doctor 작업과 독립이므로 원하는 시점에 별도로 진행
+
+---
+
+## Review (2026-11-27, `/review`, ref `235c91b`)
+
+독립 리뷰(새 `code-reviewer` 에이전트, 작업 맥락 없이 spec과 코드만 검토) 결과: **Request changes** (Critical 없음). 변이 실험 11개 중 9개 검출, 1개 생존(M6), 1개는 interop 지연 중이라 흔들림(M10).
+
+| 지적 | 등급 | 처리 | 커밋 |
+|---|---|---|---|
+| spec이 실제 공개 API와 다름(`Check::outcomes`/`Outcome`, `unavailable_reason`, `Report::count`, render API), 예시의 `first_reason`은 없는 함수 | Required | spec을 먼저 수정 | `3f2cd59` |
+| 시스템에서 온 텍스트(경로·설정 값·git origin·Unknown reason)가 터미널에 그대로 출력 → 제어 시퀀스 주입·레이아웃 깨짐 | Required | 텍스트 출력에서 `\n`·`\t`·C0/C1/DEL을 보이는 표기로 | `9a8bfb5` |
+| Info↔Unknown 표시 순서를 지키는 테스트 없음(M6 생존) | Required | 샘플에 Info 추가, 순서 테스트. M6 재실험에서 잡힘 | `226364e` |
+| 표시 순서를 다음 모듈이 다시 구현해야 함 | Optional | `Severity::DISPLAY_ORDER` 공개 | `226364e` |
+| `.wslconfig`를 못 읽으면 캐시가 작아도 page-cache가 Unknown | Optional | 비율 먼저, 30% 미만은 Ok (spec 변경 승인) | `55b0a86` |
+| `[wsl2] autoMemoryReclaim`도 읽음 — 문서에 근거 없음, 거짓 Warn 위험 (FYI) | FYI → 반영 | `[experimental]`만 읽기 (승인) | `5a0ab5f` |
+| `memory=` 빈 값이 Ok | Optional | 상한 없음(Info)으로 | `5a0ab5f` |
+| `starts_with("ko")`가 `kok_IN` 등도 한국어로 판정 | Optional | 로캘의 언어 부분이 정확히 `ko`일 때만 | `b05ecdd` |
+| `std::env::var`가 비 UTF-8 값을 None으로 → 우선순위 어긋남 | Nit | `var_os` | `b05ecdd` |
+| JSON 문구 없음 테스트가 Ok 리포트만 검사 | Nit | 모든 점검이 Warn인 스냅샷 추가, 템플릿 조각 검사. 변이(JSON에 텍스트 덧붙이기) 검출 | `e7a487a` |
+| README의 vhdx 기준 문장이 "파일이 20 GiB"로 읽힘 | Nit | 문장 수정 | `e7a487a` |
+
+FYI(기록만): page-cache Warn은 항상 wslconfig-memory Warn과 함께 나옴 → README에 기록. interop 지연 시 wslconfig Unknown 사유가 실제 원인(timeout) 대신 "Windows profile directory unavailable"로 나옴 → probe 쪽 개선 후보. 바이너리 종료 코드 매핑은 실제 시스템 테스트 하나뿐이라 지연 중에는 변이가 통과할 수 있음(`Report::exit_code`는 단위 테스트로 보호).
