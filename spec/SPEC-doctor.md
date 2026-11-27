@@ -186,7 +186,7 @@ impl Check for VhdxBloat {
             .outcome(if bloated { "bloated" } else { "ok" })
             .evidence("vhdx_file_size", EvidenceValue::Bytes(vhdx.file_size))
             .evidence("root_disk_used", EvidenceValue::Bytes(disk.used))
-            .fix(if bloated { Fix::WindowsScript } else { Fix::None })
+            // no .fix(): there is no documented way to shrink a VHD (SPEC-doctor-fix-kinds)
     }
 }
 ```
