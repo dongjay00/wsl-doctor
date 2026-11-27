@@ -34,7 +34,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 pub trait Fs {
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
     fn file_len(&self, path: &Path) -> io::Result<u64>;
-    fn exists(&self, path: &Path) -> bool;
+    fn exists(&self, path: &Path) -> bool; // windows_profile 결과 검증용 (리뷰 후 구현)
     fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>>; // /proc/<pid> 열거용
     fn statvfs(&self, path: &Path) -> io::Result<FsStats>;
 }
@@ -50,7 +50,7 @@ pub trait Env {
 
 pub struct System { fs, runner, env } // Real* 구현, 또는 테스트용 fake
 ```
-- 실제 구현: `RealFs`, `RealRunner`. fake 구현: `FakeFs`(경로 → 내용 맵), `FakeRunner`(명령+인자 → 출력/에러/지연 맵). fake는 `probe` crate의 `testing` feature로 다른 crate 테스트에도 제공.
+- 실제 구현: `RealFs`, `RealRunner`. fake 구현: `FakeFs`(경로 → 내용 맵), `FakeRunner`(명령+인자 → 출력 또는 즉시 타임아웃 맵, 호출 기록). 지연 흉내는 쓰는 곳이 없어 제외(리뷰 후 결정). fake는 `probe` crate의 `testing` feature로 다른 crate 테스트에도 제공.
 - `CommandOutput`의 stdout은 **lossy UTF-8**로 디코드(Windows 명령의 CP949 등 깨진 바이트 때문에 실패하지 않도록). PowerShell 호출 시 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`을 앞에 붙인다.
 
 ### 부분 실패 표현
@@ -70,10 +70,10 @@ pub enum Probed<T> {
 | `cpu_sample(&System)` | `Probed<CpuSample>` | `/proc/stat` 첫 줄 | `CpuSample::usage_since(&prev) -> f32` (0.0~100.0) |
 | `top_processes(&System, n)` | `Probed<Vec<ProcInfo { pid, name, rss }>>` | `/proc/<pid>/status`의 `Name`, `VmRSS` | 읽는 도중 사라진 프로세스는 조용히 건너뜀. RSS 내림차순 |
 | `root_disk(&System)` | `Probed<DiskUsage { total, used, available }>` | statvfs(`/`) | |
-| `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /c echo %USERPROFILE%` → `wslpath -u` | 실행당 1회, 타임아웃 2초 |
+| `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /v:on /c echo !USERPROFILE!` → `wslpath -u` → `Fs::exists`로 폴더 확인 | 실행당 1회, 타임아웃 2초. 지연 확장(`!VAR!`)으로 값 안의 `&` 등 cmd 메타문자가 명령으로 해석되지 않게 한다. 결과에 `U+FFFD`(인코딩 깨짐)·줄바꿈·`!`(확장 실패)가 있거나 변환된 폴더가 없으면 `Unavailable` — 깨진 경로로 `.wslconfig`를 "없음"으로 오판하지 않기 위해 |
 | `wslconfig(&System, &profile)` | `Probed<Option<WslConfig>>` | `<profile>/.wslconfig` | 없으면 `Ok(None)`. INI 파서: 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 수정 diff 만들 때 필요) |
 | `vhdx(&System, &WslEnv)` | `Probed<VhdxInfo { path, file_size }>` | PowerShell로 `HKCU:\...\Lxss` 조회 → 현재 `distro_name`과 일치하는 `BasePath` → `ext4.vhdx` 크기 | `\\?\` 접두어 처리, 타임아웃 3초. `WslEnv`를 인자로 받아 WSL2·interop·배포판 이름이 없으면 Windows 명령 없이 `Unavailable` |
-| `git_settings(&System)` | `Probed<GitSettings { autocrlf: Option<String>, eol: Option<String>, origin: Option<String> }>` | `git config --show-origin --get core.autocrlf` 등 | git 미설치면 `Unavailable` |
+| `git_settings(&System, cwd)` | `Probed<GitSettings { autocrlf: Option<String>, eol: Option<String>, origin: Option<String> }>` | `git -C <cwd> config --show-origin --get core.autocrlf` 등 | 저장소 로컬 설정을 `work_location`과 같은 cwd 기준으로 읽는다(리뷰 후 변경). git 미설치면 `Unavailable` |
 | `work_location(&System, cwd)` | `WorkLocation { cwd, git_root: Option<PathBuf>, on_windows_mount: bool }` | `git rev-parse --show-toplevel`, 경로가 `/mnt/<drive>/`로 시작하는지 | |
 
 묶음 함수:
@@ -105,6 +105,7 @@ pub enum Probed<T> {
 - Windows 쪽 vmmem 수치 — 관리자 권한 필요
 - `/mnt/c` 아래 git 저장소 **전체 검색** — V1은 현재 cwd만 본다(검색은 느리고 범위가 모호)
 - 여러 배포판 vhdx 동시 조회 — 현재 배포판만
+- **(리뷰 Optional 3, 후속 작업)** `RealRunner`: 자식이 끝나도 손자 프로세스가 pipe를 쥐고 있으면 reader `join`이 타임아웃을 넘겨 기다린다(실측: 500ms 제한에 4초). V1이 부르는 명령(git, cmd.exe, powershell.exe, wslpath)에서는 일어나기 어렵다. 해결안: reader 결과를 채널로 받고 남은 시간만큼 `recv_timeout`
 
 ## Decisions (2026-11-27)
 - CPU 사용률은 V1에서 전체 합산 하나만 제공한다. 코어별은 Deferred.
