@@ -29,10 +29,8 @@ impl Severity {
 #[serde(rename_all = "snake_case")]
 pub enum Fix {
     None,
-    /// Can be applied from inside WSL (with preview, backup and undo).
+    /// `remedy` can apply it from inside WSL (with preview, backup and undo).
     InWsl,
-    /// Needs Windows-side action; `remedy` generates a script to run there.
-    WindowsScript,
 }
 
 /// A measured value backing a finding, referenced by `key` from message templates.

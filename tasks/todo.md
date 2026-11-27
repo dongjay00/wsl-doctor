@@ -19,13 +19,18 @@ Plan: tasks/plan.md
 **Description:** `spec/SPEC-doctor-fix-kinds.md`대로 `vhdx-bloat`는 `Fix::None` + "문서화된 축소 방법 없음" 문구, `wslconfig-memory`는 `Fix::InWsl` + `wsl --shutdown` 안내 문구로 바꾸고, `Fix::WindowsScript`를 삭제한다.
 
 **Acceptance criteria:**
-- [ ] 점검 테스트: vhdx-bloat Warn → `None`, wslconfig-memory Warn·Info → `InWsl` (delta Success Criteria 1)
-- [ ] `grep -rni 'windows_script\|WindowsScript'`가 code·tests·snapshots·README에서 0건 (delta 2)
-- [ ] 새 문구 영어·한국어, 카탈로그 완전성 테스트 통과, 다른 스냅샷은 fix 값·문구 외 변화 없음 (delta 3, 4)
+- [x] 점검 테스트: vhdx-bloat Warn → `None`, wslconfig-memory Warn·Info → `InWsl` (delta Success Criteria 1)
+- [x] `grep -rni 'windows_script\|WindowsScript'`가 code·tests·snapshots·README에서 0건 (delta 2)
+- [x] 새 문구 영어·한국어, 카탈로그 완전성 테스트 통과, 다른 스냅샷은 fix 값·문구 외 변화 없음 (delta 3, 4) — JSON 스냅샷 diff는 `fix` 한 줄, 텍스트 스냅샷 변화 없음
 
 **Verification:**
-- [ ] 공통 Verification
-- [ ] README Checks 표 "Fix" 열 갱신 (delta 5)
+- [x] 공통 Verification (doctor 81, probe 99)
+- [x] README Checks 표 "Fix" 열 갱신 (delta 5)
+
+**Status:** ✅ done
+- 문구 테스트 추가: vhdx-bloat 조치는 어느 언어에서도 `wsl-doctor fix`를 광고하지 않고 `wsl --export`(백업)를 언급, wslconfig-memory 조치는 `wsl --shutdown`을 안내.
+- delta를 원래 spec에 반영(`SPEC-doctor.md` → V1.1), delta 상태 `implemented`.
+- 실제 실행: vhdx-bloat Warn의 새 조치 문구, JSON `fix`는 전부 `none`(이 PC에서는 고칠 수 있는 Warn이 없음).
 
 **Dependencies:** None
 

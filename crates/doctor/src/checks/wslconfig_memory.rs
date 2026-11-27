@@ -59,7 +59,7 @@ impl Check for WslconfigMemory {
             return Finding::new(self.id(), Severity::Warn)
                 .outcome("reclaim-disabled")
                 .evidence("reclaim", EvidenceValue::Text(value.to_owned()))
-                .fix(Fix::WindowsScript);
+                .fix(Fix::InWsl);
         }
         // An empty `memory=` is ignored by WSL (the default applies), so it is no limit.
         match config.get("wsl2", "memory").filter(|m| !m.is_empty()) {
@@ -73,7 +73,7 @@ impl Check for WslconfigMemory {
 fn no_memory_limit(id: &'static str) -> Finding {
     Finding::new(id, Severity::Info)
         .outcome("no-memory-limit")
-        .fix(Fix::WindowsScript)
+        .fix(Fix::InWsl)
 }
 
 #[cfg(test)]
@@ -154,7 +154,7 @@ mod tests {
             evidence(&f, "reclaim"),
             Some(EvidenceValue::Text("disabled".into()))
         );
-        assert_eq!(f.fix, Fix::WindowsScript);
+        assert_eq!(f.fix, Fix::InWsl);
     }
 
     #[test]
@@ -170,7 +170,7 @@ mod tests {
 
         assert_eq!(f.severity, Severity::Info);
         assert_eq!(f.outcome, "no-memory-limit");
-        assert_eq!(f.fix, Fix::WindowsScript);
+        assert_eq!(f.fix, Fix::InWsl);
     }
 
     #[test]

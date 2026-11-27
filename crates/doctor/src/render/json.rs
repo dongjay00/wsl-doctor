@@ -51,7 +51,7 @@ mod tests {
                     .evidence("vhdx_file_size", EvidenceValue::Bytes(162_636_234_752))
                     .evidence("root_disk_used", EvidenceValue::Bytes(98_123_481_088))
                     .evidence("ratio", EvidenceValue::Ratio(1.66))
-                    .fix(Fix::WindowsScript),
+                    .fix(Fix::None),
                 Finding::new("page-cache", Severity::Info)
                     .outcome("large-cache")
                     .evidence("cache_percent", EvidenceValue::Percent(38.0))
@@ -80,7 +80,8 @@ mod tests {
         let warn = &json["findings"][0];
 
         assert_eq!(warn["severity"], "warn");
-        assert_eq!(warn["fix"], "windows_script");
+        assert_eq!(warn["fix"], "none");
+        assert_eq!(json["findings"][1]["fix"], "in_wsl");
         assert_eq!(warn["evidence"]["vhdx_file_size"], 162_636_234_752u64);
         assert_eq!(warn["evidence"]["ratio"], 1.66);
         assert_eq!(json["findings"][1]["evidence"]["reclaim_enabled"], false);

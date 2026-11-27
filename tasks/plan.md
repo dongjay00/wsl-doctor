@@ -35,7 +35,7 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 ## Task List
 
 ### Phase 0: doctor delta
-- [ ] Task 1: doctor fix 종류 변경 (`SPEC-doctor-fix-kinds.md`)
+- [x] Task 1: doctor fix 종류 변경 (`SPEC-doctor-fix-kinds.md`)
 
 ### Phase 1: git-autocrlf로 전체 경로 관통
 - [ ] Task 2: remedy 골격과 git-autocrlf 계획

@@ -1,7 +1,7 @@
 use probe::{Probed, StaticSnapshot};
 
 use super::{Check, Outcome};
-use crate::finding::{EvidenceValue, Finding, Fix, Severity, unavailable_reason};
+use crate::finding::{EvidenceValue, Finding, Severity, unavailable_reason};
 
 const GIB: u64 = 1 << 30;
 /// Warn when the disk file is at least this much larger than the space in use…
@@ -48,9 +48,8 @@ impl Check for VhdxBloat {
         let bloated = slack >= MIN_SLACK && ratio_met;
 
         let finding = if bloated {
-            Finding::new(self.id(), Severity::Warn)
-                .outcome("bloated")
-                .fix(Fix::WindowsScript)
+            // No fix: the WSL docs describe no way to shrink a VHD (see SPEC-doctor-fix-kinds).
+            Finding::new(self.id(), Severity::Warn).outcome("bloated")
         } else {
             Finding::new(self.id(), Severity::Ok)
         };
@@ -99,7 +98,7 @@ mod tests {
 
         assert_eq!(f.severity, Severity::Warn);
         assert_eq!(f.outcome, "bloated");
-        assert_eq!(f.fix, Fix::WindowsScript);
+        assert_eq!(f.fix, Fix::None, "no documented way to shrink a VHD");
     }
 
     #[test]

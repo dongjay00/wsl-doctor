@@ -13,7 +13,7 @@ expression: "render_json(&sample_report(), &healthy_snapshot()).unwrap()"
         "root_disk_used": 98123481088,
         "ratio": 1.66
       },
-      "fix": "windows_script",
+      "fix": "none",
       "unknown_reason": null
     },
     {

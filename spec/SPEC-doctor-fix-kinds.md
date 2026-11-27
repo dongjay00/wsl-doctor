@@ -1,6 +1,6 @@
 # Spec Delta: doctor fix kinds for remedy V1
 
-Status: approved (2026-11-27)
+Status: implemented (2026-11-27) — folded into `spec/SPEC-doctor.md` (V1.1)
 Original spec: `spec/SPEC-doctor.md` (implemented)
 Driven by: `spec/SPEC-remedy.md` decisions (2026-11-27)
 

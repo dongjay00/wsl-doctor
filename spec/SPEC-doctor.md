@@ -1,4 +1,4 @@
-# Spec: doctor — V1
+# Spec: doctor — V1.1
 
 Module id: `doctor` (see `spec/capability-map.md`)
 Status: implemented (2026-11-27)
@@ -48,7 +48,7 @@ crates/wsl-doctor/
 pub enum Severity { Ok, Info, Warn, Unknown }
 impl Severity { pub const DISPLAY_ORDER: [Severity; 4]; } // [Warn, Info, Unknown, Ok] — text·cockpit 공용 표시 순서 (리뷰 후 공개)
 
-pub enum Fix { None, InWsl, WindowsScript }     // remedy가 할 수 있는 수정 종류. doctor는 수정하지 않는다
+pub enum Fix { None, InWsl }     // remedy가 할 수 있는 수정 종류. doctor는 수정하지 않는다 (WindowsScript는 SPEC-doctor-fix-kinds에서 삭제)
 
 pub struct Evidence { pub key: &'static str, pub value: EvidenceValue }
 pub enum EvidenceValue { Bytes(u64), Percent(f64), Ratio(f64), Text(String), Bool(bool) } // Percent는 0–100, Ratio는 배수(1.66 = 1.66배) — Task 2에서 Ratio 추가
@@ -115,9 +115,9 @@ pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_j
 |---|---|---|---|---|
 | `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
 | `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok (이때는 `wslconfig`가 없어도 Ok) | `large-cache` / `ok` | InWsl (캐시 회수) |
-| `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없거나 빈 값 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
+| `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없거나 빈 값 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | InWsl (`.wslconfig` 직접 편집, 적용은 `wsl --shutdown` 후) — SPEC-doctor-fix-kinds |
 | `git-autocrlf` | `git` | `core.autocrlf = true` → **Warn** (WSL에서 체크아웃 시 CRLF로 바뀌어 셸 스크립트 등이 깨짐) / `input`·`false`·미설정 → Ok | `autocrlf-true` / `ok` | InWsl (`git config` 수정) |
-| `vhdx-bloat` | `vhdx`, `root_disk` | (vhdx 파일 크기 − 루트 디스크 사용량) **≥ 20 GiB** 이고 파일 크기 **≥ 1.5 ×** 사용량 → **Warn** / 그 외 → Ok | `bloated` / `ok` | WindowsScript (압축 절차 스크립트) |
+| `vhdx-bloat` | `vhdx`, `root_disk` | (vhdx 파일 크기 − 루트 디스크 사용량) **≥ 20 GiB** 이고 파일 크기 **≥ 1.5 ×** 사용량 → **Warn** / 그 외 → Ok | `bloated` / `ok` | None (문서화된 축소 방법 없음) — SPEC-doctor-fix-kinds |
 
 - **reclaim 꺼짐의 정의:** `[experimental] autoMemoryReclaim`의 값이 `disabled`(대소문자 무시)일 때만 꺼짐. `[wsl2]`에 있는 같은 키는 읽지 않는다(문서에 근거가 없고, WSL이 무시하는 키로 거짓 Warn을 내지 않기 위해 — 리뷰 후 변경). 값의 대소문자 규칙은 문서에 없어 무시하고 비교한다. 설정이 없거나 그 밖의 값이면 켜짐 — 공식 문서상 기본값은 `dropCache`이고, 알 수 없는 값도 `dropCache`처럼 동작한다.
 - `page-cache`는 캐시 비율을 먼저 본다. 30% 미만이면 `.wslconfig` 없이도 Ok. 30% 이상인데 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**(리뷰 후 변경: 확실히 Ok인 경우까지 Unknown으로 두지 않는다).
@@ -150,7 +150,7 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 ```json
 {
   "findings": [
-    { "check_id": "vhdx-bloat", "severity": "warn", "outcome": "bloated", "fix": "windows_script",
+    { "check_id": "vhdx-bloat", "severity": "warn", "outcome": "bloated", "fix": "none",
       "evidence": { "vhdx_file_size": 162636234752, "root_disk_used": 98123481088, "ratio": 1.66 },
       "unknown_reason": null }
   ],
