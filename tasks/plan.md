@@ -49,7 +49,7 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 - [x] 사람 리뷰: 미리보기·확인 문구, 저널 모양
 
 ### Phase 2: 나머지 수정
-- [ ] Task 6: `.wslconfig` 편집 함수
+- [x] Task 6: `.wslconfig` 편집 함수
 - [ ] Task 7: wslconfig-memory 수정
 - [ ] Task 8: page-cache 수정
 

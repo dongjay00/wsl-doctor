@@ -12,6 +12,7 @@ mod journal;
 mod plan;
 mod render;
 mod undo;
+mod wslconfig_edit;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -23,3 +24,4 @@ pub use journal::{Event, EventKind, Journal, state_dir};
 pub use plan::{FixOptions, GitScope, Plan, Refusal, Step, plan};
 pub use render::{render_plan, render_undo_plan};
 pub use undo::{UndoPlan, plan_undo, undo};
+pub use wslconfig_edit::set_value;

@@ -158,11 +158,15 @@ Plan: tasks/plan.md
 **Description:** `set_value(raw, section, key, value) -> String` 순수 함수. 대상 줄만 바꾸고(키 중복이면 마지막), 섹션이 없으면 끝에 추가, 원래 줄바꿈(CRLF/LF)과 BOM 유지, 빈 입력(파일 없음)이면 CRLF로 새로 만든다.
 
 **Acceptance criteria:**
-- [ ] 이 PC의 실제 `.wslconfig` fixture에 `[experimental] autoMemoryReclaim=gradual`을 넣으면 diff가 추가된 줄(+섹션 헤더)뿐 (Success Criteria 2)
-- [ ] 키 있음·없음·섹션 없음·빈 입력·CRLF·LF·BOM·키 중복·주석 유지 테스트
-- [ ] 결과를 probe의 `WslConfig::parse`로 다시 읽으면 의도한 값이 나옴
+- [x] 이 PC의 실제 `.wslconfig` fixture에 `[experimental] autoMemoryReclaim=gradual`을 넣으면 diff가 추가된 줄(+섹션 헤더)뿐 (Success Criteria 2) — 기존 바이트는 그대로 앞부분, CRLF 두 줄만 추가
+- [x] 키 있음·없음·섹션 없음·빈 입력·CRLF·LF·BOM·키 중복·주석 유지 테스트 (+ 마지막 줄 개행 없음, 다른 섹션의 같은 키, 들여쓰기·공백·키 철자 유지)
+- [x] 결과를 probe의 `WslConfig::parse`로 다시 읽으면 의도한 값이 나옴
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (remedy 57, doctor 81, probe 99)
+
+**Status:** ✅ done
+- 섹션·키 인식은 probe 파서와 같은 규칙(trim 후 `[…]`, `=` 앞 키 대소문자 무시, 같은 키는 마지막).
+- 변이: 첫 번째 중복 키를 바꾸게 → 잡음. "주석 줄 건너뛰기" 제거 → 살아남음: 주석 줄은 키 부분이 `#`/`;`로 시작해 어차피 일치할 수 없는 **죽은 코드**였으므로 테스트를 더하지 않고 코드를 지움.
 
 **Dependencies:** Task 5
 
