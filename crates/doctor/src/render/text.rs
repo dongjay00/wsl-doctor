@@ -1,5 +1,7 @@
 //! Plain-text report for terminals (no colour; safe to pipe).
 
+use std::borrow::Cow;
+
 use super::catalog::message;
 use super::lang::Lang;
 use crate::finding::{EvidenceValue, Finding, Severity};
@@ -14,7 +16,7 @@ pub fn format_value(value: &EvidenceValue) -> String {
         EvidenceValue::Bytes(bytes) => format!("{:.1} GiB", *bytes as f64 / GIB),
         EvidenceValue::Percent(p) => format!("{p:.0}%"),
         EvidenceValue::Ratio(r) => format!("{r:.2}x"),
-        EvidenceValue::Text(text) => text.clone(),
+        EvidenceValue::Text(text) => escape_control(text).into_owned(),
         EvidenceValue::Bool(b) => b.to_string(),
     }
 }
@@ -113,7 +115,29 @@ fn fill(template: &str, finding: &Finding) -> String {
     out
 }
 
+/// Makes system-sourced text safe for a terminal: newlines, tabs and other
+/// control characters (C0, DEL, C1) become visible escapes such as `\n` or
+/// `\x1b`, so they cannot move the cursor, start an escape sequence, or break
+/// the one-line layout.
+fn escape_control(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    Cow::Owned(out)
+}
+
 fn unknown_text(reason: &str, lang: Lang) -> String {
+    let reason = escape_control(reason);
     match lang {
         Lang::En => format!("could not check: {reason}"),
         Lang::Ko => format!("확인할 수 없음: {reason}"),
@@ -148,6 +172,37 @@ mod tests {
     fn percent_is_a_whole_number_and_ratio_has_two_decimals() {
         assert_eq!(format_value(&EvidenceValue::Percent(37.6)), "38%");
         assert_eq!(format_value(&EvidenceValue::Ratio(1.6584)), "1.66x");
+    }
+
+    #[test]
+    fn control_characters_in_text_evidence_are_shown_escaped() {
+        // An OSC sequence (set window title) followed by a newline.
+        let value = EvidenceValue::Text("a\x1b]0;x\x07\nb\tc\rd\u{7f}\u{9b}".into());
+
+        assert_eq!(format_value(&value), r"a\x1b]0;x\x07\nb\tc\rd\x7f\x9b");
+    }
+
+    #[test]
+    fn ordinary_text_including_korean_is_unchanged() {
+        let value = EvidenceValue::Text("/home/사용자/proj (x) {y}".into());
+
+        assert_eq!(format_value(&value), "/home/사용자/proj (x) {y}");
+    }
+
+    #[test]
+    fn unknown_reasons_cannot_inject_control_sequences_or_lines() {
+        let report = Report {
+            findings: vec![Finding::unknown(
+                "git-autocrlf",
+                "`git` exited with Some(128): fatal: bad\n\x1b[31mred",
+            )],
+        };
+
+        let text = render_text(&report, Lang::En);
+
+        assert!(!text.contains('\x1b'), "{text:?}");
+        assert!(text.contains(r"fatal: bad\n\x1b[31mred"), "{text}");
+        assert_eq!(text.lines().count(), 3, "finding, blank, summary: {text}");
     }
 
     #[test]
