@@ -109,14 +109,20 @@ Plan: tasks/plan.md
 **Description:** spec의 JSON 모양(`findings`, `summary`, `snapshot`)으로 직렬화한다. 문구는 넣지 않는다. 바이너리에 `--json` 플래그.
 
 **Acceptance criteria:**
-- [ ] 고정 Report + 스냅샷의 JSON이 insta 스냅샷과 일치 (evidence는 key → 값 객체, severity·fix는 snake_case)
-- [ ] 영어·한국어 설정에서 만든 JSON이 바이트 단위로 같다 (Success Criteria 5)
-- [ ] `cargo run -p wsl-doctor -- check --json | python3 -m json.tool`이 성공
+- [x] 고정 Report + 스냅샷의 JSON이 insta 스냅샷과 일치 (evidence는 key → 값 객체, severity·fix는 snake_case)
+- [x] 영어·한국어 설정에서 만든 JSON이 같다 (Success Criteria 5) — 아래 Status 참고
+- [x] `wsl-doctor check --json`이 올바른 JSON (Python `json.load` 성공)
 
 **Verification:**
-- [ ] `cargo test --workspace`
-- [ ] 위 실행 확인
-- [ ] 공통 Verification
+- [x] `cargo test --workspace` (doctor 39, probe 99)
+- [x] 실제 바이너리: `LANG` 기본·`ko_KR.UTF-8` 두 번 실행, `findings`·`summary` 동일, 한국어 실행 JSON에 한글 0자
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- 언어 무관은 구조로 보장: `render_json`은 `Lang`을 받지 않는다. 테스트는 JSON에 어떤 언어의 카탈로그 문구도 없음을 확인.
+- "바이트 단위 동일"은 실제 바이너리 두 번 실행으로는 검증할 수 없다(실행마다 메모리 등 실측값이 바뀜). 그래서 `findings`·`summary`만 비교했다.
+- insta 스냅샷은 원문 문자열로 찍는다(`serde_json::Value`를 거치면 key가 정렬돼 실제 순서가 안 보임). evidence key 순서 보존은 별도 테스트.
+- `Report::count(severity)` 추가, 텍스트 렌더러도 이를 쓴다.
 
 **Dependencies:** Task 2
 

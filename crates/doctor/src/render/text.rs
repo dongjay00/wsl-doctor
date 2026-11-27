@@ -27,13 +27,12 @@ pub fn render_text(report: &Report, lang: Lang) -> String {
             render_finding(&mut out, finding, lang);
         }
     }
-    let count = |s: Severity| report.findings.iter().filter(|f| f.severity == s).count();
     out.push('\n');
     out.push_str(&summary_line(
-        count(Severity::Warn),
-        count(Severity::Info),
-        count(Severity::Unknown),
-        count(Severity::Ok),
+        report.count(Severity::Warn),
+        report.count(Severity::Info),
+        report.count(Severity::Unknown),
+        report.count(Severity::Ok),
         lang,
     ));
     out.push('\n');

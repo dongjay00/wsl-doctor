@@ -37,7 +37,7 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 - [x] Task 1: doctor crate 골격과 `git-autocrlf` 점검
 - [x] Task 2: 영어 텍스트 렌더링과 `wsl-doctor check` 바이너리
 - [x] Task 3: 언어 감지와 한국어 문구
-- [ ] Task 4: `--json` 출력
+- [x] Task 4: `--json` 출력
 
 ### Checkpoint A: 출력 경로
 - [ ] `wsl-doctor check`가 이 PC에서 영어로, `LANG=ko_KR.UTF-8`에서 한국어로 `git-autocrlf` 결과를 보여준다

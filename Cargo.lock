@@ -127,6 +127,8 @@ version = "0.1.0"
 dependencies = [
  "insta",
  "probe",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

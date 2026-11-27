@@ -8,7 +8,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use doctor::render::{Lang, render_text};
+use doctor::render::{Lang, render_json, render_text};
 
 /// Exit code when the program itself fails (not a diagnosis result).
 const EXIT_FAILURE: u8 = 2;
@@ -23,30 +23,44 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Check for common WSL2 problems. Exits 1 if any warning is found.
-    Check,
+    Check {
+        /// Print machine-readable JSON instead of text (independent of language).
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Command::Check => check(),
+        Command::Check { json } => check(json),
     }
 }
 
-fn check() -> ExitCode {
+fn check(json: bool) -> ExitCode {
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
         Err(err) => return fail(&format!("cannot read the current directory: {err}")),
     };
     let snapshot = probe::static_snapshot(&probe::System::real(), &cwd);
     let report = doctor::run_all(&snapshot);
-    let env = |key| std::env::var(key).ok();
-    let lang = Lang::from_env_values(
-        env("LC_ALL").as_deref(),
-        env("LC_MESSAGES").as_deref(),
-        env("LANG").as_deref(),
-    );
-    let text = render_text(&report, lang);
+    let text = if json {
+        match render_json(&report, &snapshot) {
+            Ok(mut text) => {
+                text.push('\n');
+                text
+            }
+            Err(err) => return fail(&format!("cannot serialize the report: {err}")),
+        }
+    } else {
+        let env = |key| std::env::var(key).ok();
+        let lang = Lang::from_env_values(
+            env("LC_ALL").as_deref(),
+            env("LC_MESSAGES").as_deref(),
+            env("LANG").as_deref(),
+        );
+        render_text(&report, lang)
+    };
 
     let mut stdout = std::io::stdout().lock();
     if let Err(err) = stdout

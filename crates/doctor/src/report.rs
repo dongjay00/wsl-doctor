@@ -9,8 +9,15 @@ pub struct Report {
 impl Report {
     /// `1` if any finding is `Warn`, otherwise `0`. Info and Unknown are not failures.
     pub fn exit_code(&self) -> i32 {
-        let any_warn = self.findings.iter().any(|f| f.severity == Severity::Warn);
-        i32::from(any_warn)
+        i32::from(self.count(Severity::Warn) > 0)
+    }
+
+    /// How many findings have `severity`.
+    pub fn count(&self, severity: Severity) -> usize {
+        self.findings
+            .iter()
+            .filter(|f| f.severity == severity)
+            .count()
     }
 }
 

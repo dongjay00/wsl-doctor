@@ -1,7 +1,10 @@
 use probe::Probed;
+use serde::Serialize;
+use serde::ser::{SerializeMap, Serializer};
 
 /// How serious a finding is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Severity {
     Ok,
     Info,
@@ -11,7 +14,8 @@ pub enum Severity {
 }
 
 /// What kind of fix `remedy` can offer. `doctor` itself never changes anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Fix {
     None,
     /// Can be applied from inside WSL (with preview, backup and undo).
@@ -27,7 +31,9 @@ pub struct Evidence {
     pub value: EvidenceValue,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Serializes as the bare value (number, string or boolean).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
 pub enum EvidenceValue {
     Bytes(u64),
     /// 0–100.
@@ -40,11 +46,13 @@ pub enum EvidenceValue {
 
 /// The result of one check. Carries no human text: renderers look up
 /// `(check_id, outcome)` in a message catalog.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Finding {
     pub check_id: &'static str,
     pub severity: Severity,
     pub outcome: &'static str,
+    /// JSON: an object `{key: value}` in the order the check added them.
+    #[serde(serialize_with = "evidence_as_object")]
     pub evidence: Vec<Evidence>,
     pub fix: Fix,
     /// The probe's reason, verbatim, when `severity` is `Unknown`.
@@ -87,6 +95,17 @@ impl Finding {
         self.fix = fix;
         self
     }
+}
+
+fn evidence_as_object<S: Serializer>(
+    evidence: &[Evidence],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(Some(evidence.len()))?;
+    for e in evidence {
+        map.serialize_entry(e.key, &e.value)?;
+    }
+    map.end()
 }
 
 /// The reason of an unavailable probe item, if it is unavailable.

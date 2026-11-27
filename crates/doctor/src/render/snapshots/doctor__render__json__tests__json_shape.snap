@@ -1,0 +1,117 @@
+---
+source: crates/doctor/src/render/json.rs
+expression: "render_json(&sample_report(), &healthy_snapshot()).unwrap()"
+---
+{
+  "findings": [
+    {
+      "check_id": "vhdx-bloat",
+      "severity": "warn",
+      "outcome": "bloated",
+      "evidence": {
+        "vhdx_file_size": 162636234752,
+        "root_disk_used": 98123481088,
+        "ratio": 1.66
+      },
+      "fix": "windows_script",
+      "unknown_reason": null
+    },
+    {
+      "check_id": "page-cache",
+      "severity": "info",
+      "outcome": "large-cache",
+      "evidence": {
+        "cache_percent": 38.0,
+        "reclaim_enabled": false
+      },
+      "fix": "in_wsl",
+      "unknown_reason": null
+    },
+    {
+      "check_id": "git-autocrlf",
+      "severity": "ok",
+      "outcome": "ok",
+      "evidence": {
+        "autocrlf": "input"
+      },
+      "fix": "none",
+      "unknown_reason": null
+    },
+    {
+      "check_id": "mnt-c-repo",
+      "severity": "unknown",
+      "outcome": "unknown",
+      "evidence": {},
+      "fix": "none",
+      "unknown_reason": "`git` timeout after 2s"
+    }
+  ],
+  "summary": {
+    "warn": 1,
+    "info": 1,
+    "unknown": 1,
+    "ok": 1
+  },
+  "snapshot": {
+    "env": {
+      "is_wsl2": true,
+      "interop_enabled": true,
+      "distro_name": "Ubuntu-24.04",
+      "kernel_release": "6.18.33.2-microsoft-standard-WSL2"
+    },
+    "memory": {
+      "status": "ok",
+      "value": {
+        "total": 12884901888,
+        "available": 8589934592,
+        "free": 6442450944,
+        "cached": 1073741824,
+        "buffers": 0,
+        "swap_total": 8589934592,
+        "swap_free": 8589934592,
+        "sreclaimable": 0
+      }
+    },
+    "root_disk": {
+      "status": "ok",
+      "value": {
+        "total": 1073741824000,
+        "used": 107374182400,
+        "available": 912680550400
+      }
+    },
+    "windows_profile": {
+      "status": "ok",
+      "value": "/mnt/c/Users/user"
+    },
+    "wslconfig": {
+      "status": "ok",
+      "value": {
+        "wsl2": {
+          "automemoryreclaim": "gradual",
+          "memory": "8GB"
+        }
+      }
+    },
+    "vhdx": {
+      "status": "ok",
+      "value": {
+        "path": "/mnt/c/Users/user/AppData/Local/wsl/x/ext4.vhdx",
+        "file_size": 118111600640
+      }
+    },
+    "git": {
+      "status": "ok",
+      "value": {
+        "autocrlf": null,
+        "eol": null,
+        "origin": null
+      }
+    },
+    "work_location": {
+      "cwd": "/home/user/proj",
+      "git_root": "/home/user/proj",
+      "on_windows_mount": false
+    }
+  }
+}
