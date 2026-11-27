@@ -28,21 +28,22 @@ pub struct WorkLocation {
     pub on_windows_mount: bool,
 }
 
-/// Reads `core.autocrlf` (with origin) and `core.eol`. Unset keys are `None`;
-/// a missing or failing `git` makes the whole result `Unavailable`.
-pub fn git_settings(sys: &System) -> Probed<GitSettings> {
-    read_settings(sys).into()
+/// Reads `core.autocrlf` (with origin) and `core.eol` as seen from `cwd`, so a
+/// repository's local config counts. Unset keys are `None`; a missing or failing
+/// `git` makes the whole result `Unavailable`.
+pub fn git_settings(sys: &System, cwd: &Path) -> Probed<GitSettings> {
+    read_settings(sys, cwd).into()
 }
 
-fn read_settings(sys: &System) -> Result<GitSettings, ProbeError> {
-    let autocrlf = config_get(sys, &["config", "--show-origin", "--get", "core.autocrlf"])?;
+fn read_settings(sys: &System, cwd: &Path) -> Result<GitSettings, ProbeError> {
+    let autocrlf = config_get(sys, cwd, &["--show-origin", "--get", "core.autocrlf"])?;
     // `--show-origin` prints `<origin>\t<value>`.
     let (origin, autocrlf) = match autocrlf.as_deref().map(|s| s.split_once('\t')) {
         Some(Some((origin, value))) => (Some(origin.to_owned()), Some(value.to_owned())),
         Some(None) => (None, autocrlf),
         None => (None, None),
     };
-    let eol = config_get(sys, &["config", "--get", "core.eol"])?;
+    let eol = config_get(sys, cwd, &["--get", "core.eol"])?;
     Ok(GitSettings {
         autocrlf,
         eol,
@@ -50,9 +51,14 @@ fn read_settings(sys: &System) -> Result<GitSettings, ProbeError> {
     })
 }
 
-/// Runs `git config --get ...`; exit 1 (key not set) is `Ok(None)`.
-fn config_get(sys: &System, args: &[&str]) -> Result<Option<String>, ProbeError> {
-    let out = sys.runner.run("git", args, GIT_TIMEOUT)?;
+/// Runs `git -C <cwd> config <args>`; exit 1 (key not set) is `Ok(None)`.
+fn config_get(sys: &System, cwd: &Path, args: &[&str]) -> Result<Option<String>, ProbeError> {
+    let cwd = cwd.to_string_lossy();
+    let full: Vec<&str> = ["-C", &cwd, "config"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    let out = sys.runner.run("git", &full, GIT_TIMEOUT)?;
     match out.status {
         Some(0) => Ok(Some(out.stdout.trim().to_owned())),
         Some(1) => Ok(None),
@@ -98,8 +104,9 @@ mod tests {
     use crate::sys::CommandOutput;
     use crate::testing::{FakeFs, FakeRunner, fake_system};
 
-    const AUTOCRLF: &str = "git config --show-origin --get core.autocrlf";
-    const EOL: &str = "git config --get core.eol";
+    const REPO: &str = "/home/user/proj";
+    const AUTOCRLF: &str = "git -C /home/user/proj config --show-origin --get core.autocrlf";
+    const EOL: &str = "git -C /home/user/proj config --get core.eol";
 
     fn exit(code: i32, stderr: &str) -> CommandOutput {
         CommandOutput::from_bytes(Some(code), b"", stderr.as_bytes())
@@ -115,7 +122,7 @@ mod tests {
             .with_stdout(AUTOCRLF, "file:/home/user/.gitconfig\ttrue\n")
             .with_stdout(EOL, "lf\n");
 
-        let probed = git_settings(&sys(runner));
+        let probed = git_settings(&sys(runner), Path::new(REPO));
 
         assert_eq!(
             probed,
@@ -134,7 +141,7 @@ mod tests {
             .with_output(AUTOCRLF, exit(1, ""))
             .with_output(EOL, exit(1, ""));
 
-        let probed = git_settings(&sys(runner));
+        let probed = git_settings(&sys(runner), Path::new(REPO));
 
         assert_eq!(
             probed,
@@ -148,7 +155,7 @@ mod tests {
 
     #[test]
     fn missing_git_is_unavailable() {
-        let probed = git_settings(&sys(FakeRunner::new()));
+        let probed = git_settings(&sys(FakeRunner::new()), Path::new(REPO));
 
         assert!(matches!(probed, Probed::Unavailable { .. }));
     }
@@ -159,7 +166,7 @@ mod tests {
             .with_output(AUTOCRLF, exit(3, "error: invalid config file"))
             .with_output(EOL, exit(1, ""));
 
-        let Probed::Unavailable { reason } = git_settings(&sys(runner)) else {
+        let Probed::Unavailable { reason } = git_settings(&sys(runner), Path::new(REPO)) else {
             panic!("expected Unavailable");
         };
         assert!(reason.contains("invalid config file"), "{reason}");
@@ -226,7 +233,7 @@ mod tests {
         let sys = System::real();
         let cwd = std::env::current_dir().unwrap();
 
-        let settings = git_settings(&sys);
+        let settings = git_settings(&sys, &cwd);
         let loc = work_location(&sys, &cwd);
 
         eprintln!("{settings:?}\n{loc:?}");

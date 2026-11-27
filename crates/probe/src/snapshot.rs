@@ -51,7 +51,7 @@ pub fn static_snapshot(sys: &System, cwd: &Path) -> StaticSnapshot {
         vhdx: vhdx(sys, &env),
         windows_profile,
         wslconfig,
-        git: git_settings(sys),
+        git: git_settings(sys, cwd),
         work_location: work_location(sys, cwd),
         env,
     }
@@ -105,11 +105,11 @@ mod tests {
             )
             .with_stdout(&format!("wslpath -u {VHDX_WIN}"), VHDX_WSL)
             .with_stdout(
-                "git config --show-origin --get core.autocrlf",
+                &format!("git -C {CWD} config --show-origin --get core.autocrlf"),
                 "file:/home/user/.gitconfig\tinput\n",
             )
             .with_output(
-                "git config --get core.eol",
+                &format!("git -C {CWD} config --get core.eol"),
                 CommandOutput::from_bytes(Some(1), b"", b""),
             )
             .with_stdout(&format!("git -C {CWD} rev-parse --show-toplevel"), CWD)
