@@ -68,17 +68,18 @@ mod tests {
                 .find(|f| f.check_id == id)
                 .map(|f| f.severity)
         };
-        for id in ["wslconfig-memory", "page-cache", "vhdx-bloat"] {
+        for id in ["wslconfig-memory", "vhdx-bloat"] {
             assert_eq!(severity(id), Some(Severity::Unknown), "{id}");
         }
-        for id in ["mnt-c-repo", "git-autocrlf"] {
+        // The healthy fixture's cache is small, so page-cache needs no .wslconfig.
+        for id in ["mnt-c-repo", "page-cache", "git-autocrlf"] {
             assert_eq!(severity(id), Some(Severity::Ok), "{id}");
         }
         assert_eq!(report.exit_code(), 0);
         let en = render::render_text(&report, render::Lang::En);
         let ko = render::render_text(&report, render::Lang::Ko);
-        assert_eq!(en.matches("could not check").count(), 3, "{en}");
-        assert_eq!(ko.matches("확인할 수 없음").count(), 3, "{ko}");
+        assert_eq!(en.matches("could not check").count(), 2, "{en}");
+        assert_eq!(ko.matches("확인할 수 없음").count(), 2, "{ko}");
         assert!(render::render_json(&report, &snapshot).is_ok());
     }
 

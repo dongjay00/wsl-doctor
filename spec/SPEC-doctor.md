@@ -108,7 +108,7 @@ pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_j
 - **reclaim 꺼짐의 정의:** `[experimental] autoMemoryReclaim`의 값이 `disabled`(대소문자 무시)일 때만 꺼짐. `[wsl2]`에 있는 같은 키는 읽지 않는다(문서에 근거가 없고, WSL이 무시하는 키로 거짓 Warn을 내지 않기 위해 — 리뷰 후 변경). 값의 대소문자 규칙은 문서에 없어 무시하고 비교한다. 설정이 없거나 그 밖의 값이면 켜짐 — 공식 문서상 기본값은 `dropCache`이고, 알 수 없는 값도 `dropCache`처럼 동작한다.
 - `page-cache`는 캐시 비율을 먼저 본다. 30% 미만이면 `.wslconfig` 없이도 Ok. 30% 이상인데 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**(리뷰 후 변경: 확실히 Ok인 경우까지 Unknown으로 두지 않는다).
 - 경계값: 30%·20 GiB·1.5배는 "이상"(≥)이 Warn이다. 각 경계에서 바로 아래·정확히·바로 위를 테스트한다.
-- WSL2가 아니면 Windows 쪽 항목이 `Unavailable`이므로 `wslconfig-memory`, `vhdx-bloat`, `page-cache`는 Unknown이 된다.
+- WSL2가 아니면 Windows 쪽 항목이 `Unavailable`이므로 `wslconfig-memory`, `vhdx-bloat`는 Unknown이 된다. `page-cache`는 캐시가 30% 이상일 때만 Unknown이다(리뷰 후 변경).
 
 ## Rendering
 
@@ -197,7 +197,7 @@ impl Check for VhdxBloat {
 4. `LANG=ko_KR.UTF-8`이면 한국어, `LANG=C`·`en_US.UTF-8`·미설정이면 영어로 나온다. `LC_ALL`이 `LANG`보다 우선한다.
 5. `--json` 출력은 `LANG`과 무관하게 같고(한국어·영어 실행 결과를 비교), insta 스냅샷과 일치한다.
 6. 이 PC에서 `wsl-doctor check`가 `vhdx-bloat`를 Warn, `mnt-c-repo`·`git-autocrlf`·`wslconfig-memory`·`page-cache`를 Ok로 보고하고 종료 코드 1로 끝난다. (실측이 바뀌면 그때 값으로 확인하고 기록한다.)
-7. WSL2가 아닌 가짜 스냅샷에서 Windows 쪽 점검은 Unknown이고, 패닉 없이 리포트가 나온다.
+7. WSL2가 아닌 가짜 스냅샷에서 `.wslconfig`·vhdx가 필요한 판정은 Unknown이고(캐시가 작으면 `page-cache`는 Ok), 패닉 없이 리포트가 나온다.
 8. 종료 코드: Warn 없음 → 0, Warn 있음 → 1. Info·Unknown만 있으면 0.
 9. 점검 실행(`run_all`)과 렌더링은 `static_snapshot` 수집 시간 외에 10ms 안에 끝난다.
 10. clippy 경고 0, `cargo fmt --check` 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.

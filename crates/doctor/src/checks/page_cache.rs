@@ -2,7 +2,7 @@ use probe::{Probed, StaticSnapshot};
 
 use super::wslconfig_memory::reclaim_disabled;
 use super::{Check, Outcome};
-use crate::finding::{EvidenceValue, Finding, Fix, Severity};
+use crate::finding::{EvidenceValue, Finding, Fix, Severity, unavailable_reason};
 
 /// Warn when cache takes at least this share of WSL memory (as a fraction: 30/100)…
 const MIN_SHARE: (u64, u64) = (30, 100);
@@ -11,7 +11,10 @@ const MIN_SHARE: (u64, u64) = (30, 100);
 /// WSL VM does not give that memory back to Windows.
 pub struct PageCache;
 
-const EVIDENCE: &[&str] = &[
+/// Always present. `reclaim_enabled` is added too whenever the reclaim state is known
+/// (always for `large-cache`; for `ok` it is unknown if .wslconfig was unreadable).
+const EVIDENCE: &[&str] = &["cache_bytes", "memory_total", "cache_percent"];
+const LARGE_CACHE_EVIDENCE: &[&str] = &[
     "cache_bytes",
     "memory_total",
     "cache_percent",
@@ -27,7 +30,7 @@ impl Check for PageCache {
         &[
             Outcome {
                 name: "large-cache",
-                evidence: EVIDENCE,
+                evidence: LARGE_CACHE_EVIDENCE,
             },
             Outcome {
                 name: "ok",
@@ -41,12 +44,6 @@ impl Check for PageCache {
             Probed::Ok(mem) => mem,
             Probed::Unavailable { reason } => return Finding::unknown(self.id(), reason),
         };
-        // Without .wslconfig we cannot tell whether reclaim is on, so we do not guess.
-        let reclaim_on = match &snapshot.wslconfig {
-            Probed::Ok(Some(config)) => !reclaim_disabled(config),
-            Probed::Ok(None) => true, // no file: the default (dropCache) applies
-            Probed::Unavailable { reason } => return Finding::unknown(self.id(), reason),
-        };
         let cache = mem
             .cached
             .saturating_add(mem.buffers)
@@ -55,22 +52,36 @@ impl Check for PageCache {
         let (num, den) = MIN_SHARE;
         let large = u128::from(cache) * u128::from(den) >= u128::from(mem.total) * u128::from(num);
 
-        let finding = if large && !reclaim_on {
-            Finding::new(self.id(), Severity::Warn)
-                .outcome("large-cache")
-                .fix(Fix::InWsl)
-        } else {
-            Finding::new(self.id(), Severity::Ok)
+        // `None` when .wslconfig is unreadable: we do not guess the reclaim state.
+        let reclaim_on = match &snapshot.wslconfig {
+            Probed::Ok(Some(config)) => Some(!reclaim_disabled(config)),
+            Probed::Ok(None) => Some(true), // no file: the default (dropCache) applies
+            Probed::Unavailable { .. } => None,
         };
-        finding
+        let finding = match (large, reclaim_on) {
+            (true, Some(false)) => Finding::new(self.id(), Severity::Warn)
+                .outcome("large-cache")
+                .fix(Fix::InWsl),
+            // A large cache is only a problem if reclaim is off, which we cannot tell.
+            (true, None) => {
+                let reason = unavailable_reason(&snapshot.wslconfig).unwrap_or_default();
+                return Finding::unknown(self.id(), reason);
+            }
+            // Small cache, or reclaim on: fine either way.
+            _ => Finding::new(self.id(), Severity::Ok),
+        };
+        let finding = finding
             .evidence("cache_bytes", EvidenceValue::Bytes(cache))
             .evidence("memory_total", EvidenceValue::Bytes(mem.total))
             // Shown only; `max(1)` keeps it finite if total is 0.
             .evidence(
                 "cache_percent",
                 EvidenceValue::Percent(cache as f64 * 100.0 / mem.total.max(1) as f64),
-            )
-            .evidence("reclaim_enabled", EvidenceValue::Bool(reclaim_on))
+            );
+        match reclaim_on {
+            Some(on) => finding.evidence("reclaim_enabled", EvidenceValue::Bool(on)),
+            None => finding,
+        }
     }
 }
 
@@ -188,30 +199,59 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_memory_or_wslconfig_is_unknown() {
+    fn unavailable_memory_is_unknown() {
         let no_memory = StaticSnapshot {
             memory: Probed::Unavailable {
                 reason: "failed to read /proc/meminfo".into(),
             },
             ..healthy_snapshot()
         };
-        let no_wslconfig = StaticSnapshot {
+
+        let f = PageCache.run(&no_memory);
+
+        assert_eq!(f.severity, Severity::Unknown);
+        assert_eq!(
+            f.unknown_reason.as_deref(),
+            Some("failed to read /proc/meminfo")
+        );
+    }
+
+    #[test]
+    fn large_cache_with_unavailable_wslconfig_is_unknown() {
+        let snapshot = StaticSnapshot {
             wslconfig: Probed::Unavailable {
                 reason: "Windows profile directory unavailable".into(),
             },
-            ..healthy_snapshot()
+            ..snapshot(100 * GIB, 40 * GIB, None)
         };
 
+        let f = PageCache.run(&snapshot);
+
         assert_eq!(
-            PageCache.run(&no_memory).unknown_reason.as_deref(),
-            Some("failed to read /proc/meminfo")
+            f.severity,
+            Severity::Unknown,
+            "reclaim state decides, and it is unknown"
         );
-        let f = PageCache.run(&no_wslconfig);
-        assert_eq!(f.severity, Severity::Unknown, "reclaim state is unknown");
         assert_eq!(
             f.unknown_reason.as_deref(),
             Some("Windows profile directory unavailable")
         );
+    }
+
+    #[test]
+    fn small_cache_is_ok_even_when_wslconfig_is_unavailable() {
+        // Below 30% the reclaim setting cannot change the result.
+        let snapshot = StaticSnapshot {
+            wslconfig: Probed::Unavailable {
+                reason: "Windows profile directory unavailable".into(),
+            },
+            ..snapshot(100 * GIB, 10 * GIB, None)
+        };
+
+        let f = PageCache.run(&snapshot);
+
+        assert_eq!(f.severity, Severity::Ok);
+        assert_declared(&PageCache, &f);
     }
 
     #[test]
