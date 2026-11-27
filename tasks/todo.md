@@ -47,14 +47,21 @@ Plan: tasks/plan.md
 **Description:** 카탈로그(`(check_id, outcome)` → 요약·조치 문구, `{key}` placeholder)와 텍스트 렌더러를 영어로 먼저 만든다. GiB·비율·퍼센트 표기, Warn → Info → Unknown → Ok 정렬, 요약 줄, Unknown의 `could not check: <reason>` 포함. `crates/wsl-doctor` 바이너리에 `check` 하위 명령을 만들어 실제 시스템에서 리포트를 출력하고 종료 코드를 돌려준다. 인자 없이 실행하면 도움말.
 
 **Acceptance criteria:**
-- [ ] 고정 Report의 영어 텍스트가 insta 스냅샷과 일치 (정렬·요약 줄·Unknown 표기 포함)
-- [ ] 바이트 → GiB 표기(소수 첫째 자리), 비율 소수 둘째 자리, 퍼센트 정수 — 단위 테스트
-- [ ] `cargo run -p wsl-doctor -- check`가 이 PC에서 `git-autocrlf` 결과를 영어로 보여주고 종료 코드가 Report와 일치
+- [x] 고정 Report의 영어 텍스트가 insta 스냅샷과 일치 (정렬·요약 줄·Unknown 표기 포함)
+- [x] 바이트 → GiB 표기(소수 첫째 자리), 비율 소수 둘째 자리, 퍼센트 정수 — 단위 테스트
+- [x] `cargo run -p wsl-doctor -- check`가 이 PC에서 `git-autocrlf` 결과를 영어로 보여주고 종료 코드가 Report와 일치 (Ok, exit 0)
 
 **Verification:**
-- [ ] `cargo test --workspace`
-- [ ] `cargo run -p wsl-doctor -- check; echo $?`
-- [ ] 공통 Verification
+- [x] `cargo test --workspace` (doctor 24, probe 99)
+- [x] `./target/debug/wsl-doctor check; echo $?`
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- spec 변경: `EvidenceValue::Ratio(f64)` 추가(spec 예시의 vhdx 비율용). `Percent`는 0–100.
+- placeholder 치환을 한 번에 훑는 방식으로 구현: evidence 값 안의 `{key}` 문자열이 다시 치환되지 않는다(테스트로 재현 후 수정).
+- `git-autocrlf` Warn은 `origin` evidence를 항상 넣는다(없으면 `git config`). 카탈로그 템플릿은 항상 있는 key만 쓴다.
+- 인자 없이 실행하면 clap 기본 동작으로 도움말 + exit 2.
+- ⚠️ **Task 9에서 확인:** `>&-`(stdout 닫힘)로 실행하면 exit 0이었다. Rust std는 stdout의 EBADF 쓰기 오류를 무시한다. Task 9의 "stdout 쓰기 실패 → 2"는 EPIPE(`| head -c0` 등)와 EBADF를 나눠서 확인하고 spec 문구를 정한다.
 
 **Dependencies:** Task 1
 

@@ -30,7 +30,10 @@ pub struct Evidence {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvidenceValue {
     Bytes(u64),
+    /// 0–100.
     Percent(f64),
+    /// A multiple, e.g. `1.66` for 1.66×.
+    Ratio(f64),
     Text(String),
     Bool(bool),
 }

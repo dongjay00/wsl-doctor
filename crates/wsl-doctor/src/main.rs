@@ -1,0 +1,59 @@
+//! `wsl-doctor` — diagnose common WSL2 problems.
+//!
+//! Thin binary: parse arguments, collect a snapshot from the real system, run
+//! the checks, print, and exit with the report's code. All logic lives in the
+//! `probe` and `doctor` crates.
+
+use std::io::Write;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use doctor::render::{Lang, render_text};
+
+/// Exit code when the program itself fails (not a diagnosis result).
+const EXIT_FAILURE: u8 = 2;
+
+#[derive(Parser)]
+#[command(name = "wsl-doctor", version, about, arg_required_else_help = true)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check for common WSL2 problems. Exits 1 if any warning is found.
+    Check,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Check => check(),
+    }
+}
+
+fn check() -> ExitCode {
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(err) => return fail(&format!("cannot read the current directory: {err}")),
+    };
+    let snapshot = probe::static_snapshot(&probe::System::real(), &cwd);
+    let report = doctor::run_all(&snapshot);
+    let text = render_text(&report, Lang::En);
+
+    let mut stdout = std::io::stdout().lock();
+    if let Err(err) = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        return fail(&format!("cannot write the report: {err}"));
+    }
+    ExitCode::from(u8::try_from(report.exit_code()).unwrap_or(EXIT_FAILURE))
+}
+
+fn fail(message: &str) -> ExitCode {
+    // Ignore a failure to write to stderr: there is nowhere left to report it.
+    let _ = writeln!(std::io::stderr(), "wsl-doctor: {message}");
+    ExitCode::from(EXIT_FAILURE)
+}

@@ -5,6 +5,7 @@
 
 mod checks;
 mod finding;
+pub mod render;
 mod report;
 
 pub use checks::{Check, GitAutocrlf, all_checks};

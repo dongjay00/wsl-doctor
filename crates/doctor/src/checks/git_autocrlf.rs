@@ -17,19 +17,20 @@ impl Check for GitAutocrlf {
             Probed::Ok(git) => git,
             Probed::Unavailable { reason } => return Finding::unknown(self.id(), reason),
         };
-        let mut finding = match git.autocrlf.as_deref() {
-            Some(v) if v.eq_ignore_ascii_case("true") => Finding::new(self.id(), Severity::Warn)
-                .outcome("autocrlf-true")
-                .fix(Fix::InWsl),
-            _ => Finding::new(self.id(), Severity::Ok),
-        };
-        if let Some(value) = &git.autocrlf {
-            finding = finding.evidence("autocrlf", EvidenceValue::Text(value.clone()));
+        match git.autocrlf.as_deref() {
+            Some(value) if value.eq_ignore_ascii_case("true") => {
+                // The message names where the setting comes from, so `origin` is always present.
+                let origin = git.origin.as_deref().unwrap_or("git config");
+                Finding::new(self.id(), Severity::Warn)
+                    .outcome("autocrlf-true")
+                    .evidence("autocrlf", EvidenceValue::Text(value.to_owned()))
+                    .evidence("origin", EvidenceValue::Text(origin.to_owned()))
+                    .fix(Fix::InWsl)
+            }
+            Some(value) => Finding::new(self.id(), Severity::Ok)
+                .evidence("autocrlf", EvidenceValue::Text(value.to_owned())),
+            None => Finding::new(self.id(), Severity::Ok),
         }
-        if let Some(origin) = &git.origin {
-            finding = finding.evidence("origin", EvidenceValue::Text(origin.clone()));
-        }
-        finding
     }
 }
 
@@ -78,6 +79,27 @@ mod tests {
             get("origin"),
             Some(&EvidenceValue::Text("file:/home/user/.gitconfig".into()))
         );
+    }
+
+    #[test]
+    fn warning_always_names_an_origin_even_if_git_did_not_report_one() {
+        let snapshot = StaticSnapshot {
+            git: Probed::Ok(GitSettings {
+                autocrlf: Some("true".into()),
+                eol: None,
+                origin: None,
+            }),
+            ..healthy_snapshot()
+        };
+
+        let f = GitAutocrlf.run(&snapshot);
+
+        let origin = f
+            .evidence
+            .iter()
+            .find(|e| e.key == "origin")
+            .map(|e| &e.value);
+        assert_eq!(origin, Some(&EvidenceValue::Text("git config".into())));
     }
 
     #[test]

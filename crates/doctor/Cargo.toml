@@ -11,3 +11,6 @@ probe = { path = "../probe" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+insta = "1.49"

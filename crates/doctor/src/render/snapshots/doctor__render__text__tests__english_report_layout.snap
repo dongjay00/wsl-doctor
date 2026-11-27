@@ -1,0 +1,11 @@
+---
+source: crates/doctor/src/render/text.rs
+expression: "render_text(&sample_report(), Lang::En)"
+---
+WARN    git-autocrlf      Git converts line endings to CRLF on checkout, which breaks shell scripts in WSL.
+        evidence: core.autocrlf = true, from file:/home/user/.gitconfig
+        action:   Set core.autocrlf to input (wsl-doctor fix git-autocrlf).
+UNKNOWN vhdx-bloat        could not check: `powershell.exe` timeout after 3s
+OK      git-autocrlf      core.autocrlf is not set to true.
+
+1 warning, 0 info, 1 unknown, 1 ok

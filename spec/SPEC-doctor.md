@@ -50,7 +50,7 @@ pub enum Severity { Ok, Info, Warn, Unknown }   // 정렬 순서: Warn > Info > 
 pub enum Fix { None, InWsl, WindowsScript }     // remedy가 할 수 있는 수정 종류. doctor는 수정하지 않는다
 
 pub struct Evidence { pub key: &'static str, pub value: EvidenceValue }
-pub enum EvidenceValue { Bytes(u64), Percent(f64), Text(String), Bool(bool) }
+pub enum EvidenceValue { Bytes(u64), Percent(f64), Ratio(f64), Text(String), Bool(bool) } // Percent는 0–100, Ratio는 배수(1.66 = 1.66배) — Task 2에서 Ratio 추가
 
 pub struct Finding {
     pub check_id: &'static str,   // kebab-case, 바뀌지 않음 (예: "vhdx-bloat")
@@ -125,7 +125,7 @@ OK    git-autocrlf      core.autocrlf is not set to true.
   "snapshot": { ... probe의 StaticSnapshot JSON 그대로 ... }
 }
 ```
-- `evidence`는 key → 값 객체. Bytes는 bytes 숫자, Percent·ratio는 소수, Text는 문자열, Bool은 불리언.
+- `evidence`는 key → 값 객체. Bytes는 bytes 숫자, Percent(0–100)·Ratio는 소수, Text는 문자열, Bool은 불리언.
 - `snapshot`을 함께 넣어 결과의 원자료를 남긴다(공유·버그 리포트용).
 
 ### 종료 코드
