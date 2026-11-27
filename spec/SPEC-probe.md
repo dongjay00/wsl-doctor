@@ -96,6 +96,7 @@ pub enum Probed<T> {
 ## Out of Scope (Deferred)
 - 디스크 I/O·네트워크 처리량 — Live 탭 V2 후보
 - 코어별 CPU 사용률 — V1은 전체 합산만
+- 타임아웃 시 Windows 쪽 잔존 프로세스 정리 — interop 프로세스를 kill해도 Windows 쪽 `powershell.exe`는 남는다(실측). V1이 부르는 Windows 명령은 짧은 조회뿐이라 스스로 끝나므로 받아들인다. 정리하려면 표식 + `taskkill.exe`가 필요해 복잡도가 크다
 - Windows 쪽 vmmem 수치 — 관리자 권한 필요
 - `/mnt/c` 아래 git 저장소 **전체 검색** — V1은 현재 cwd만 본다(검색은 느리고 범위가 모호)
 - 여러 배포판 vhdx 동시 조회 — 현재 배포판만
@@ -103,6 +104,7 @@ pub enum Probed<T> {
 ## Decisions (2026-11-27)
 - CPU 사용률은 V1에서 전체 합산 하나만 제공한다. 코어별은 Deferred.
 - `top_processes`의 기본 N은 10.
+- (Checkpoint A) `CommandRunner` 타임아웃은 Linux 쪽 자식만 kill·reap한다. Windows 쪽 잔존 프로세스는 받아들인다(Out of Scope 참고).
 
 ## Open Questions
 - (없음)

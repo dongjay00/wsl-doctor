@@ -68,10 +68,10 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Small–Medium
 
-### Checkpoint A: Foundation
-- [ ] 공통 Verification 통과
-- [ ] `cargo test -p probe -- --ignored` 전체 통과
-- [ ] 사람 리뷰: `Fs` / `CommandRunner` / `Probed` 모양 확인
+### Checkpoint A: Foundation ✅
+- [x] 공통 Verification 통과
+- [x] `cargo test -p probe -- --ignored` 전체 통과
+- [x] 사람 리뷰: `Fs` / `CommandRunner` / `Probed` 모양 승인, Windows 쪽 잔존 프로세스는 받아들임
 
 ---
 

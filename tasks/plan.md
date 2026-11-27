@@ -36,10 +36,10 @@ T1 workspace + Fs + Probed + fakes + memory
 - [x] Task 1: workspace 골격과 `memory()` 세로 조각
 - [x] Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
 
-### Checkpoint A: Foundation
-- [ ] `cargo test --workspace`, clippy, fmt 통과
-- [ ] `cargo test -p probe -- --ignored`로 실제 `memory()`, `windows_profile()` 성공
-- [ ] 사람 리뷰: trait 모양(`Fs`, `CommandRunner`, `Probed`)이 이후 모듈에서 쓰기 괜찮은지
+### Checkpoint A: Foundation ✅ (2026-11-27)
+- [x] `cargo test --workspace`, clippy, fmt 통과
+- [x] `cargo test -p probe -- --ignored`로 실제 `memory()`, `windows_profile()` 성공
+- [x] 사람 리뷰: trait 모양(`Fs`, `CommandRunner`, `Probed`) 승인. Windows 쪽 잔존 프로세스는 받아들이기로 결정(spec Out of Scope에 기록)
 
 ### Phase 2: Windows 쪽 정보 (가장 불확실한 부분)
 - [ ] Task 3: `wsl_env()`와 `vhdx()`
@@ -73,7 +73,7 @@ T1 workspace + Fs + Probed + fakes + memory
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | `powershell.exe` 첫 실행(콜드 스타트)이 3초를 넘김 | Med | Task 3에서 콜드/웜 각각 실측. 넘으면 타임아웃 값 조정을 spec 변경으로 제안 |
-| 타임아웃 후 자식 프로세스(`powershell.exe`)가 Windows 쪽에 남음 | Med | **확인됨 (Task 2, 2026-11-27):** WSL 쪽 interop 프로세스를 SIGKILL해도 Windows 쪽 `powershell.exe`는 계속 실행된다. Linux 쪽 자식은 kill+reap된다(테스트로 보장). Windows 쪽 처리 방식은 Checkpoint A에서 결정 |
+| 타임아웃 후 자식 프로세스(`powershell.exe`)가 Windows 쪽에 남음 | Med | **확인됨 (Task 2, 2026-11-27):** WSL 쪽 interop 프로세스를 SIGKILL해도 Windows 쪽 `powershell.exe`는 계속 실행된다. Linux 쪽 자식은 kill+reap된다(테스트로 보장). Checkpoint A에서 **받아들이기로 결정** — V1의 Windows 명령은 짧은 조회뿐이라 스스로 끝난다 |
 | 레지스트리 출력 형식이 배포판마다 다름(`\\?\` 접두어 등) | Med | 실측 출력(Ubuntu + docker-desktop) 두 형식을 fixture로 |
 | `/proc/<pid>/status` 읽는 도중 프로세스 소멸 | Low | NotFound/ESRCH를 건너뛰는 fake 테스트(Task 9) |
 | 실측 시간 테스트(≤3s, ≤50ms)가 부하 상황에서 흔들림 | Low | `#[ignore]` 실제 시스템 테스트로만 두고 기본 테스트에서 제외 |
