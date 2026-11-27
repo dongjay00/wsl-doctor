@@ -215,13 +215,18 @@ Plan: tasks/plan.md
 **Description:** (Cached + Buffers + SReclaimable) ÷ MemTotal ≥ 30% 이고 reclaim이 **꺼져 있으면**(`reclaim_disabled`, 즉 명시적 `disabled`) Warn/`large-cache`/`Fix::InWsl`. `.wslconfig`가 `Unavailable`이면 reclaim 여부를 모르므로 Unknown.
 
 **Acceptance criteria:**
-- [ ] 30% 경계 3지점 테스트(reclaim `disabled` 상태에서), 30% 이상이지만 reclaim 켜짐(설정 없음 포함) → Ok
-- [ ] `memory` 또는 `wslconfig`가 `Unavailable` → Unknown, `wslconfig`가 `Ok(None)`(파일 없음) → reclaim 켜짐(기본값)으로 판정 → Ok
-- [ ] 두 언어 문구 (evidence: 캐시 크기, 전체, 비율), 완전성 테스트 통과
+- [x] 30% 경계 3지점 테스트(reclaim `disabled` 상태에서), 30% 이상이지만 reclaim 켜짐(설정 없음 포함) → Ok
+- [x] `memory` 또는 `wslconfig`가 `Unavailable` → Unknown, `wslconfig`가 `Ok(None)`(파일 없음) → reclaim 켜짐(기본값)으로 판정 → Ok
+- [x] 두 언어 문구 (evidence: 캐시 크기, 전체, 비율, reclaim 여부), 완전성 테스트 통과
 
 **Verification:**
-- [ ] 공통 Verification
-- [ ] `cargo run -p wsl-doctor -- check; echo $?` — 이 PC 결과 기록
+- [x] 공통 Verification (doctor 68, probe 99)
+- [x] `wsl-doctor check; echo $?` — 이 PC 결과 기록 (아래)
+
+**Status:** ✅ done
+- 30% 비교는 정수(`cache × 100 ≥ total × 30`, u128). 변이 3개(`>=`→`>`, reclaim 조건 반전, SReclaimable 누락) 모두 테스트가 잡음.
+- 이 PC: cache 4.45 GB / 12.5 GB = 35%, reclaim 켜짐(기본값) → Ok.
+- ⚠️ 실제 실행 중 **interop 지연 구간** 발생: `scripts/interop_latency.py 40`에서 `cmd.exe` 2회가 10초 상한까지 멈춤(규칙상 환경 문제). 그동안 `windows_profile` 실패 → `wslconfig` Unavailable → `wslconfig-memory`·`page-cache` Unknown, `vhdx-bloat`도 Unknown이 될 수 있다. vhdx가 Unknown이면 Warn이 사라져 종료 코드가 0이 된다 → Checkpoint B에서 논의.
 
 **Dependencies:** Task 7
 

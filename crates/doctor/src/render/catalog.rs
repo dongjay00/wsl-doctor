@@ -23,6 +23,26 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         })
     };
     match (lang, check_id, outcome) {
+        (Lang::En, "page-cache", "large-cache") => msg(
+            "Page cache holds {cache_percent} of WSL memory and automatic reclaim is disabled, so Windows cannot get it back.",
+            Some("cache {cache_bytes} of {memory_total}"),
+            Some("Free the cache now (wsl-doctor fix page-cache) and re-enable autoMemoryReclaim."),
+        ),
+        (Lang::En, "page-cache", "ok") => msg(
+            "Page cache is below the limit or reclaimed automatically.",
+            None,
+            None,
+        ),
+        (Lang::Ko, "page-cache", "large-cache") => msg(
+            "페이지 캐시가 WSL 메모리의 {cache_percent}를 차지하는데 자동 회수가 꺼져 있어서 Windows가 이 메모리를 돌려받지 못합니다.",
+            Some("캐시 {cache_bytes} / 전체 {memory_total}"),
+            Some("지금 캐시를 비우고(wsl-doctor fix page-cache) autoMemoryReclaim을 다시 켜세요."),
+        ),
+        (Lang::Ko, "page-cache", "ok") => msg(
+            "페이지 캐시가 기준 이하이거나 자동으로 회수됩니다.",
+            None,
+            None,
+        ),
         (Lang::En, "wslconfig-memory", "reclaim-disabled") => msg(
             "Automatic memory reclaim is disabled, so WSL keeps cached memory instead of returning it to Windows.",
             Some("autoMemoryReclaim = {reclaim}"),

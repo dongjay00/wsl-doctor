@@ -48,7 +48,7 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 - [x] Task 5: `mnt-c-repo`
 - [x] Task 6: `vhdx-bloat`
 - [x] Task 7: `wslconfig-memory`
-- [ ] Task 8: `page-cache`
+- [x] Task 8: `page-cache`
 
 ### Checkpoint B: 점검 5개
 - [ ] spec Success Criteria 1, 3, 6 충족 (이 PC: vhdx-bloat만 Warn, 종료 코드 1 — Task 7에서 spec 변경)
