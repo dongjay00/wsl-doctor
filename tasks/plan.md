@@ -1,0 +1,83 @@
+# Implementation Plan: probe — V1
+
+Source spec: spec/SPEC-probe.md
+
+## Overview
+`probe` crate를 만든다. 다른 모듈(`doctor`, `remedy`, `cockpit`)이 쓸 시스템 정보를 타입이 있는 스냅샷으로 제공하는 **읽기 전용** 라이브러리다. 시스템 접근(`Fs`, `CommandRunner`)은 trait으로 주입해서, 기본 테스트는 fake만 쓰고 실제 시스템은 `#[ignore]` 테스트에서만 읽는다.
+
+## Architecture Decisions
+- **수집 함수 하나 = 세로 조각 하나.** 각 작업은 "파서 + 수집 함수 + fixture 테스트 + 깨진 입력 테스트 + (필요하면) 실제 시스템 ignored 테스트"를 한 번에 끝낸다. 파서만 먼저 다 만들고 나중에 연결하는 식(가로 조각)은 하지 않는다.
+- **첫 작업에서 아키텍처 전체를 한 번 관통한다.** workspace, `Fs` trait, `Probed<T>`, `ProbeError`, fake, 그리고 가장 단순한 `memory()`까지. 이후 작업은 이 패턴을 반복한다.
+- **위험한 것부터.** 외부 명령 실행(타임아웃·kill·인코딩)과 PowerShell 레지스트리 조회(vhdx)를 앞쪽에 둔다. 여기서 막히면 spec을 고쳐야 하므로 일찍 알아야 한다.
+- **fake는 `testing` feature로 공개.** 다음 모듈(`doctor`)의 테스트도 같은 fake를 쓴다.
+- **fixture는 이 PC에서 실제 채취 후 익명화.** 사용자 이름 → `user`, 배포판 GUID → `{00000000-0000-0000-0000-000000000000}`.
+- **모듈 파일 구성:** `src/lib.rs`(재수출·묶음 함수), `src/sys.rs`(trait·Real 구현), `src/testing.rs`(fake), `src/error.rs`(`ProbeError`, `Probed`), 수집 대상별 파일(`memory.rs`, `windows.rs`, `wslconfig.rs`, `git.rs`, `disk.rs`, `cpu.rs`, `process.rs`, `env.rs`).
+
+## Dependency Graph
+```
+T1 workspace + Fs + Probed + fakes + memory
+ ├── T2 CommandRunner (timeout, lossy UTF-8) + windows_profile
+ │    ├── T3 wsl_env + vhdx (PowerShell 레지스트리)
+ │    ├── T4 wslconfig (INI, 원문 보존)        ← windows_profile 경로 필요
+ │    └── T5 git_settings + work_location
+ ├── T6 root_disk (statvfs)
+ │
+ T7 static_snapshot 묶음 + Serialize + 실측 ≤3s   ← T1~T6
+ │
+ T8 cpu_sample + usage_since                       ← T1
+ T9 top_processes                                  ← T1
+ T10 live_snapshot 묶음 + 실측 ≤50ms               ← T8, T9
+```
+병렬 가능: T3·T4·T5·T6은 T2 이후 서로 독립. T8·T9는 T1 이후 독립. (단, 현재는 한 세션에서 순서대로 진행)
+
+## Task List
+
+### Phase 1: Foundation (아키텍처 관통 + 가장 위험한 외부 명령)
+- [ ] Task 1: workspace 골격과 `memory()` 세로 조각
+- [ ] Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
+
+### Checkpoint A: Foundation
+- [ ] `cargo test --workspace`, clippy, fmt 통과
+- [ ] `cargo test -p probe -- --ignored`로 실제 `memory()`, `windows_profile()` 성공
+- [ ] 사람 리뷰: trait 모양(`Fs`, `CommandRunner`, `Probed`)이 이후 모듈에서 쓰기 괜찮은지
+
+### Phase 2: Windows 쪽 정보 (가장 불확실한 부분)
+- [ ] Task 3: `wsl_env()`와 `vhdx()`
+- [ ] Task 4: `wslconfig()` INI 파서
+
+### Checkpoint B: Windows 쪽
+- [ ] 이 PC에서 vhdx 162.6GB, `.wslconfig`의 `memory=12GB` 등이 실측과 일치
+- [ ] WSL2가 아닐 때 Windows 명령을 호출하지 않는 것을 fake 호출 기록으로 확인
+
+### Phase 3: 나머지 정적 정보 + doctor용 묶음
+- [ ] Task 5: `git_settings()`와 `work_location()`
+- [ ] Task 6: `root_disk()`
+- [ ] Task 7: `static_snapshot()` 묶음과 JSON 직렬화
+
+### Checkpoint C: doctor가 쓸 준비 완료
+- [ ] spec Success Criteria 1~4, 7 충족
+- [ ] 실제 시스템 `static_snapshot()` 3초 이내, 모든 항목 `Ok`
+- [ ] 사람 리뷰: JSON 모양 확인 (doctor `--json`의 바탕)
+
+### Phase 4: 실시간 정보 (cockpit용)
+- [ ] Task 8: `cpu_sample()`과 `usage_since()`
+- [ ] Task 9: `top_processes()`
+- [ ] Task 10: `live_snapshot()` 묶음
+
+### Checkpoint D: probe 완료
+- [ ] spec Success Criteria 1~9 전부 충족
+- [ ] `grep -rn 'unwrap()\|expect(' crates/probe/src` 결과가 테스트 코드(`#[cfg(test)]`)뿐
+- [ ] Definition of Done 확인 후 사람 리뷰 → `/review`
+
+## Risks and Mitigations
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| `powershell.exe` 첫 실행(콜드 스타트)이 3초를 넘김 | Med | Task 3에서 콜드/웜 각각 실측. 넘으면 타임아웃 값 조정을 spec 변경으로 제안 |
+| 타임아웃 후 자식 프로세스(`powershell.exe`)가 Windows 쪽에 남음 | Med | Task 2에서 kill 후 `wait()`까지 하는지 테스트. Windows 쪽 잔존은 실측으로 확인 |
+| 레지스트리 출력 형식이 배포판마다 다름(`\\?\` 접두어 등) | Med | 실측 출력(Ubuntu + docker-desktop) 두 형식을 fixture로 |
+| `/proc/<pid>/status` 읽는 도중 프로세스 소멸 | Low | NotFound/ESRCH를 건너뛰는 fake 테스트(Task 9) |
+| 실측 시간 테스트(≤3s, ≤50ms)가 부하 상황에서 흔들림 | Low | `#[ignore]` 실제 시스템 테스트로만 두고 기본 테스트에서 제외 |
+| `rustix` statvfs feature 이름/시그니처 착오 | Low | Task 6에서 공식 문서(docs.rs) 확인 후 구현 (source-driven) |
+
+## Open Questions
+- (없음 — spec의 질문은 승인 시 결정됨)

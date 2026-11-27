@@ -1,0 +1,273 @@
+# Tasks: probe — V1
+
+Source spec: spec/SPEC-probe.md
+Plan: tasks/plan.md
+
+공통 Verification (모든 작업):
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo fmt --all -- --check`
+
+---
+
+## Phase 1: Foundation
+
+## Task 1: workspace 골격과 `memory()` 세로 조각
+
+**Description:** Cargo workspace와 `crates/probe`를 만들고, 아키텍처의 뼈대(`Fs` trait, `RealFs`, `FakeFs`, `ProbeError`, `Probed<T>`)를 세운 뒤 `/proc/meminfo`를 읽는 `memory()`를 끝까지 연결한다. 이후 모든 작업이 따라 할 패턴을 확정하는 작업.
+
+**Acceptance criteria:**
+- [ ] `parse_meminfo`가 실제 채취 fixture를 bytes 단위 `MemInfo`로 파싱 (total, available, free, cached, buffers, swap_total, swap_free, sreclaimable)
+- [ ] 빈 문자열·필수 키 누락·숫자 아닌 값·잘린 마지막 줄에서 패닉 없이 에러, `memory()`는 `Probed::Unavailable`
+- [ ] `FakeFs`가 `testing` feature로 공개되고, `memory()`가 `FakeFs`로 테스트됨
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored memory` — 실제 `/proc/meminfo` 읽기 성공
+- [ ] 공통 Verification
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `Cargo.toml` (workspace, lint 설정)
+- `crates/probe/Cargo.toml`
+- `crates/probe/src/lib.rs`, `src/error.rs`, `src/sys.rs`, `src/testing.rs`
+- `crates/probe/src/memory.rs`
+- `crates/probe/tests/fixtures/meminfo.txt`
+
+**Estimated scope:** Medium (골격 파일이 많지만 각 파일은 작음)
+
+---
+
+## Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
+
+**Description:** 외부 명령 실행 추상화를 만든다. `RealRunner`는 `wait-timeout`으로 타임아웃을 걸고, 넘기면 kill + wait. stdout은 lossy UTF-8. `FakeRunner`는 응답·에러·지연을 흉내내고 호출 기록을 남긴다. 이를 써서 `cmd.exe /c echo %USERPROFILE%` → `wslpath -u`로 `/mnt/c/Users/<name>`을 얻는 `windows_profile()`을 구현한다.
+
+**Acceptance criteria:**
+- [ ] `FakeRunner`로 타임아웃을 흉내내면 `Probed::Unavailable { reason }`에 "timeout" 포함 (Success Criteria 3)
+- [ ] 잘못된 UTF-8 바이트(CP949 샘플)가 섞인 stdout에서도 패닉·에러 없이 문자열 반환
+- [ ] 실제 시스템에서 `windows_profile()`이 `/mnt/c/Users/...` 경로 반환, `sleep 5`를 1초 타임아웃으로 실행하면 1초 남짓에 `Timeout` + 자식 프로세스 종료됨
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored runner windows_profile`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `crates/probe/src/sys.rs`, `src/testing.rs`
+- `crates/probe/src/windows.rs`
+- `crates/probe/Cargo.toml` (`wait-timeout`)
+
+**Estimated scope:** Small–Medium
+
+### Checkpoint A: Foundation
+- [ ] 공통 Verification 통과
+- [ ] `cargo test -p probe -- --ignored` 전체 통과
+- [ ] 사람 리뷰: `Fs` / `CommandRunner` / `Probed` 모양 확인
+
+---
+
+## Phase 2: Windows 쪽 정보
+
+## Task 3: `wsl_env()`와 `vhdx()`
+
+**Description:** `wsl_env()`는 `/proc/sys/kernel/osrelease`, WSLInterop 파일, `WSL_DISTRO_NAME`으로 WSL2 여부·interop·배포판 이름을 판별한다. `vhdx()`는 PowerShell로 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss`를 조회해 현재 배포판의 `BasePath`를 찾고(`\\?\` 접두어 처리), `ext4.vhdx` 크기를 읽는다. 가장 불확실한 작업이라 일찍 둔다.
+
+**Acceptance criteria:**
+- [ ] 실측 PowerShell JSON(Ubuntu-24.04 + docker-desktop, 익명화)을 fixture로 파싱해 현재 배포판의 vhdx 경로를 고르고 `\\?\` 접두어를 처리
+- [ ] PowerShell 출력이 단일 객체(배포판 1개)일 때와 배열일 때 모두 처리, 일치하는 배포판이 없으면 `Unavailable`
+- [ ] WSL2가 아니면 `vhdx()`가 Windows 명령을 호출하지 않음 (FakeRunner 호출 기록 0회)
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored vhdx` — 이 PC에서 약 162.6GB 반환, 콜드/웜 실행 시간 기록
+- [ ] 공통 Verification
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `crates/probe/src/env.rs`
+- `crates/probe/src/windows.rs`
+- `crates/probe/tests/fixtures/lxss.json`, `lxss_single.json`
+
+**Estimated scope:** Medium
+
+## Task 4: `wslconfig()` INI 파서
+
+**Description:** `<profile>/.wslconfig`를 읽어 `WslConfig`로 파싱한다. 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 diff를 만들 때 사용). 파일이 없으면 `Ok(None)`.
+
+**Acceptance criteria:**
+- [ ] 실측 `.wslconfig` fixture에서 `[wsl2]`의 `memory`, `swap`, `networkingMode`를 대소문자 무관하게 조회, 원문 문자열 그대로 보존
+- [ ] 주석·빈 줄·섹션 없는 키·중복 키·`swapFile=C:\\temp\\...` 같은 백슬래시 값 처리
+- [ ] 파일 없음 → `Ok(None)`, 읽기 권한 없음 → `Unavailable`
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored wslconfig` — 이 PC에서 `autoMemoryReclaim` 없음 확인
+- [ ] 공통 Verification
+
+**Dependencies:** Task 2 (`windows_profile` 경로)
+
+**Files likely touched:**
+- `crates/probe/src/wslconfig.rs`
+- `crates/probe/tests/fixtures/wslconfig.ini`
+
+**Estimated scope:** Small
+
+### Checkpoint B: Windows 쪽
+- [ ] 공통 Verification 통과
+- [ ] vhdx 크기, `.wslconfig` 값이 사전 조사 실측과 일치
+- [ ] 사람 리뷰
+
+---
+
+## Phase 3: 나머지 정적 정보 + doctor용 묶음
+
+## Task 5: `git_settings()`와 `work_location()`
+
+**Description:** `git config --show-origin --get core.autocrlf` / `core.eol`로 줄바꿈 설정과 출처를 읽고, `git rev-parse --show-toplevel`과 경로 접두어로 현재 작업 위치가 `/mnt/<drive>/` 위인지 판별한다.
+
+**Acceptance criteria:**
+- [ ] 설정 있음/없음(`git config` exit 1)/git 미설치(`Unavailable`)를 FakeRunner로 구분
+- [ ] `/mnt/c/...`, `/mnt/d/...`는 `on_windows_mount = true`, `/home/...`·`/mnt/wsl/...`은 false
+- [ ] git 저장소 밖이면 `git_root = None`
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored git work_location`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `crates/probe/src/git.rs`
+
+**Estimated scope:** Small
+
+## Task 6: `root_disk()`
+
+**Description:** `Fs::statvfs`를 `rustix`로 구현하고 루트 파일시스템의 total/used/available을 bytes로 돌려준다. 구현 전 docs.rs에서 `rustix` 1.1의 statvfs API와 feature 이름을 확인한다.
+
+**Acceptance criteria:**
+- [ ] `FakeFs`가 준 `FsStats`로 used = total − free 계산이 맞음 (블록 크기 반영)
+- [ ] statvfs 실패 시 `Unavailable`
+- [ ] 실제 시스템 값이 `df -B1 /`과 1% 이내로 일치
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored root_disk`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `crates/probe/src/sys.rs`, `src/testing.rs`
+- `crates/probe/src/disk.rs`
+- `crates/probe/Cargo.toml` (`rustix`)
+
+**Estimated scope:** Small
+
+## Task 7: `static_snapshot()` 묶음과 JSON 직렬화
+
+**Description:** doctor용 묶음 함수. `wsl_env`를 먼저 보고 WSL2일 때만 Windows 쪽 수집을 한다. 모든 스냅샷 타입에 `Serialize`를 붙이고 JSON 모양을 insta 스냅샷으로 고정한다.
+
+**Acceptance criteria:**
+- [ ] WSL2가 아니면 `powershell.exe`/`cmd.exe` 호출 0회 (Success Criteria 4)
+- [ ] 한 항목이 `Unavailable`이어도 나머지가 채워진 스냅샷 반환
+- [ ] 실제 시스템에서 모든 항목 `Ok`, 전체 3초 이내 (Success Criteria 7)
+
+**Verification:**
+- [ ] `cargo test -p probe` (insta JSON 스냅샷 포함)
+- [ ] `cargo test -p probe -- --ignored static_snapshot`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1–6
+
+**Files likely touched:**
+- `crates/probe/src/lib.rs`
+- `crates/probe/tests/static_snapshot.rs`
+- `crates/probe/tests/snapshots/*.snap`
+- `crates/probe/Cargo.toml` (`serde`, dev: `insta`)
+
+**Estimated scope:** Medium
+
+### Checkpoint C: doctor가 쓸 준비 완료
+- [ ] Success Criteria 1–4, 7 충족
+- [ ] 사람 리뷰: JSON 모양 확인
+
+---
+
+## Phase 4: 실시간 정보 (cockpit용)
+
+## Task 8: `cpu_sample()`과 `usage_since()`
+
+**Description:** `/proc/stat` 첫 줄을 `CpuSample`로 파싱하고, 두 샘플 사이의 사용률(0.0–100.0)을 계산한다. 전체 합산만(코어별은 Deferred).
+
+**Acceptance criteria:**
+- [ ] fixture 두 개(t0, t1)로 계산한 사용률이 손계산 값과 일치
+- [ ] 카운터가 같으면 0.0, 카운터가 줄어든 이상한 입력에서도 0.0–100.0 범위 유지(패닉 없음)
+- [ ] 깨진 입력 → `Unavailable`
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `crates/probe/src/cpu.rs`
+- `crates/probe/tests/fixtures/stat_t0.txt`, `stat_t1.txt`
+
+**Estimated scope:** Small
+
+## Task 9: `top_processes()`
+
+**Description:** `/proc`의 숫자 디렉토리를 열거해 `/proc/<pid>/status`의 `Name`, `VmRSS`를 읽고 RSS 내림차순 Top N(기본 10)을 돌려준다. 커널 스레드(`VmRSS` 없음)는 제외.
+
+**Acceptance criteria:**
+- [ ] 정렬·N개 자르기·`VmRSS` 없는 항목 제외가 fake로 검증됨
+- [ ] 읽는 도중 사라진 프로세스(NotFound)는 건너뛰고 나머지 반환 (Success Criteria 6)
+- [ ] 실제 시스템에서 10개 이하 반환, 첫 항목 RSS가 가장 큼
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored top_processes`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `crates/probe/src/process.rs`
+- `crates/probe/tests/fixtures/proc_status_*.txt`
+
+**Estimated scope:** Small
+
+## Task 10: `live_snapshot()` 묶음
+
+**Description:** cockpit용 묶음 함수. memory + cpu(이전 샘플 있으면 사용률) + top_processes. 외부 명령을 쓰지 않는다.
+
+**Acceptance criteria:**
+- [ ] FakeRunner 호출 기록 0회 (Success Criteria 5)
+- [ ] `prev = None`이면 CPU 사용률은 `None`, 이전 샘플이 있으면 값 존재
+- [ ] 실제 시스템에서 1회 수집 50ms 이내 (Success Criteria 8)
+
+**Verification:**
+- [ ] `cargo test -p probe`
+- [ ] `cargo test -p probe -- --ignored live_snapshot`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 8, Task 9
+
+**Files likely touched:**
+- `crates/probe/src/lib.rs`
+- `crates/probe/tests/live_snapshot.rs`
+
+**Estimated scope:** Small
+
+### Checkpoint D: probe 완료
+- [ ] spec Success Criteria 1–9 전부 충족
+- [ ] 라이브러리 코드에 `unwrap()`/`expect()` 없음 (테스트 코드 제외)
+- [ ] Definition of Done 확인
+- [ ] 사람 리뷰 → `/review`
