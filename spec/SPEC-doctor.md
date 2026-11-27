@@ -1,7 +1,7 @@
 # Spec: doctor — V1
 
 Module id: `doctor` (see `spec/capability-map.md`)
-Status: approved (2026-11-27)
+Status: implemented (2026-11-27)
 Depends on: `probe`
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 
@@ -72,6 +72,20 @@ pub struct Outcome { pub name: &'static str, pub evidence: &'static [&'static st
 
 /// Unavailable이면 그 reason. 여러 probe 항목을 보는 점검이 첫 번째 사유를 고를 때 쓴다.
 pub fn unavailable_reason<T>(probed: &Probed<T>) -> Option<&str>;
+
+impl Finding {  // 점검이 결과를 만드는 빌더
+    pub fn new(check_id: &'static str, severity: Severity) -> Self;   // outcome "ok", evidence 없음, Fix::None
+    pub fn unknown(check_id: &'static str, reason: &str) -> Self;     // Severity::Unknown, outcome "unknown"
+    pub fn outcome(self, outcome: &'static str) -> Self;
+    pub fn evidence(self, key: &'static str, value: EvidenceValue) -> Self; // 추가한 순서를 유지
+    pub fn fix(self, fix: Fix) -> Self;
+}
+
+// 점검 타입 (all_checks()의 순서와 같음)
+pub struct MntCRepo; pub struct PageCache; pub struct WslconfigMemory; pub struct GitAutocrlf; pub struct VhdxBloat;
+
+// evidence 계약: 항상 들어 있는 key는 그 outcome에 대해 Check::outcomes()가 선언한 것뿐이다.
+// 그 밖의 key(예: page-cache `ok`의 reclaim_enabled)는 있을 수도 없을 수도 있다.
 
 pub fn all_checks() -> Vec<Box<dyn Check>>;
 pub fn run_all(snapshot: &probe::StaticSnapshot) -> Report;

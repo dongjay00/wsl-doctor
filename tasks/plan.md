@@ -57,9 +57,9 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 ### Phase 3: 마무리
 - [x] Task 9: 남은 성공 기준과 README
 
-### Checkpoint C: doctor 완료
-- [ ] spec Success Criteria 1~10 전부 충족
-- [ ] Definition of Done 확인 → `/review`
+### Checkpoint C: doctor 완료 ✅ (2026-11-27)
+- [x] spec Success Criteria 1~10 전부 충족
+- [x] Definition of Done 확인 → `/review` (Request changes → 수정 → 재리뷰 Approve)
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

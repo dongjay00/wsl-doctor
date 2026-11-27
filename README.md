@@ -95,6 +95,7 @@ A check reports `UNKNOWN` (with the reason) when the information it needs could 
 - `severity`: `ok`, `info`, `warn`, `unknown`. `fix`: `none`, `in_wsl`, `windows_script`.
 - Sizes are bytes; `*_percent` values are 0–100; `ratio` is a multiple.
 - `check_id` and `outcome` are stable identifiers; there is no human-readable text in the JSON.
+- An evidence key is guaranteed only if the check declares it for that outcome (see `Check::outcomes()` in `crates/doctor`); other keys may be absent. For example, `page-cache` with outcome `ok` has `reclaim_enabled` only when `.wslconfig` could be read.
 
 ## Development
 
@@ -119,4 +120,4 @@ Specs and plans live in `spec/` and `tasks/`.
 
 ## License
 
-MIT (declared in `Cargo.toml`). A `LICENSE` file with the copyright holder is not added yet.
+MIT — see [LICENSE](LICENSE).

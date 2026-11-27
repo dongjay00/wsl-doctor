@@ -301,3 +301,13 @@ Plan: tasks/plan.md
 | README의 vhdx 기준 문장이 "파일이 20 GiB"로 읽힘 | Nit | 문장 수정 | `e7a487a` |
 
 FYI(기록만): page-cache Warn은 항상 wslconfig-memory Warn과 함께 나옴 → README에 기록. interop 지연 시 wslconfig Unknown 사유가 실제 원인(timeout) 대신 "Windows profile directory unavailable"로 나옴 → probe 쪽 개선 후보. 바이너리 종료 코드 매핑은 실제 시스템 테스트 하나뿐이라 지연 중에는 변이가 통과할 수 있음(`Report::exit_code`는 단위 테스트로 보호).
+
+### Re-review (2026-11-27, ref `94aa7df`): **Approve**
+원래 지적 전부 해결 확인, 변이 재실험 10개 모두 검출(M6 포함). 새 Nit 3건:
+- [x] spec Public Interface에 `Finding` 빌더와 점검 타입 추가
+- [x] evidence key는 outcome별로 선언된 것만 보장된다는 점을 spec·README에 명시
+- [ ] (그대로 둠) 이스케이프한 `\n`과 원래 백슬래시가 구분되지 않음 — 표시 모호성일 뿐 주입 위험 아님
+FYI(남김): bidi·zero-width 같은 Unicode 서식 문자(Cf)는 이스케이프 대상이 아님 → cockpit 출력 때 검토. `autoMemoryReclaim` 값 대소문자 무시는 WSL 소스로 확인 전.
+
+### Checkpoint C: doctor 완료 ✅ (2026-11-27)
+- spec Success Criteria 1–10 충족, 라이브러리 코드 `unwrap`/`expect` 없음, README·LICENSE(MIT, Jay Lee) 추가, 리뷰 Approve.
