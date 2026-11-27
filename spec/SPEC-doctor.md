@@ -45,7 +45,8 @@ crates/wsl-doctor/
 ## Public Interface (remedy/cockpit과의 계약)
 
 ```rust
-pub enum Severity { Ok, Info, Warn, Unknown }   // 정렬 순서: Warn > Info > Unknown > Ok (표시 순서)
+pub enum Severity { Ok, Info, Warn, Unknown }
+impl Severity { pub const DISPLAY_ORDER: [Severity; 4]; } // [Warn, Info, Unknown, Ok] — text·cockpit 공용 표시 순서 (리뷰 후 공개)
 
 pub enum Fix { None, InWsl, WindowsScript }     // remedy가 할 수 있는 수정 종류. doctor는 수정하지 않는다
 
@@ -63,14 +64,31 @@ pub struct Finding {
 
 pub trait Check {
     fn id(&self) -> &'static str;
+    /// 낼 수 있는 outcome("unknown" 제외)과 그때 항상 들어 있는 evidence key. 카탈로그 문구는 이 key만 쓴다.
+    fn outcomes(&self) -> &'static [Outcome];
     fn run(&self, snapshot: &probe::StaticSnapshot) -> Finding; // 순수 함수: 시스템 접근 없음
 }
+pub struct Outcome { pub name: &'static str, pub evidence: &'static [&'static str] }
+
+/// Unavailable이면 그 reason. 여러 probe 항목을 보는 점검이 첫 번째 사유를 고를 때 쓴다.
+pub fn unavailable_reason<T>(probed: &Probed<T>) -> Option<&str>;
 
 pub fn all_checks() -> Vec<Box<dyn Check>>;
 pub fn run_all(snapshot: &probe::StaticSnapshot) -> Report;
 
 pub struct Report { pub findings: Vec<Finding> }
-impl Report { pub fn exit_code(&self) -> i32; } // Warn 1개 이상 → 1, 아니면 0
+impl Report {
+    pub fn exit_code(&self) -> i32;              // Warn 1개 이상 → 1, 아니면 0
+    pub fn count(&self, severity: Severity) -> usize;
+}
+
+// render 모듈 (cockpit도 사용)
+pub enum Lang { En, Ko }  // Lang::ALL, Lang::from_env_values(lc_all, lc_messages, lang)
+pub struct Message { pub summary: &'static str, pub evidence: Option<&'static str>, pub action: Option<&'static str> }
+pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message>;
+pub fn format_value(value: &EvidenceValue) -> String;   // 사람용 표기 (GiB, %, x). 제어 문자는 보이는 표기로 바꾼다
+pub fn render_text(report: &Report, lang: Lang) -> String;
+pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_json::Result<String>;
 ```
 
 - **점검은 `StaticSnapshot`만 본다.** 파일을 읽거나 명령을 실행하지 않는다. 그래서 가짜 스냅샷만으로 모든 경우를 테스트할 수 있다.
@@ -82,20 +100,20 @@ impl Report { pub fn exit_code(&self) -> i32; } // Warn 1개 이상 → 1, 아�
 | check id | 쓰는 probe 항목 | 판정 | outcome | fix |
 |---|---|---|---|---|
 | `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
-| `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok | `large-cache` / `ok` | InWsl (캐시 회수) |
-| `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없음 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
+| `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok (이때는 `wslconfig`가 없어도 Ok) | `large-cache` / `ok` | InWsl (캐시 회수) |
+| `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없거나 빈 값 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
 | `git-autocrlf` | `git` | `core.autocrlf = true` → **Warn** (WSL에서 체크아웃 시 CRLF로 바뀌어 셸 스크립트 등이 깨짐) / `input`·`false`·미설정 → Ok | `autocrlf-true` / `ok` | InWsl (`git config` 수정) |
 | `vhdx-bloat` | `vhdx`, `root_disk` | (vhdx 파일 크기 − 루트 디스크 사용량) **≥ 20 GiB** 이고 파일 크기 **≥ 1.5 ×** 사용량 → **Warn** / 그 외 → Ok | `bloated` / `ok` | WindowsScript (압축 절차 스크립트) |
 
-- **reclaim 꺼짐의 정의:** `[experimental] autoMemoryReclaim`(없으면 `[wsl2] autoMemoryReclaim`)의 값이 `disabled`(대소문자 무시)일 때만 꺼짐. 설정이 없거나 그 밖의 값이면 켜짐 — 공식 문서상 기본값은 `dropCache`이고, 알 수 없는 값도 `dropCache`처럼 동작한다.
-- `page-cache`에서 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**으로 판정한다.
+- **reclaim 꺼짐의 정의:** `[experimental] autoMemoryReclaim`의 값이 `disabled`(대소문자 무시)일 때만 꺼짐. `[wsl2]`에 있는 같은 키는 읽지 않는다(문서에 근거가 없고, WSL이 무시하는 키로 거짓 Warn을 내지 않기 위해 — 리뷰 후 변경). 값의 대소문자 규칙은 문서에 없어 무시하고 비교한다. 설정이 없거나 그 밖의 값이면 켜짐 — 공식 문서상 기본값은 `dropCache`이고, 알 수 없는 값도 `dropCache`처럼 동작한다.
+- `page-cache`는 캐시 비율을 먼저 본다. 30% 미만이면 `.wslconfig` 없이도 Ok. 30% 이상인데 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**(리뷰 후 변경: 확실히 Ok인 경우까지 Unknown으로 두지 않는다).
 - 경계값: 30%·20 GiB·1.5배는 "이상"(≥)이 Warn이다. 각 경계에서 바로 아래·정확히·바로 위를 테스트한다.
 - WSL2가 아니면 Windows 쪽 항목이 `Unavailable`이므로 `wslconfig-memory`, `vhdx-bloat`, `page-cache`는 Unknown이 된다.
 
 ## Rendering
 
 ### 언어 선택
-`LC_ALL` → `LC_MESSAGES` → `LANG` 순서로 처음 나오는 비어 있지 않은 값을 본다. 그 값이 `ko`로 시작하면 한국어, 그 밖(없음, `C`, `POSIX`, `en_US.UTF-8` 등)은 영어.
+`LC_ALL` → `LC_MESSAGES` → `LANG` 순서로 처음 나오는 비어 있지 않은 값을 본다. 그 값이 `ko`이거나 `ko_`·`ko.`·`ko@`로 시작하면 한국어, 그 밖(없음, `C`, `POSIX`, `en_US.UTF-8`, `kok_IN` 등)은 영어. 바이너리는 UTF-8이 아닌 값도 비어 있지 않은 값으로 취급한다(`var_os`).
 - 판별 함수는 환경 변수 값을 인자로 받는 순수 함수다 (`Lang::from_env_values(lc_all, lc_messages, lang)`).
 
 ### 사람용 텍스트 (`wsl-doctor check`)
@@ -109,7 +127,8 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 3 warnings, 0 info, 0 unknown, 2 ok
 ```
 - 크기는 GiB 소수 첫째 자리, 비율은 소수 둘째 자리, 퍼센트는 정수.
-- Unknown은 요약 문구 대신 `could not check: <reason>`(한국어: `확인할 수 없음: <reason>`)을 보여준다. reason은 probe의 영어 문자열 그대로다.
+- Unknown은 요약 문구 대신 `could not check: <reason>`(한국어: `확인할 수 없음: <reason>`)을 보여준다. reason은 probe의 영어 문자열이다.
+- **시스템에서 온 텍스트(경로, 설정 값, git origin, Unknown reason)는 터미널에 그대로 쓰지 않는다.** 줄바꿈·탭·C0/C1 제어 문자·DEL은 `\n`, `\t`, `\x1b` 같은 보이는 표기로 바꾼다(터미널 제어 시퀀스 주입과 레이아웃 깨짐 방지 — 리뷰 후 추가). JSON은 serde_json이 이스케이프하므로 그대로 둔다.
 - `action`에 나오는 `wsl-doctor fix <id>`는 `remedy` 모듈이 만든다. V1 doctor 단계에서는 문구에만 나오고, 명령이 아직 없을 수 있다.
 
 ### JSON (`wsl-doctor check --json`)
@@ -144,7 +163,8 @@ impl Check for VhdxBloat {
 
     fn run(&self, s: &StaticSnapshot) -> Finding {
         let (Probed::Ok(vhdx), Probed::Ok(disk)) = (&s.vhdx, &s.root_disk) else {
-            return Finding::unknown(self.id(), first_reason(&[&s.vhdx, &s.root_disk]));
+            let reason = unavailable_reason(&s.vhdx).or_else(|| unavailable_reason(&s.root_disk));
+            return Finding::unknown(self.id(), reason.unwrap_or_default());
         };
         let slack = vhdx.file_size.saturating_sub(disk.used);
         let bloated = slack >= 20 * GIB && vhdx.file_size as f64 >= 1.5 * disk.used as f64;
