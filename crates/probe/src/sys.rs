@@ -12,6 +12,8 @@ use crate::error::ProbeError;
 pub trait Fs: Send + Sync {
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
     fn file_len(&self, path: &Path) -> io::Result<u64>;
+    /// `true` if `path` exists (file or directory).
+    fn exists(&self, path: &Path) -> bool;
     fn statvfs(&self, path: &Path) -> io::Result<FsStats>;
     /// Names of the entries directly inside `path` (used to list `/proc/<pid>`).
     fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>>;
@@ -39,6 +41,10 @@ impl Fs for RealFs {
 
     fn file_len(&self, path: &Path) -> io::Result<u64> {
         Ok(std::fs::metadata(path)?.len())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
     }
 
     fn statvfs(&self, path: &Path) -> io::Result<FsStats> {

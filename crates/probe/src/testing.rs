@@ -15,6 +15,7 @@ pub struct FakeFs {
     files: HashMap<PathBuf, Result<String, io::ErrorKind>>,
     lens: HashMap<PathBuf, u64>,
     stats: HashMap<PathBuf, FsStats>,
+    dirs: Vec<PathBuf>,
 }
 
 impl FakeFs {
@@ -35,6 +36,12 @@ impl FakeFs {
     /// A file whose size is `len` bytes (contents are not readable).
     pub fn with_len(mut self, path: impl Into<PathBuf>, len: u64) -> Self {
         self.lens.insert(path.into(), len);
+        self
+    }
+
+    /// An (empty) directory. Directories above registered files exist implicitly.
+    pub fn with_dir(mut self, path: impl Into<PathBuf>) -> Self {
+        self.dirs.push(path.into());
         self
     }
 
@@ -75,6 +82,16 @@ impl Fs for FakeFs {
             .get(path)
             .copied()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    /// A path exists if it was registered, or if any registered path lies below it.
+    fn exists(&self, path: &Path) -> bool {
+        self.files
+            .keys()
+            .chain(self.lens.keys())
+            .chain(self.stats.keys())
+            .chain(self.dirs.iter())
+            .any(|p| p.starts_with(path))
     }
 
     /// Children are derived from every registered path below `path`.

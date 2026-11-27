@@ -8,20 +8,42 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The Windows user profile directory as a WSL path, e.g. `/mnt/c/Users/<name>`.
 ///
-/// Runs `cmd.exe /c echo %USERPROFILE%` and converts the result with `wslpath -u`.
+/// Runs `cmd.exe /v:on /c echo !USERPROFILE!`, converts the result with
+/// `wslpath -u`, and checks that the directory exists.
+///
+/// Delayed expansion (`!VAR!`) keeps cmd metacharacters such as `&` in the value
+/// from being run as commands. Output that is garbled (U+FFFD from a non-UTF-8
+/// console code page), multi-line, or unexpanded is rejected, as is a converted
+/// path that does not exist — `wslpath` converts any string without checking it.
 pub fn windows_profile(sys: &System) -> Probed<PathBuf> {
     profile(sys).into()
 }
 
 fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
-    let win_path = run_ok(sys, "cmd.exe", &["/c", "echo %USERPROFILE%"], STEP_TIMEOUT)?;
-    if win_path.is_empty() || win_path.contains('%') {
+    let win_path = run_ok(
+        sys,
+        "cmd.exe",
+        &["/v:on", "/c", "echo !USERPROFILE!"],
+        STEP_TIMEOUT,
+    )?;
+    let looks_wrong = win_path.is_empty()
+        || win_path.contains('!')
+        || win_path.contains('\u{FFFD}')
+        || win_path.contains(['\r', '\n']);
+    if looks_wrong {
         return Err(ProbeError::UnexpectedOutput {
             what: "%USERPROFILE%",
             output: win_path,
         });
     }
-    to_wsl_path(sys, &win_path)
+    let path = to_wsl_path(sys, &win_path)?;
+    if !sys.fs.exists(&path) {
+        return Err(ProbeError::NotApplicable(format!(
+            "Windows profile directory {} does not exist",
+            path.display()
+        )));
+    }
+    Ok(path)
 }
 
 /// Converts a Windows path (`C:\...`) to a WSL path with `wslpath -u`.
@@ -53,8 +75,9 @@ mod tests {
     use crate::sys::CommandOutput;
     use crate::testing::{FakeFs, FakeRunner, fake_system};
 
-    const ECHO: &str = "cmd.exe /c echo %USERPROFILE%";
+    const ECHO: &str = "cmd.exe /v:on /c echo !USERPROFILE!";
     const WSLPATH: &str = r"wslpath -u C:\Users\user";
+    const PROFILE: &str = "/mnt/c/Users/user";
 
     #[test]
     fn converts_windows_profile_to_wsl_path() {
@@ -62,10 +85,61 @@ mod tests {
         let runner = FakeRunner::new()
             .with_stdout(ECHO, "C:\\Users\\user\r\n")
             .with_stdout(WSLPATH, "/mnt/c/Users/user\n");
+        let fs = FakeFs::new().with_dir(PROFILE);
 
-        let probed = windows_profile(&fake_system(FakeFs::new(), runner));
+        let probed = windows_profile(&fake_system(fs, runner));
 
-        assert_eq!(probed, Probed::Ok(PathBuf::from("/mnt/c/Users/user")));
+        assert_eq!(probed, Probed::Ok(PathBuf::from(PROFILE)));
+    }
+
+    #[test]
+    fn cmd_metacharacters_in_the_value_are_passed_on_as_data() {
+        // With delayed expansion cmd.exe prints the value verbatim; it must reach
+        // wslpath as one argument.
+        let value = r"C:\Users\Tom&Jerry";
+        let runner = FakeRunner::new()
+            .with_stdout(ECHO, &format!("{value}\r\n"))
+            .with_stdout(&format!("wslpath -u {value}"), "/mnt/c/Users/Tom&Jerry");
+        let fs = FakeFs::new().with_dir("/mnt/c/Users/Tom&Jerry");
+
+        let probed = windows_profile(&fake_system(fs, runner));
+
+        assert_eq!(probed, Probed::Ok(PathBuf::from("/mnt/c/Users/Tom&Jerry")));
+    }
+
+    #[test]
+    fn garbled_encoding_is_unavailable_without_converting() {
+        // A non-UTF-8 console code page (e.g. CP949) yields U+FFFD after lossy decoding.
+        let runner = FakeRunner::new().with_stdout(ECHO, "C:\\Users\\\u{FFFD}\u{FFFD}\r\n");
+
+        let probed = windows_profile(&fake_system(FakeFs::new(), runner.clone()));
+
+        assert!(matches!(probed, Probed::Unavailable { .. }));
+        assert_eq!(runner.calls(), vec![ECHO], "wslpath must not run");
+    }
+
+    #[test]
+    fn multi_line_output_is_unavailable() {
+        let runner = FakeRunner::new().with_stdout(ECHO, "C:\\Users\\user\r\nINJECTED\r\n");
+
+        let probed = windows_profile(&fake_system(FakeFs::new(), runner.clone()));
+
+        assert!(matches!(probed, Probed::Unavailable { .. }));
+        assert_eq!(runner.calls(), vec![ECHO], "wslpath must not run");
+    }
+
+    #[test]
+    fn converted_path_that_does_not_exist_is_unavailable() {
+        // wslpath converts any string without checking the path exists.
+        let runner = FakeRunner::new()
+            .with_stdout(ECHO, "C:\\Users\\user\r\n")
+            .with_stdout(WSLPATH, "/mnt/c/Users/user\n");
+
+        let Probed::Unavailable { reason } = windows_profile(&fake_system(FakeFs::new(), runner))
+        else {
+            panic!("expected Unavailable");
+        };
+        assert!(reason.contains(PROFILE), "{reason}");
     }
 
     #[test]
@@ -82,7 +156,7 @@ mod tests {
     #[test]
     fn unexpanded_variable_is_unavailable() {
         // cmd.exe echoes the literal text when the variable is not set.
-        let runner = FakeRunner::new().with_stdout(ECHO, "%USERPROFILE%\r\n");
+        let runner = FakeRunner::new().with_stdout(ECHO, "!USERPROFILE!\r\n");
 
         let probed = windows_profile(&fake_system(FakeFs::new(), runner.clone()));
 

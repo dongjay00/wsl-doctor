@@ -97,7 +97,7 @@ mod tests {
 
     fn wsl2_runner() -> FakeRunner {
         FakeRunner::new()
-            .with_stdout("cmd.exe /c echo %USERPROFILE%", "C:\\Users\\user\r\n")
+            .with_stdout("cmd.exe /v:on /c echo !USERPROFILE!", "C:\\Users\\user\r\n")
             .with_stdout(r"wslpath -u C:\Users\user", PROFILE)
             .with_stdout(
                 &format!("powershell.exe -NoProfile -NonInteractive -Command {LXSS_QUERY}"),

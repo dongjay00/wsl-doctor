@@ -22,7 +22,7 @@ LXSS_QUERY = (
 
 # (command, probe timeout in seconds)
 SEQUENCE = [
-    (["cmd.exe", "/c", "echo %USERPROFILE%"], 2),
+    (["cmd.exe", "/v:on", "/c", "echo !USERPROFILE!"], 2),
     (["wslpath", "-u", r"C:\Users"], 2),
     (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", LXSS_QUERY], 3),
     (["wslpath", "-u", r"C:\Windows"], 2),
