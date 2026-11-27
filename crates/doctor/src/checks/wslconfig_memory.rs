@@ -3,11 +3,10 @@ use probe::{Probed, StaticSnapshot, WslConfig};
 use super::{Check, Outcome};
 use crate::finding::{EvidenceValue, Finding, Fix, Severity};
 
-/// The reclaim setting's value as written: `[experimental]` first, then `[wsl2]`.
+/// The reclaim setting's value as written. The WSL docs place it under
+/// `[experimental]` only; a copy under `[wsl2]` is ignored rather than guessed at.
 fn reclaim_value(config: &WslConfig) -> Option<&str> {
-    config
-        .get("experimental", "autoMemoryReclaim")
-        .or_else(|| config.get("wsl2", "autoMemoryReclaim"))
+    config.get("experimental", "autoMemoryReclaim")
 }
 
 /// Without automatic memory reclaim WSL holds on to cached memory instead of
@@ -17,9 +16,9 @@ pub struct WslconfigMemory;
 
 /// `true` only when `.wslconfig` explicitly disables automatic memory reclaim.
 ///
-/// Per the WSL docs the setting lives in `[experimental]` (we also accept
-/// `[wsl2]`), the default is `dropCache`, and unknown values act like
-/// `dropCache` — so only `disabled` turns it off.
+/// Per the WSL docs the setting lives in `[experimental]`, the default is
+/// `dropCache`, and unknown values act like `dropCache` — so only `disabled`
+/// turns it off. The docs give no case rule, so the value is compared ignoring case.
 pub(crate) fn reclaim_disabled(config: &WslConfig) -> bool {
     reclaim_value(config).is_some_and(|v| v.eq_ignore_ascii_case("disabled"))
 }
@@ -62,7 +61,8 @@ impl Check for WslconfigMemory {
                 .evidence("reclaim", EvidenceValue::Text(value.to_owned()))
                 .fix(Fix::WindowsScript);
         }
-        match config.get("wsl2", "memory") {
+        // An empty `memory=` is ignored by WSL (the default applies), so it is no limit.
+        match config.get("wsl2", "memory").filter(|m| !m.is_empty()) {
             Some(memory) => Finding::new(self.id(), Severity::Ok)
                 .evidence("memory", EvidenceValue::Text(memory.to_owned())),
             None => no_memory_limit(self.id()),
@@ -105,7 +105,8 @@ mod tests {
         for (text, disabled) in [
             ("[experimental]\nautoMemoryReclaim=disabled\n", true),
             ("[experimental]\nautoMemoryReclaim=Disabled\n", true),
-            ("[wsl2]\nautoMemoryReclaim=disabled\n", true),
+            // Only [experimental] counts; the docs do not place this key under [wsl2].
+            ("[wsl2]\nautoMemoryReclaim=disabled\n", false),
             ("[experimental]\nautoMemoryReclaim=gradual\n", false),
             ("[experimental]\nautoMemoryReclaim=dropCache\n", false),
             ("[experimental]\nautoMemoryReclaim=something-else\n", false),
@@ -121,11 +122,24 @@ mod tests {
     }
 
     #[test]
-    fn experimental_section_wins_over_wsl2() {
-        let text =
-            "[wsl2]\nautoMemoryReclaim=disabled\n[experimental]\nautoMemoryReclaim=gradual\n";
+    fn a_reclaim_key_under_wsl2_is_ignored() {
+        let text = "[wsl2]\nmemory=8GB\nautoMemoryReclaim=disabled\n";
 
-        assert!(!reclaim_disabled(&WslConfig::parse(text)));
+        let f = WslconfigMemory.run(&with_config(text));
+
+        assert_eq!(
+            f.severity,
+            Severity::Ok,
+            "WSL reads this key from [experimental] only"
+        );
+    }
+
+    #[test]
+    fn an_empty_memory_value_counts_as_no_limit() {
+        let f = WslconfigMemory.run(&with_config("[wsl2]\nmemory=\n"));
+
+        assert_eq!(f.severity, Severity::Info);
+        assert_eq!(f.outcome, "no-memory-limit");
     }
 
     #[test]
