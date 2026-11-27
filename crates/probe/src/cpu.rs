@@ -6,7 +6,7 @@ use crate::sys::System;
 const PROC_STAT: &str = "/proc/stat";
 
 /// Aggregate CPU time counters (in clock ticks) from the `cpu` line of `/proc/stat`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct CpuSample {
     /// `idle + iowait`.
     pub idle: u64,

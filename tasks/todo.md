@@ -284,14 +284,18 @@ Plan: tasks/plan.md
 **Description:** cockpit용 묶음 함수. memory + cpu(이전 샘플 있으면 사용률) + top_processes. 외부 명령을 쓰지 않는다.
 
 **Acceptance criteria:**
-- [ ] FakeRunner 호출 기록 0회 (Success Criteria 5)
-- [ ] `prev = None`이면 CPU 사용률은 `None`, 이전 샘플이 있으면 값 존재
-- [ ] 실제 시스템에서 1회 수집 50ms 이내 (Success Criteria 8)
+- [x] FakeRunner 호출 기록 0회 (Success Criteria 5)
+- [x] `prev = None`이면 CPU 사용률은 `None`, 이전 샘플이 있으면 값 존재
+- [x] 실제 시스템에서 1회 수집 50ms 이내 (Success Criteria 8) — 디버그 빌드 약 5.2~6.0ms
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored live_snapshot`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (84 passed)
+- [x] `cargo test -p probe -- --ignored --test-threads=1` (11 passed)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- `LiveSnapshot`에 이번 틱의 `cpu` 샘플을 담아 다음 호출의 `prev`로 넘기게 했다(spec의 "memory + cpu + top" 그대로). `CpuSample`에 `Serialize` 추가.
+- 파일 위치: 계획의 `tests/live_snapshot.rs` 대신 `src/live.rs` 단위 테스트(Task 7과 같은 이유).
 
 **Dependencies:** Task 8, Task 9
 
