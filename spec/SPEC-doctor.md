@@ -1,0 +1,200 @@
+# Spec: doctor — V1
+
+Module id: `doctor` (see `spec/capability-map.md`)
+Status: approved (2026-11-27)
+Depends on: `probe`
+Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
+
+## Objective
+`probe`가 모은 `StaticSnapshot`을 보고 **흔한 WSL2 문제 5가지를 판정**하고, 사람이 읽을 수 있는 리포트와 기계가 읽을 수 있는 JSON으로 보여준다.
+
+사용자:
+- **사람 (CLI):** `wsl-doctor check`를 실행해 "무엇이 문제이고, 근거가 뭐고, 어떻게 고치면 되는지"를 한눈에 본다. 터미널 언어 설정(`LANG` 등)에 따라 영어 또는 한국어로 나온다.
+- **스크립트·CI:** `wsl-doctor check --json`의 출력과 종료 코드를 쓴다.
+- **다음 모듈:** `remedy`는 각 결과의 `fix` 종류를 보고 수정 방법을 고른다. `cockpit`은 같은 결과를 Doctor 탭에 보여주고, 고칠 수 있는 항목에서 `f` 키를 켠다.
+
+이 PC에서 기대하는 결과(2026-11-27 실측 기준): `page-cache`, `wslconfig-memory`, `vhdx-bloat` 3개가 Warn, 나머지는 Ok → 종료 코드 1.
+
+## Tech Stack
+capability map의 의존성만 쓴다: `probe`(path), `serde`/`serde_json`, `clap 4.6`(derive, 바이너리 crate), `anyhow`(바이너리 crate 전용), dev: `insta`.
+새 의존성(예: 로캘 감지 crate, `assert_cmd`)은 **Ask first** — 로캘은 환경 변수로 직접 판별한다.
+
+## Commands
+capability map의 Commands에 더해:
+```
+Run (human):  cargo run -p wsl-doctor -- check
+Run (JSON):   cargo run -p wsl-doctor -- check --json
+Run (Korean): LANG=ko_KR.UTF-8 cargo run -p wsl-doctor -- check
+```
+
+## Project Structure
+```
+crates/doctor/
+  src/lib.rs            → 재수출, run_all
+  src/finding.rs        → Severity, Finding, Evidence, Fix
+  src/checks/mod.rs     → Check trait, all_checks()
+  src/checks/<id>.rs    → 점검 하나당 파일 하나 (mnt_c_repo, page_cache, wslconfig_memory, git_autocrlf, vhdx_bloat)
+  src/report.rs         → Report(결과 목록, 요약, 종료 코드)
+  src/render/lang.rs    → Lang(En/Ko) 감지
+  src/render/catalog.rs → (check id, outcome) → 영어/한국어 문구
+  src/render/text.rs    → 사람용 텍스트 렌더링 (GiB 표기 등)
+crates/wsl-doctor/
+  src/main.rs           → clap, `check [--json]`. 인자 없이 실행하면 도움말(TUI는 cockpit에서)
+```
+
+## Public Interface (remedy/cockpit과의 계약)
+
+```rust
+pub enum Severity { Ok, Info, Warn, Unknown }   // 정렬 순서: Warn > Info > Unknown > Ok (표시 순서)
+
+pub enum Fix { None, InWsl, WindowsScript }     // remedy가 할 수 있는 수정 종류. doctor는 수정하지 않는다
+
+pub struct Evidence { pub key: &'static str, pub value: EvidenceValue }
+pub enum EvidenceValue { Bytes(u64), Percent(f64), Text(String), Bool(bool) }
+
+pub struct Finding {
+    pub check_id: &'static str,   // kebab-case, 바뀌지 않음 (예: "vhdx-bloat")
+    pub severity: Severity,
+    pub outcome: &'static str,    // 문구 카탈로그 키 (예: "bloated", "ok", "unknown")
+    pub evidence: Vec<Evidence>,  // 문구의 {placeholder}와 JSON에 쓰이는 근거
+    pub fix: Fix,
+    pub unknown_reason: Option<String>, // Unknown일 때 probe의 reason 그대로
+}
+
+pub trait Check {
+    fn id(&self) -> &'static str;
+    fn run(&self, snapshot: &probe::StaticSnapshot) -> Finding; // 순수 함수: 시스템 접근 없음
+}
+
+pub fn all_checks() -> Vec<Box<dyn Check>>;
+pub fn run_all(snapshot: &probe::StaticSnapshot) -> Report;
+
+pub struct Report { pub findings: Vec<Finding> }
+impl Report { pub fn exit_code(&self) -> i32; } // Warn 1개 이상 → 1, 아니면 0
+```
+
+- **점검은 `StaticSnapshot`만 본다.** 파일을 읽거나 명령을 실행하지 않는다. 그래서 가짜 스냅샷만으로 모든 경우를 테스트할 수 있다.
+- **필요한 probe 항목이 `Unavailable`이면** 그 점검은 `Severity::Unknown`, `outcome = "unknown"`, `unknown_reason`에 probe의 reason을 그대로 담는다. 판정을 추측하지 않는다.
+- 문구는 `Finding`에 들어가지 않는다. `render`가 `(check_id, outcome)`과 `Lang`으로 카탈로그에서 찾아 `{key}`를 evidence 값으로 채운다.
+
+## V1 Checks
+
+| check id | 쓰는 probe 항목 | 판정 | outcome | fix |
+|---|---|---|---|---|
+| `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
+| `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 `autoMemoryReclaim`이 켜져 있지 않음 → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok | `large-cache` / `ok` | InWsl (캐시 회수) |
+| `wslconfig-memory` | `wslconfig`, `env` | `[wsl2] autoMemoryReclaim`이 없거나 `disabled` → **Warn** / 그건 괜찮지만 `[wsl2] memory`(상한)가 없음 → **Info** / 둘 다 있음 → Ok / `.wslconfig` 파일 없음 → Warn(reclaim 없음과 동일) | `no-memory-reclaim` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
+| `git-autocrlf` | `git` | `core.autocrlf = true` → **Warn** (WSL에서 체크아웃 시 CRLF로 바뀌어 셸 스크립트 등이 깨짐) / `input`·`false`·미설정 → Ok | `autocrlf-true` / `ok` | InWsl (`git config` 수정) |
+| `vhdx-bloat` | `vhdx`, `root_disk` | (vhdx 파일 크기 − 루트 디스크 사용량) **≥ 20 GiB** 이고 파일 크기 **≥ 1.5 ×** 사용량 → **Warn** / 그 외 → Ok | `bloated` / `ok` | WindowsScript (압축 절차 스크립트) |
+
+- `autoMemoryReclaim`의 "켜짐"은 값이 `gradual` 또는 `dropcache`일 때(대소문자 무시). 그 밖의 값은 켜지지 않은 것으로 본다.
+- `page-cache`에서 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**으로 판정한다.
+- 경계값: 30%·20 GiB·1.5배는 "이상"(≥)이 Warn이다. 각 경계에서 바로 아래·정확히·바로 위를 테스트한다.
+- WSL2가 아니면 Windows 쪽 항목이 `Unavailable`이므로 `wslconfig-memory`, `vhdx-bloat`, `page-cache`는 Unknown이 된다.
+
+## Rendering
+
+### 언어 선택
+`LC_ALL` → `LC_MESSAGES` → `LANG` 순서로 처음 나오는 비어 있지 않은 값을 본다. 그 값이 `ko`로 시작하면 한국어, 그 밖(없음, `C`, `POSIX`, `en_US.UTF-8` 등)은 영어.
+- 판별 함수는 환경 변수 값을 인자로 받는 순수 함수다 (`Lang::from_env_values(lc_all, lc_messages, lang)`).
+
+### 사람용 텍스트 (`wsl-doctor check`)
+결과마다 한 줄 요약 + 근거 수치 + 권장 조치. Warn → Info → Unknown → Ok 순서로 보여주고, 마지막에 요약 한 줄.
+```
+WARN  vhdx-bloat        The WSL disk file is 60.0 GiB larger than the space in use.
+      evidence: file 151.5 GiB, used 91.5 GiB (1.66x)
+      action:   Compact the virtual disk (wsl-doctor fix vhdx-bloat).
+OK    git-autocrlf      core.autocrlf is not set to true.
+
+3 warnings, 0 info, 0 unknown, 2 ok
+```
+- 크기는 GiB 소수 첫째 자리, 비율은 소수 둘째 자리, 퍼센트는 정수.
+- Unknown은 요약 문구 대신 `could not check: <reason>`(한국어: `확인할 수 없음: <reason>`)을 보여준다. reason은 probe의 영어 문자열 그대로다.
+- `action`에 나오는 `wsl-doctor fix <id>`는 `remedy` 모듈이 만든다. V1 doctor 단계에서는 문구에만 나오고, 명령이 아직 없을 수 있다.
+
+### JSON (`wsl-doctor check --json`)
+언어와 무관하다(`LANG`이 바뀌어도 바이트 단위로 같다). 사람용 문구는 넣지 않는다.
+```json
+{
+  "findings": [
+    { "check_id": "vhdx-bloat", "severity": "warn", "outcome": "bloated", "fix": "windows_script",
+      "evidence": { "vhdx_file_size": 162636234752, "root_disk_used": 98123481088, "ratio": 1.66 },
+      "unknown_reason": null }
+  ],
+  "summary": { "warn": 3, "info": 0, "unknown": 0, "ok": 2 },
+  "snapshot": { ... probe의 StaticSnapshot JSON 그대로 ... }
+}
+```
+- `evidence`는 key → 값 객체. Bytes는 bytes 숫자, Percent·ratio는 소수, Text는 문자열, Bool은 불리언.
+- `snapshot`을 함께 넣어 결과의 원자료를 남긴다(공유·버그 리포트용).
+
+### 종료 코드
+- `0`: Warn 없음 (Info·Unknown은 실패로 보지 않는다)
+- `1`: Warn 1개 이상
+- `2`: 실행 자체 실패 (예: stdout 쓰기 실패, 알 수 없는 인자는 clap 기본 동작)
+
+## Code Style
+capability map의 Code Style에 더해, 점검 하나는 이런 모양이다:
+```rust
+pub struct VhdxBloat;
+
+impl Check for VhdxBloat {
+    fn id(&self) -> &'static str { "vhdx-bloat" }
+
+    fn run(&self, s: &StaticSnapshot) -> Finding {
+        let (Probed::Ok(vhdx), Probed::Ok(disk)) = (&s.vhdx, &s.root_disk) else {
+            return Finding::unknown(self.id(), first_reason(&[&s.vhdx, &s.root_disk]));
+        };
+        let slack = vhdx.file_size.saturating_sub(disk.used);
+        let bloated = slack >= 20 * GIB && vhdx.file_size as f64 >= 1.5 * disk.used as f64;
+        Finding::new(self.id(), if bloated { Severity::Warn } else { Severity::Ok })
+            .outcome(if bloated { "bloated" } else { "ok" })
+            .evidence("vhdx_file_size", EvidenceValue::Bytes(vhdx.file_size))
+            .evidence("root_disk_used", EvidenceValue::Bytes(disk.used))
+            .fix(if bloated { Fix::WindowsScript } else { Fix::None })
+    }
+}
+```
+- 기준값은 각 점검 파일 맨 위의 이름 있는 상수로 둔다(`const MIN_SLACK: u64 = 20 * GIB;`).
+
+## Testing Strategy
+- **점검:** `probe::testing`이 아니라 `StaticSnapshot`을 직접 만들어 넣는다(점검은 시스템을 쓰지 않으므로). 점검마다 Ok/Info/Warn/Unknown 각 경로와 기준값 경계 3지점을 테스트한다.
+- **카탈로그 완전성:** 모든 `(check_id, outcome)` 조합에 대해 영어·한국어 문구가 모두 있고, 문구의 `{placeholder}`가 그 점검이 내는 evidence key에 모두 있는지 테스트한다(번역 누락·오타 방지).
+- **렌더링:** 고정된 Report로 영어·한국어 텍스트와 JSON을 insta 스냅샷으로 고정한다.
+- **언어 감지:** 변수 우선순위와 값 형식(`ko`, `ko_KR.UTF-8`, `C`, 빈 문자열)을 테이블 테스트로.
+- **바이너리:** 실제 시스템 `#[ignore]` 테스트로 `CARGO_BIN_EXE_wsl-doctor`를 실행해 종료 코드와 JSON 파싱 가능 여부를 확인한다(추가 의존성 없이 `std::process::Command`).
+
+## Boundaries (map 대비 추가분)
+- **Always:** 점검은 `StaticSnapshot`만 입력으로 받는다 / 필요한 probe 항목이 없으면 Unknown으로 두고 추측하지 않는다 / 새 문구는 영어·한국어를 함께 추가한다
+- **Ask first:** 기준값 변경 / 점검 추가·삭제 / JSON 키 이름 변경(외부 사용자가 생기면 깨진다)
+- **Never:** doctor crate에서 파일 읽기·명령 실행·설정 변경 / JSON에 사람용 번역 문구 넣기 / `check_id` 바꾸기
+
+## Success Criteria
+1. 점검 5개 각각에 대해 Ok·Info(해당 시)·Warn·Unknown 경로 테스트와, 기준값(30%, 20 GiB, 1.5배)의 바로 아래·정확히·바로 위 경계 테스트가 통과한다.
+2. `doctor` crate의 라이브러리 코드는 `probe::System`·`Fs`·`CommandRunner`를 쓰지 않는다(`grep`으로 확인). `run_all`은 `&StaticSnapshot`만 받는다.
+3. 모든 `(check_id, outcome)`에 영어·한국어 문구가 있고, 모든 placeholder가 evidence key와 맞는다(카탈로그 완전성 테스트).
+4. `LANG=ko_KR.UTF-8`이면 한국어, `LANG=C`·`en_US.UTF-8`·미설정이면 영어로 나온다. `LC_ALL`이 `LANG`보다 우선한다.
+5. `--json` 출력은 `LANG`과 무관하게 같고(한국어·영어 실행 결과를 비교), insta 스냅샷과 일치한다.
+6. 이 PC에서 `wsl-doctor check`가 `page-cache`, `wslconfig-memory`, `vhdx-bloat`를 Warn, `mnt-c-repo`, `git-autocrlf`를 Ok로 보고하고 종료 코드 1로 끝난다. (실측이 바뀌면 그때 값으로 확인하고 기록한다.)
+7. WSL2가 아닌 가짜 스냅샷에서 Windows 쪽 점검은 Unknown이고, 패닉 없이 리포트가 나온다.
+8. 종료 코드: Warn 없음 → 0, Warn 있음 → 1. Info·Unknown만 있으면 0.
+9. 점검 실행(`run_all`)과 렌더링은 `static_snapshot` 수집 시간 외에 10ms 안에 끝난다.
+10. clippy 경고 0, `cargo fmt --check` 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
+
+## Out of Scope (Deferred)
+- 기준값 설정 파일 — 실측을 더 모은 뒤 V2에서
+- 스왑 사용량 점검 — 이 PC에서 8 GiB 중 5.6 GiB 사용이 관찰됨. V2 후보
+- Windows interop 응답 시간 점검 — capability map Deferred 참고
+- 한국어·영어 외 언어
+- 문구에 Microsoft 문서 링크 — 링크가 낡을 위험
+- Unknown 사유의 구조화(문자열 대신 enum) — 리뷰 FYI. V1은 probe의 reason 문자열을 그대로 보여준다
+- WSL2 판별 보강(커스텀 커널) — 리뷰 FYI. probe 쪽 후속 과제
+- 결과 캐시·이력 비교 ("지난번보다 vhdx가 10 GiB 늘었음")
+
+## Decisions (2026-11-27, 승인 시 초안대로 확정)
+- JSON에는 사람용 문구를 넣지 않는다(언어 무관 보장). 문구가 필요하면 V2에서 `--lang` 같은 옵션으로 추가한다.
+- `.wslconfig` 파일이 아예 없으면 `wslconfig-memory`는 Warn(`no-memory-reclaim`)이다.
+- V1 사람용 출력에는 색상을 넣지 않는다. 색은 cockpit에서.
+
+## Open Questions
+- (없음)
