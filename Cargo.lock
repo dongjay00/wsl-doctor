@@ -416,6 +416,7 @@ dependencies = [
  "clap",
  "doctor",
  "probe",
+ "serde_json",
 ]
 
 [[package]]

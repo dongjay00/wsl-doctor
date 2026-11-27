@@ -36,6 +36,69 @@ mod tests {
     }
 
     #[test]
+    fn outside_wsl2_windows_side_checks_are_unknown_and_nothing_panics() {
+        use probe::{Probed, WslEnv};
+        fn off<T>() -> Probed<T> {
+            Probed::Unavailable {
+                reason: "Windows interop not available (not WSL2, or interop disabled)".into(),
+            }
+        }
+        // What probe produces on plain Linux or WSL1.
+        let snapshot = probe::StaticSnapshot {
+            env: WslEnv {
+                is_wsl2: false,
+                interop_enabled: false,
+                distro_name: None,
+                kernel_release: "6.8.0-45-generic".into(),
+            },
+            windows_profile: off(),
+            wslconfig: Probed::Unavailable {
+                reason: "Windows profile directory unavailable".into(),
+            },
+            vhdx: off(),
+            ..healthy_snapshot()
+        };
+
+        let report = run_all(&snapshot);
+
+        let severity = |id: &str| {
+            report
+                .findings
+                .iter()
+                .find(|f| f.check_id == id)
+                .map(|f| f.severity)
+        };
+        for id in ["wslconfig-memory", "page-cache", "vhdx-bloat"] {
+            assert_eq!(severity(id), Some(Severity::Unknown), "{id}");
+        }
+        for id in ["mnt-c-repo", "git-autocrlf"] {
+            assert_eq!(severity(id), Some(Severity::Ok), "{id}");
+        }
+        assert_eq!(report.exit_code(), 0);
+        let en = render::render_text(&report, render::Lang::En);
+        let ko = render::render_text(&report, render::Lang::Ko);
+        assert_eq!(en.matches("could not check").count(), 3, "{en}");
+        assert_eq!(ko.matches("확인할 수 없음").count(), 3, "{ko}");
+        assert!(render::render_json(&report, &snapshot).is_ok());
+    }
+
+    #[test]
+    fn checks_and_rendering_take_well_under_ten_milliseconds() {
+        let snapshot = healthy_snapshot();
+        let started = std::time::Instant::now();
+
+        let report = run_all(&snapshot);
+        let _ = render::render_text(&report, render::Lang::Ko);
+        let _ = render::render_json(&report, &snapshot).unwrap();
+
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(10),
+            "{elapsed:?}"
+        );
+    }
+
+    #[test]
     fn healthy_snapshot_has_no_warnings() {
         let report = run_all(&healthy_snapshot());
 

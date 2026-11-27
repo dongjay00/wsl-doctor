@@ -131,7 +131,8 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 ### 종료 코드
 - `0`: Warn 없음 (Info·Unknown은 실패로 보지 않는다)
 - `1`: Warn 1개 이상
-- `2`: 실행 자체 실패 (예: stdout 쓰기 실패, 알 수 없는 인자는 clap 기본 동작)
+- `2`: 실행 자체 실패 — stdout 쓰기 실패(EPIPE, ENOSPC 등), 현재 디렉터리를 읽을 수 없음, JSON 직렬화 실패. 인자 오류·인자 없음은 clap 기본 동작(도움말, 2).
+  - stdout이 처음부터 닫힌 채 실행된 경우(EBADF, `>&-`)는 Rust 표준 라이브러리가 출력을 조용히 버리므로 실패로 보지 않고 리포트의 종료 코드를 따른다(Task 9 실측).
 
 ## Code Style
 capability map의 Code Style에 더해, 점검 하나는 이런 모양이다:

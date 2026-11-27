@@ -248,14 +248,20 @@ Plan: tasks/plan.md
 **Description:** WSL2가 아닌 가짜 스냅샷 리포트(Success Criteria 7), 종료 코드 2(stdout 쓰기 실패) 경로, `run_all` + 렌더링 10ms 이내(Success Criteria 9) 측정, 바이너리 실제 시스템 `#[ignore]` 테스트(`CARGO_BIN_EXE_wsl-doctor`로 실행해 종료 코드·JSON 파싱 확인). 루트 `README.md`에 설치·사용법·점검 목록·종료 코드를 쓴다(probe에서 미뤘던 Definition of Done 항목).
 
 **Acceptance criteria:**
-- [ ] WSL2 아님 → Windows 쪽 3개 점검 Unknown, 패닉 없음, 종료 코드는 다른 Warn 여부에 따름
-- [ ] stdout이 닫혀 있을 때(`| head -0` 등) 종료 코드 2, 패닉 메시지 없음
-- [ ] 실제 시스템 바이너리 테스트 통과, `run_all`+렌더링 10ms 이내 측정 기록
-- [ ] README에 `check`, `--json`, 언어 선택, 종료 코드, 점검 5개 설명 + **interop 지연 시 Unknown이 Warn을 가릴 수 있다는 한계**(Checkpoint B 결정)
+- [x] WSL2 아님 → Windows 쪽 3개 점검 Unknown, 패닉 없음, 종료 코드는 다른 Warn 여부에 따름 (Success Criteria 7)
+- [x] 출력 쓰기 실패(EPIPE, ENOSPC) → 종료 코드 2 + stderr 메시지, 패닉 없음. EBADF(`>&-`)는 Rust std가 출력을 버려서 리포트 종료 코드를 따름 — spec에 명시
+- [x] 실제 시스템 바이너리 테스트 4개 통과, `run_all`+텍스트+JSON 렌더링 10ms 이내 테스트 (Success Criteria 9)
+- [x] README: 사용법, `--json`, 언어 선택, 종료 코드, 점검 5개, Unknown과 interop 지연 한계, JSON 모양, 개발 명령
 
 **Verification:**
-- [ ] `cargo test --workspace` 및 `cargo test --workspace -- --ignored --test-threads=1`
-- [ ] 공통 Verification
+- [x] `cargo test --workspace` (doctor 70, probe 99) 및 `cargo test --workspace -- --ignored --test-threads=1` (probe 11, 바이너리 4)
+- [x] 공통 Verification (clippy는 `tail` 없이 종료 코드로 직접 확인)
+
+**Status:** ✅ done
+- 실측: EPIPE → 2 `Broken pipe`, `/dev/full` → 2 `No space left on device`, `>&-` → 리포트 종료 코드(처음 0이 나온 건 interop 지연으로 vhdx가 Unknown이었기 때문 — 정상 실행과 번갈아 돌려 확인).
+- 변이 확인: 쓰기 실패 시 0을 돌려주게 바꾸면 `a_closed_pipe_exits_two_with_a_message`가 잡음.
+- 통합 테스트 파일은 테스트 전용 crate라 `unwrap`/`expect` 허용(`#[test]` 밖 보조 함수 때문).
+- ⚠️ `LICENSE` 파일 없음: Cargo.toml은 MIT지만 저작권자 이름이 필요해 임의로 만들지 않음. README에 미작성 사실 기록 → 사람 결정 필요.
 
 **Dependencies:** Task 8
 

@@ -55,7 +55,7 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 - [x] 사람 리뷰: 이 PC의 실제 리포트. Unknown이 Warn을 가리는 문제는 V1 유지 + README 기록
 
 ### Phase 3: 마무리
-- [ ] Task 9: 남은 성공 기준과 README
+- [x] Task 9: 남은 성공 기준과 README
 
 ### Checkpoint C: doctor 완료
 - [ ] spec Success Criteria 1~10 전부 충족
