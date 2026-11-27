@@ -1,0 +1,108 @@
+# Spec: probe — V1
+
+Module id: `probe` (see `spec/capability-map.md`)
+Status: approved (2026-11-27)
+Depends on: —
+Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
+
+## Objective
+다른 모듈(`doctor`, `remedy`, `cockpit`)이 쓸 **시스템 정보를 타입이 있는 스냅샷으로** 제공한다. 이 모듈은 읽기만 한다 — 시스템 상태를 바꾸는 코드는 없다.
+
+사용자는 이 모듈을 직접 보지 않는다. "사용자"는 다른 모듈이며, 이들이 요구하는 것은:
+- `doctor`: 한 번 수집해서 판정할 정적 정보(메모리, 디스크, vhdx, `.wslconfig`, git 설정, cwd)
+- `cockpit`: 1초 간격으로 다시 읽을 실시간 정보(메모리, CPU, 프로세스 Top N)
+- 공통: 테스트에서 실제 시스템 없이 가짜 데이터를 꽂을 수 있을 것
+
+### 사전 조사 (2026-11-27, 이 PC 실측)
+| 항목 | 출처 | 실측값 |
+|---|---|---|
+| 메모리 | `/proc/meminfo` | 총 11.7GiB, available 4.6GiB, Cached 4.1GiB |
+| 스왑 | `/proc/swaps` | 8GiB 중 5.6GiB 사용 |
+| 루트 디스크 | statvfs(`/`) | 사용 98.1GB |
+| vhdx 파일 | Windows 레지스트리 `Lxss\*\BasePath` + `ext4.vhdx` 크기 | 162.6GB (사용량보다 ~64GB 큼) |
+| `.wslconfig` | `%USERPROFILE%\.wslconfig` | `memory`, `swap`, `networkingMode=mirrored` 있음, `autoMemoryReclaim` 없음 |
+| WSL 판별 | `/proc/sys/fs/binfmt_misc/WSLInterop`, `uname -r` | interop enabled, `*-microsoft-standard-WSL2` |
+| `powershell.exe` 레지스트리 조회 | 실측 | 0.41초 |
+| `/proc/sys/vm/drop_caches` | 읽기 | Permission denied (쓰기는 root 전용, 읽을 필요 없음) |
+
+→ V1 점검 중 최소 2개(vhdx 비대, `autoMemoryReclaim` 없음)가 이 PC에서 걸릴 것으로 보인다. "와, 이런 게 있었네" 가정이 부분적으로 확인됨.
+
+## Public Interface (doctor/remedy/cockpit과의 계약)
+
+### 시스템 접근 추상화
+```rust
+pub trait Fs {
+    fn read_to_string(&self, path: &Path) -> io::Result<String>;
+    fn file_len(&self, path: &Path) -> io::Result<u64>;
+    fn exists(&self, path: &Path) -> bool;
+    fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>>; // /proc/<pid> 열거용
+    fn statvfs(&self, path: &Path) -> io::Result<FsStats>;
+}
+
+pub trait CommandRunner {
+    /// 타임아웃을 넘기면 자식 프로세스를 kill하고 `ProbeError::Timeout`.
+    fn run(&self, program: &str, args: &[&str], timeout: Duration) -> Result<CommandOutput, ProbeError>;
+}
+
+pub struct System { /* RealFs + RealRunner, 또는 테스트용 fake */ }
+```
+- 실제 구현: `RealFs`, `RealRunner`. fake 구현: `FakeFs`(경로 → 내용 맵), `FakeRunner`(명령+인자 → 출력/에러/지연 맵). fake는 `probe` crate의 `testing` feature로 다른 crate 테스트에도 제공.
+- `CommandOutput`의 stdout은 **lossy UTF-8**로 디코드(Windows 명령의 CP949 등 깨진 바이트 때문에 실패하지 않도록). PowerShell 호출 시 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`을 앞에 붙인다.
+
+### 부분 실패 표현
+```rust
+pub enum Probed<T> {
+    Ok(T),
+    Unavailable { reason: String }, // 권한 없음, 명령 없음, 타임아웃, 파싱 실패
+}
+```
+- 한 항목이 실패해도 스냅샷 전체는 실패하지 않는다. `doctor`는 `Unavailable` 항목을 "확인 불가"로 표시할 수 있어야 한다.
+
+### 스냅샷 타입과 수집 함수
+| 함수 | 반환 | 출처 | 비고 |
+|---|---|---|---|
+| `wsl_env(&System)` | `WslEnv { is_wsl2, interop_enabled, distro_name, kernel_release }` | `/proc/sys/kernel/osrelease`, WSLInterop 파일, `WSL_DISTRO_NAME` | WSL2가 아니면 나머지 Windows 쪽 수집을 건너뛴다 |
+| `memory(&System)` | `Probed<MemInfo { total, available, free, cached, buffers, swap_total, swap_free, sreclaimable }>` (bytes) | `/proc/meminfo` | |
+| `cpu_sample(&System)` | `Probed<CpuSample>` | `/proc/stat` 첫 줄 | `CpuSample::usage_since(&prev) -> f32` (0.0~100.0) |
+| `top_processes(&System, n)` | `Probed<Vec<ProcInfo { pid, name, rss }>>` | `/proc/<pid>/status`의 `Name`, `VmRSS` | 읽는 도중 사라진 프로세스는 조용히 건너뜀. RSS 내림차순 |
+| `root_disk(&System)` | `Probed<DiskUsage { total, used, available }>` | statvfs(`/`) | |
+| `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /c echo %USERPROFILE%` → `wslpath -u` | 실행당 1회, 타임아웃 2초 |
+| `wslconfig(&System, &profile)` | `Probed<Option<WslConfig>>` | `<profile>/.wslconfig` | 없으면 `Ok(None)`. INI 파서: 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 수정 diff 만들 때 필요) |
+| `vhdx(&System)` | `Probed<VhdxInfo { path, file_size }>` | PowerShell로 `HKCU:\...\Lxss` 조회 → 현재 `distro_name`과 일치하는 `BasePath` → `ext4.vhdx` 크기 | `\\?\` 접두어 처리, 타임아웃 3초 |
+| `git_settings(&System)` | `Probed<GitSettings { autocrlf: Option<String>, eol: Option<String>, origin: Option<String> }>` | `git config --show-origin --get core.autocrlf` 등 | git 미설치면 `Unavailable` |
+| `work_location(&System, cwd)` | `WorkLocation { cwd, git_root: Option<PathBuf>, on_windows_mount: bool }` | `git rev-parse --show-toplevel`, 경로가 `/mnt/<drive>/`로 시작하는지 | |
+
+묶음 함수:
+- `static_snapshot(&System, cwd) -> StaticSnapshot` — doctor용, 위 전부(cpu·top 제외)
+- `live_snapshot(&System, prev: Option<&CpuSample>, n) -> LiveSnapshot` — cockpit용, memory + cpu + top_processes. **Windows 명령을 호출하지 않는다.**
+
+모든 스냅샷 타입은 `serde::Serialize`(doctor의 `--json` 출력용).
+
+## Success Criteria
+1. `/proc/meminfo`, `/proc/stat`, `/proc/<pid>/status`, `.wslconfig`, PowerShell JSON 출력 각각에 대해 **실제 채취 fixture(익명화)로 파싱 테스트**가 통과한다.
+2. 각 파서에 깨진 입력 테스트가 있다: 빈 문자열, 필수 키 누락, 숫자 아닌 값, 잘린 마지막 줄 → 패닉 없이 에러 또는 `Unavailable`.
+3. `FakeRunner`로 타임아웃을 흉내내면 `Probed::Unavailable { reason }`에 "timeout"이 포함되고, 전체 스냅샷 수집은 계속된다.
+4. `wsl_env`가 WSL2가 아니라고 판단하면 `static_snapshot`은 `powershell.exe`/`cmd.exe`를 **한 번도 호출하지 않는다**(FakeRunner 호출 기록으로 검증).
+5. `live_snapshot`은 외부 명령을 호출하지 않는다(FakeRunner 호출 기록 0회).
+6. `top_processes` 중간에 프로세스가 사라지는 상황(`status` 읽기가 NotFound)을 fake로 재현해도 나머지 결과를 돌려준다.
+7. `cargo test -p probe -- --ignored`를 이 PC에서 실행하면 실제 시스템에서 `static_snapshot`이 모든 항목을 `Ok`로 수집하고, `static_snapshot` 전체가 **3초 안에** 끝난다.
+8. `live_snapshot` 1회 수집이 실제 시스템에서 **50ms 안에** 끝난다(1초 갱신 TUI가 버벅이지 않도록).
+9. clippy 경고 0, `cargo fmt --check` 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
+
+## Boundaries (map 대비 추가분)
+- **Always:** 이 crate는 읽기 전용 — 파일 쓰기, 프로세스 kill(타임아웃 자식 제외), 설정 변경 코드를 넣지 않는다.
+- **Never:** fixture에 실제 사용자 이름·GUID를 그대로 넣지 않는다(`user`, `{00000000-...}`로 치환).
+
+## Out of Scope (Deferred)
+- 디스크 I/O·네트워크 처리량 — Live 탭 V2 후보
+- 코어별 CPU 사용률 — V1은 전체 합산만
+- Windows 쪽 vmmem 수치 — 관리자 권한 필요
+- `/mnt/c` 아래 git 저장소 **전체 검색** — V1은 현재 cwd만 본다(검색은 느리고 범위가 모호)
+- 여러 배포판 vhdx 동시 조회 — 현재 배포판만
+
+## Decisions (2026-11-27)
+- CPU 사용률은 V1에서 전체 합산 하나만 제공한다. 코어별은 Deferred.
+- `top_processes`의 기본 N은 10.
+
+## Open Questions
+- (없음)
