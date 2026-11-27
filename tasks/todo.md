@@ -207,7 +207,7 @@ Plan: tasks/plan.md
 
 **Status:** ✅ done
 - 계획 변경: 스냅샷 테스트를 `tests/static_snapshot.rs` 대신 `src/snapshot.rs` 단위 테스트로 둠(fake를 쓰려면 통합 테스트에 `testing` feature 설정이 필요해서). 스냅샷 파일은 `src/snapshots/`.
-- **발견 (디버깅):** 실제 시스템 테스트를 병렬로 돌리면 Windows interop 호출이 몰려 `powershell.exe`가 3초 타임아웃을 넘긴다(3회 중 3회 일부 실패). 단독 ~320ms, 직렬 8/8 통과. 앱은 순차 호출이므로 테스트 명령을 `--test-threads=1`로 변경(capability map). **제품 타임아웃 값은 바꾸지 않음** → Checkpoint C에서 결정.
+- **발견 (디버깅):** 실제 시스템 테스트를 병렬로 돌리면 Windows interop 호출이 몰려 `powershell.exe`가 3초 타임아웃을 넘긴다(3회 중 3회 일부 실패). 단독 ~320ms, 직렬 8/8 통과. 앱은 순차 호출이므로 테스트 명령을 `--test-threads=1`로 변경(capability map). **제품 타임아웃 값은 바꾸지 않음** → Checkpoint C에서 3초 유지로 결정.
 
 **Dependencies:** Task 1–6
 
@@ -219,9 +219,9 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Medium
 
-### Checkpoint C: doctor가 쓸 준비 완료
-- [ ] Success Criteria 1–4, 7 충족
-- [ ] 사람 리뷰: JSON 모양 확인
+### Checkpoint C: doctor가 쓸 준비 완료 ✅
+- [x] Success Criteria 1–4, 7 충족
+- [x] 사람 리뷰: JSON 모양 승인, PowerShell 타임아웃 3초 유지
 
 ---
 

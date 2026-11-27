@@ -54,10 +54,10 @@ T1 workspace + Fs + Probed + fakes + memory
 - [x] Task 6: `root_disk()`
 - [x] Task 7: `static_snapshot()` 묶음과 JSON 직렬화
 
-### Checkpoint C: doctor가 쓸 준비 완료
-- [ ] spec Success Criteria 1~4, 7 충족
-- [ ] 실제 시스템 `static_snapshot()` 3초 이내, 모든 항목 `Ok`
-- [ ] 사람 리뷰: JSON 모양 확인 (doctor `--json`의 바탕)
+### Checkpoint C: doctor가 쓸 준비 완료 ✅ (2026-11-27)
+- [x] spec Success Criteria 1~4, 7 충족
+- [x] 실제 시스템 `static_snapshot()` 3초 이내(388ms), 모든 항목 `Ok`
+- [x] 사람 리뷰: JSON 모양 승인, PowerShell 타임아웃 3초 유지
 
 ### Phase 4: 실시간 정보 (cockpit용)
 - [ ] Task 8: `cpu_sample()`과 `usage_since()`
@@ -77,7 +77,7 @@ T1 workspace + Fs + Probed + fakes + memory
 | 레지스트리 출력 형식이 배포판마다 다름(`\\?\` 접두어 등) | Med | 실측 출력(Ubuntu + docker-desktop) 두 형식을 fixture로 |
 | `/proc/<pid>/status` 읽는 도중 프로세스 소멸 | Low | NotFound/ESRCH를 건너뛰는 fake 테스트(Task 9) |
 | 실측 시간 테스트(≤3s, ≤50ms)가 부하 상황에서 흔들림 | Low | `#[ignore]` 실제 시스템 테스트로만 두고 기본 테스트에서 제외 |
-| Windows interop 동시 호출 시 `powershell.exe`가 3초를 넘김 | Med | **확인됨 (Task 7):** 병렬 테스트에서 재현. 실제 시스템 테스트는 `--test-threads=1`. 다른 도구가 interop을 동시에 쓰는 실사용 상황의 타임아웃 값은 Checkpoint C에서 결정 |
+| Windows interop 동시 호출 시 `powershell.exe`가 3초를 넘김 | Med | **확인됨 (Task 7):** 병렬 테스트에서 재현. 실제 시스템 테스트는 `--test-threads=1`. 다른 도구가 interop을 동시에 쓰는 실사용 상황의 타임아웃 값은 Checkpoint C에서 **3초 유지로 결정** — 넘기면 해당 항목만 `Unavailable` |
 | `rustix` statvfs feature 이름/시그니처 착오 | Low | Task 6에서 공식 문서(docs.rs) 확인 후 구현 (source-driven) |
 
 ## Open Questions

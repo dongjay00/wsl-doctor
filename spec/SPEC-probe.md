@@ -110,6 +110,8 @@ pub enum Probed<T> {
 - CPU 사용률은 V1에서 전체 합산 하나만 제공한다. 코어별은 Deferred.
 - `top_processes`의 기본 N은 10.
 - (Checkpoint A) `CommandRunner` 타임아웃은 Linux 쪽 자식만 kill·reap한다. Windows 쪽 잔존 프로세스는 받아들인다(Out of Scope 참고).
+- (Checkpoint C) `StaticSnapshot` JSON 모양 승인: 크기는 bytes 숫자, `Probed`는 `status`+`value`/`reason`, `env`·`work_location`은 감싸지 않음, `.wslconfig`는 소문자 섹션→키→값(원문 제외).
+- (Checkpoint C) PowerShell 타임아웃 3초 유지. interop이 몰려 넘기면 해당 항목만 `Unavailable(timeout)`으로 두고 재시도하지 않는다.
 
 ## Open Questions
 - (없음)
