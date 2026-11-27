@@ -55,8 +55,9 @@ fn find_vhdx(sys: &System, env: &WslEnv) -> Result<VhdxInfo, ProbeError> {
         .filter_map(|entry| Some((entry.name?, entry.base?)))
         .find(|(name, _)| name.eq_ignore_ascii_case(distro))
         .map(|(_, base)| base)
-        .ok_or_else(|| {
-            ProbeError::NotApplicable(format!("distribution `{distro}` is not in the registry"))
+        .ok_or_else(|| ProbeError::UnexpectedOutput {
+            what: "Lxss registry query",
+            output: format!("no entry for distribution `{distro}`"),
         })?;
 
     let base = base.strip_prefix(r"\\?\").unwrap_or(&base);

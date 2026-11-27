@@ -52,8 +52,8 @@ pub fn parse_cpu_stat(raw: &str) -> Result<CpuSample, ProbeError> {
     }
     let field = |i: usize| fields.get(i).copied().unwrap_or(0);
     Ok(CpuSample {
-        idle: field(3) + field(4),
-        total: fields.iter().sum(),
+        idle: field(3).saturating_add(field(4)),
+        total: fields.iter().fold(0, |acc: u64, &f| acc.saturating_add(f)),
     })
 }
 
@@ -152,6 +152,15 @@ mod tests {
         let sample = parse_cpu_stat("cpu  10 0 5 85 0 0 0 0 7 3\n").unwrap();
 
         assert_eq!(sample.total, 100);
+    }
+
+    #[test]
+    fn huge_counters_do_not_panic() {
+        let max = u64::MAX;
+        let sample = parse_cpu_stat(&format!("cpu  {max} {max} {max} {max} {max}\n")).unwrap();
+
+        assert_eq!(sample.total, u64::MAX);
+        assert_eq!(sample.idle, u64::MAX);
     }
 
     #[test]

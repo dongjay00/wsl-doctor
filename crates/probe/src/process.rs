@@ -66,7 +66,7 @@ fn parse_status(pid: u32, status: &str) -> Option<ProcInfo> {
     Some(ProcInfo {
         pid,
         name,
-        rss: rss_kib * 1024,
+        rss: rss_kib.checked_mul(1024)?,
     })
 }
 
@@ -171,6 +171,22 @@ mod tests {
     fn malformed_vmrss_is_skipped_not_fatal() {
         let sys = FakeFs::new()
             .with_file("/proc/5/status", "Name:\tweird\nVmRSS:\tlots kB\n")
+            .with_file("/proc/50/status", status("app", 10))
+            .into_system();
+
+        let Probed::Ok(procs) = top_processes(&sys, 10) else {
+            panic!("expected Ok");
+        };
+        assert_eq!(procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [50]);
+    }
+
+    #[test]
+    fn vmrss_too_large_for_bytes_is_skipped_not_a_panic() {
+        let sys = FakeFs::new()
+            .with_file(
+                "/proc/5/status",
+                "Name:\thuge\nVmRSS:\t18446744073709551615 kB\n",
+            )
             .with_file("/proc/50/status", status("app", 10))
             .into_system();
 

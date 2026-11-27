@@ -31,17 +31,18 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
                 what: "meminfo",
                 key,
             })?;
-        let kib = value
+        value
             .trim()
             .strip_suffix("kB")
             .unwrap_or(value)
             .trim()
             .parse::<u64>()
-            .map_err(|_| ProbeError::Parse {
+            .ok()
+            .and_then(|kib| kib.checked_mul(1024))
+            .ok_or_else(|| ProbeError::Parse {
                 what: "meminfo",
                 line: line.to_owned(),
-            })?;
-        Ok(kib * 1024)
+            })
     };
 
     Ok(MemInfo {
@@ -119,6 +120,16 @@ mod tests {
     #[test]
     fn non_numeric_required_value_is_a_parse_error() {
         let raw = FIXTURE.replace("MemTotal:       12249708 kB", "MemTotal: lots kB");
+
+        assert!(matches!(parse_meminfo(&raw), Err(ProbeError::Parse { .. })));
+    }
+
+    #[test]
+    fn value_too_large_for_bytes_is_a_parse_error_not_a_panic() {
+        let raw = FIXTURE.replace(
+            "MemTotal:       12249708 kB",
+            "MemTotal: 18446744073709551615 kB",
+        );
 
         assert!(matches!(parse_meminfo(&raw), Err(ProbeError::Parse { .. })));
     }
