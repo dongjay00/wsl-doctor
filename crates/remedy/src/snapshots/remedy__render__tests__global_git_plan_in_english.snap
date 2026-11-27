@@ -1,0 +1,7 @@
+---
+source: crates/remedy/src/render.rs
+expression: "render_plan(&git_plan(GitScope::Global, None, Some(\"true\")), Lang::En)"
+---
+Fix git-autocrlf will:
+  - set git config --global core.autocrlf: true -> input
+  This can be undone with `wsl-doctor undo`.

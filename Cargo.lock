@@ -266,6 +266,7 @@ name = "remedy"
 version = "0.1.0"
 dependencies = [
  "doctor",
+ "insta",
  "probe",
  "serde",
  "serde_json",
@@ -428,7 +429,9 @@ dependencies = [
  "clap",
  "doctor",
  "probe",
+ "remedy",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

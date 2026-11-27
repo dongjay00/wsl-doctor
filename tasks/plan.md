@@ -41,7 +41,7 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 - [x] Task 2: remedy 골격과 git-autocrlf 계획
 - [x] Task 3: Executor·Journal과 적용
 - [x] Task 4: 되돌리기
-- [ ] Task 5: `wsl-doctor fix` / `undo` CLI
+- [x] Task 5: `wsl-doctor fix` / `undo` CLI
 
 ### Checkpoint A: 수정 1개 왕복
 - [ ] 자동 테스트: fake로 fix → undo 왕복이 바이트 단위로 원래와 같음

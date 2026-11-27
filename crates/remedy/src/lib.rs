@@ -4,11 +4,13 @@
 //! `apply`/`undo`. Planning never changes anything.
 
 mod apply;
+pub mod cli;
 mod error;
 mod exec;
 mod fixes;
 mod journal;
 mod plan;
+mod render;
 mod undo;
 
 #[cfg(any(test, feature = "testing"))]
@@ -19,4 +21,5 @@ pub use error::RemedyError;
 pub use exec::{Executor, RealExecutor};
 pub use journal::{Event, EventKind, Journal, state_dir};
 pub use plan::{FixOptions, GitScope, Plan, Refusal, Step, plan};
+pub use render::{render_plan, render_undo_plan};
 pub use undo::{UndoPlan, plan_undo, undo};

@@ -1,0 +1,638 @@
+//! The `fix` and `undo` command flows, with input, output and the system
+//! injected so every path (confirm, decline, no terminal, dry run) is testable.
+
+use std::io::{self, BufRead, Write};
+use std::path::Path;
+
+use doctor::render::{Lang, escape_control};
+use probe::{StaticSnapshot, System};
+
+use crate::apply::apply;
+use crate::error::RemedyError;
+use crate::exec::Executor;
+use crate::journal::Journal;
+use crate::plan::{FixOptions, Refusal, plan};
+use crate::render::{render_plan, render_undo_plan};
+use crate::undo::{plan_undo, undo};
+
+/// Where the flow talks to the user.
+pub struct Terminal<'a> {
+    pub out: &'a mut dyn Write,
+    pub input: &'a mut dyn BufRead,
+    /// stdin is a terminal; without one nothing is changed.
+    pub interactive: bool,
+    pub lang: Lang,
+}
+
+/// `wsl-doctor fix <check_id> [--dry-run] [--memory …]`.
+pub struct FixRequest<'a> {
+    pub check_id: &'a str,
+    pub options: FixOptions,
+    pub dry_run: bool,
+}
+
+/// Exit codes: 0 done / nothing to do / dry run, 1 declined, 2 failed or refused.
+pub const EXIT_OK: i32 = 0;
+pub const EXIT_DECLINED: i32 = 1;
+pub const EXIT_FAILED: i32 = 2;
+
+/// `y` or `yes`, ignoring case and surrounding space. Anything else is no.
+pub fn is_yes(answer: &str) -> bool {
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// Plans, previews, confirms, applies and re-checks one fix.
+/// `recheck` collects a fresh snapshot after the change.
+pub fn run_fix(
+    req: &FixRequest<'_>,
+    snapshot: &StaticSnapshot,
+    sys: &System,
+    exec: &dyn Executor,
+    journal_dir: &Path,
+    recheck: &dyn Fn() -> StaticSnapshot,
+    term: &mut Terminal<'_>,
+) -> i32 {
+    fix_flow(req, snapshot, sys, exec, journal_dir, recheck, term).unwrap_or(EXIT_FAILED)
+}
+
+/// Previews, confirms and undoes the most recent undoable fix.
+pub fn run_undo(
+    dry_run: bool,
+    sys: &System,
+    exec: &dyn Executor,
+    journal_dir: &Path,
+    term: &mut Terminal<'_>,
+) -> i32 {
+    undo_flow(dry_run, sys, exec, journal_dir, term).unwrap_or(EXIT_FAILED)
+}
+
+/// Picks the English or Korean text.
+fn t<'a>(lang: Lang, en: &'a str, ko: &'a str) -> &'a str {
+    match lang {
+        Lang::En => en,
+        Lang::Ko => ko,
+    }
+}
+
+/// Asks `prompt` and reads one line. Only an interactive terminal may answer.
+fn confirm(term: &mut Terminal<'_>, prompt: &str) -> io::Result<bool> {
+    write!(term.out, "{prompt}")?;
+    term.out.flush()?;
+    let mut answer = String::new();
+    term.input.read_line(&mut answer)?;
+    Ok(is_yes(&answer))
+}
+
+fn fix_flow(
+    req: &FixRequest<'_>,
+    snapshot: &StaticSnapshot,
+    sys: &System,
+    exec: &dyn Executor,
+    journal_dir: &Path,
+    recheck: &dyn Fn() -> StaticSnapshot,
+    term: &mut Terminal<'_>,
+) -> io::Result<i32> {
+    let lang = term.lang;
+    let id = req.check_id;
+    let plan = match plan(id, snapshot, sys, &req.options) {
+        Ok(plan) => plan,
+        Err(refusal) => return refused(term, id, &refusal),
+    };
+    write!(term.out, "{}", render_plan(&plan, lang))?;
+    if req.dry_run {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Dry run: nothing was changed.",
+                "미리보기만 했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(EXIT_OK);
+    }
+    if !term.interactive {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Not changing anything: confirmation needs a terminal (use --dry-run to preview).",
+                "아무것도 바꾸지 않았습니다: 확인을 받으려면 터미널이 필요합니다(미리보기는 --dry-run)."
+            )
+        )?;
+        return Ok(EXIT_FAILED);
+    }
+    if !confirm(term, t(lang, "Apply? [y/N] ", "적용할까요? [y/N] "))? {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Cancelled: nothing was changed.",
+                "취소했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(EXIT_DECLINED);
+    }
+    let journal = match Journal::open(journal_dir) {
+        Ok(journal) => journal,
+        Err(err) => return failed(term, &err.to_string()),
+    };
+    if let Err(err) = apply(&plan, sys, exec, &journal) {
+        return failed(term, &err.to_string());
+    }
+    // Fixed means a fresh plan finds nothing to fix.
+    let after = recheck();
+    if plan_for_recheck(id, &after, sys) {
+        let done = if plan.undoable {
+            match lang {
+                Lang::En => format!("Done: {id} is fixed. Undo with `wsl-doctor undo`."),
+                Lang::Ko => format!("완료: {id}를 고쳤습니다. 되돌리려면 `wsl-doctor undo`."),
+            }
+        } else {
+            match lang {
+                Lang::En => format!("Done: {id} is fixed."),
+                Lang::Ko => format!("완료: {id}를 고쳤습니다."),
+            }
+        };
+        writeln!(term.out, "{done}")?;
+        Ok(EXIT_OK)
+    } else {
+        let msg = match lang {
+            Lang::En => {
+                format!("Applied, but {id} still reports a problem; see `wsl-doctor check`.")
+            }
+            Lang::Ko => {
+                format!("적용했지만 {id}에 아직 문제가 있습니다. `wsl-doctor check`로 확인하세요.")
+            }
+        };
+        writeln!(term.out, "{msg}")?;
+        Ok(EXIT_FAILED)
+    }
+}
+
+fn plan_for_recheck(id: &str, snapshot: &StaticSnapshot, sys: &System) -> bool {
+    matches!(
+        plan(id, snapshot, sys, &FixOptions::default()),
+        Err(Refusal::NothingToFix)
+    )
+}
+
+fn refused(term: &mut Terminal<'_>, id: &str, refusal: &Refusal) -> io::Result<i32> {
+    let lang = term.lang;
+    let esc = |s: &str| escape_control(s).into_owned();
+    let (msg, code) = match refusal {
+        Refusal::NothingToFix => (
+            match lang {
+                Lang::En => format!("Nothing to fix: {id} is fine."),
+                Lang::Ko => format!("고칠 것이 없습니다: {id}에 문제가 없습니다."),
+            },
+            EXIT_OK,
+        ),
+        Refusal::Unknown(reason) => (
+            match lang {
+                Lang::En => format!(
+                    "Cannot fix {id}: it could not be checked ({}).",
+                    esc(reason)
+                ),
+                Lang::Ko => format!("{id}를 고칠 수 없습니다: 확인할 수 없음 ({}).", esc(reason)),
+            },
+            EXIT_FAILED,
+        ),
+        Refusal::NotSupported(reason) => (
+            match lang {
+                Lang::En => format!("Cannot fix {id}: {}.", esc(reason)),
+                Lang::Ko => format!("{id}를 고칠 수 없습니다: {}.", esc(reason)),
+            },
+            EXIT_FAILED,
+        ),
+        Refusal::NeedsValue(flag) => (
+            match lang {
+                Lang::En => format!("{id} needs a value: --{flag} <size>, e.g. --{flag} 8GB."),
+                Lang::Ko => format!("{id}에는 값이 필요합니다: --{flag} <크기>, 예: --{flag} 8GB."),
+            },
+            EXIT_FAILED,
+        ),
+        Refusal::InvalidValue(value) => (
+            match lang {
+                Lang::En => format!("Invalid value: {}", esc(value)),
+                Lang::Ko => format!("잘못된 값: {}", esc(value)),
+            },
+            EXIT_FAILED,
+        ),
+    };
+    writeln!(term.out, "{msg}")?;
+    Ok(code)
+}
+
+fn failed(term: &mut Terminal<'_>, error: &str) -> io::Result<i32> {
+    let error = escape_control(error);
+    writeln!(term.out, "{} {error}", t(term.lang, "Failed:", "실패:"))?;
+    Ok(EXIT_FAILED)
+}
+
+fn undo_flow(
+    dry_run: bool,
+    sys: &System,
+    exec: &dyn Executor,
+    journal_dir: &Path,
+    term: &mut Terminal<'_>,
+) -> io::Result<i32> {
+    let lang = term.lang;
+    let journal = Journal::at(journal_dir);
+    let undo_plan = match plan_undo(&journal) {
+        Ok(p) => p,
+        Err(RemedyError::NothingToUndo) => {
+            writeln!(
+                term.out,
+                "{}",
+                t(lang, "Nothing to undo.", "되돌릴 것이 없습니다.")
+            )?;
+            return Ok(EXIT_OK);
+        }
+        Err(err) => return failed(term, &err.to_string()),
+    };
+    for (id, check) in &undo_plan.skipped {
+        let msg = match lang {
+            Lang::En => format!("Skipping fix #{id} ({check}): it cannot be undone."),
+            Lang::Ko => format!("수정 #{id}({check})는 되돌릴 수 없어 건너뜁니다."),
+        };
+        writeln!(term.out, "{msg}")?;
+    }
+    write!(term.out, "{}", render_undo_plan(&undo_plan, lang))?;
+    if dry_run {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Dry run: nothing was changed.",
+                "미리보기만 했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(EXIT_OK);
+    }
+    if !term.interactive {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Not changing anything: confirmation needs a terminal (use --dry-run to preview).",
+                "아무것도 바꾸지 않았습니다: 확인을 받으려면 터미널이 필요합니다(미리보기는 --dry-run)."
+            )
+        )?;
+        return Ok(EXIT_FAILED);
+    }
+    if !confirm(term, t(lang, "Undo? [y/N] ", "되돌릴까요? [y/N] "))? {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Cancelled: nothing was changed.",
+                "취소했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(EXIT_DECLINED);
+    }
+    if let Err(err) = undo(&undo_plan, sys, exec, &journal) {
+        return failed(term, &err.to_string());
+    }
+    let msg = match lang {
+        Lang::En => format!("Undone: fix #{} ({}).", undo_plan.id, undo_plan.check_id),
+        Lang::Ko => format!(
+            "되돌렸습니다: 수정 #{}({}).",
+            undo_plan.id, undo_plan.check_id
+        ),
+    };
+    writeln!(term.out, "{msg}")?;
+    Ok(EXIT_OK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::{EventKind, Journal};
+    use crate::testing::FakeExecutor;
+    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::{
+        CommandOutput, DiskUsage, GitSettings, MemInfo, Probed, VhdxInfo, WorkLocation, WslConfig,
+        WslEnv,
+    };
+
+    const GIB: u64 = 1 << 30;
+    const SCOPE_QUERY: &str = "git -C /home/user/proj config --show-scope --get core.autocrlf";
+    const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
+
+    fn snapshot(autocrlf: Option<&str>) -> StaticSnapshot {
+        StaticSnapshot {
+            env: WslEnv {
+                is_wsl2: true,
+                interop_enabled: true,
+                distro_name: Some("Ubuntu-24.04".into()),
+                kernel_release: "6.18.33.2-microsoft-standard-WSL2".into(),
+            },
+            memory: Probed::Ok(MemInfo {
+                total: 12 * GIB,
+                available: 8 * GIB,
+                free: 6 * GIB,
+                cached: GIB,
+                buffers: 0,
+                swap_total: 0,
+                swap_free: 0,
+                sreclaimable: 0,
+            }),
+            root_disk: Probed::Ok(DiskUsage {
+                total: 1000 * GIB,
+                used: 100 * GIB,
+                available: 850 * GIB,
+            }),
+            windows_profile: Probed::Ok("/mnt/c/Users/user".into()),
+            wslconfig: Probed::Ok(Some(WslConfig::parse("[wsl2]\nmemory=8GB\n"))),
+            vhdx: Probed::Ok(VhdxInfo {
+                path: "/mnt/c/x/ext4.vhdx".into(),
+                file_size: 110 * GIB,
+            }),
+            git: Probed::Ok(GitSettings {
+                autocrlf: autocrlf.map(Into::into),
+                eol: None,
+                origin: autocrlf.map(|_| "file:/home/user/.gitconfig".into()),
+            }),
+            work_location: WorkLocation {
+                cwd: "/home/user/proj".into(),
+                git_root: Some("/home/user/proj".into()),
+                on_windows_mount: false,
+            },
+        }
+    }
+
+    /// Global core.autocrlf currently reads `value`.
+    fn git_sys(value: Option<&str>) -> System {
+        let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, "global\ttrue\n");
+        let runner = match value {
+            Some(v) => runner.with_stdout(GLOBAL_GET, &format!("{v}\n")),
+            None => runner.with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
+        };
+        fake_system(FakeFs::new(), runner)
+    }
+
+    struct Run {
+        code: i32,
+        out: String,
+    }
+
+    fn fix(
+        check_id: &str,
+        dry_run: bool,
+        answer: &str,
+        interactive: bool,
+        exec: &FakeExecutor,
+        dir: &Path,
+        after: Option<&str>,
+    ) -> Run {
+        let mut out = Vec::new();
+        let mut input = answer.as_bytes();
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive,
+            lang: Lang::En,
+        };
+        let req = FixRequest {
+            check_id,
+            options: FixOptions::default(),
+            dry_run,
+        };
+        let after = after.map(str::to_owned);
+        let recheck = move || snapshot(after.as_deref());
+        let code = run_fix(
+            &req,
+            &snapshot(Some("true")),
+            &git_sys(Some("true")),
+            exec,
+            dir,
+            &recheck,
+            &mut term,
+        );
+        Run {
+            code,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    #[test]
+    fn yes_means_only_y_or_yes() {
+        for a in ["y", "Y", "yes", " YES \n"] {
+            assert!(is_yes(a), "{a:?}");
+        }
+        for a in ["", "\n", "n", "no", "yep", "sure"] {
+            assert!(!is_yes(a), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn dry_run_previews_and_changes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state");
+        let exec = FakeExecutor::new();
+
+        let r = fix("git-autocrlf", true, "", true, &exec, &dir, None);
+
+        assert_eq!(r.code, EXIT_OK);
+        assert!(r.out.contains("core.autocrlf: true -> input"), "{}", r.out);
+        assert!(exec.calls().is_empty());
+        assert!(
+            !dir.exists(),
+            "a dry run must not even create the state directory"
+        );
+    }
+
+    #[test]
+    fn declining_or_an_empty_answer_changes_nothing() {
+        for answer in ["n\n", "\n", ""] {
+            let tmp = tempfile::tempdir().unwrap();
+            let exec = FakeExecutor::new();
+
+            let r = fix("git-autocrlf", false, answer, true, &exec, tmp.path(), None);
+
+            assert_eq!(r.code, EXIT_DECLINED, "{answer:?}");
+            assert!(exec.calls().is_empty(), "{answer:?}");
+            assert!(Journal::at(tmp.path()).events().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn without_a_terminal_nothing_is_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+
+        let r = fix("git-autocrlf", false, "y\n", false, &exec, tmp.path(), None);
+
+        assert_eq!(r.code, EXIT_FAILED);
+        assert!(r.out.contains("--dry-run"), "{}", r.out);
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn confirming_applies_rechecks_and_reports_success() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+
+        let r = fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &exec,
+            tmp.path(),
+            Some("input"),
+        );
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert_eq!(exec.calls().len(), 1);
+        assert!(r.out.contains("wsl-doctor undo"), "{}", r.out);
+        let last = Journal::at(tmp.path())
+            .events()
+            .unwrap()
+            .last()
+            .map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Applied));
+    }
+
+    #[test]
+    fn a_fix_that_did_not_take_effect_is_a_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+
+        let r = fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &exec,
+            tmp.path(),
+            Some("true"),
+        );
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+    }
+
+    #[test]
+    fn nothing_to_fix_is_success_and_unsupported_is_a_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+        let mut out = Vec::new();
+        let mut input: &[u8] = b"";
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+        };
+        let ok = FixRequest {
+            check_id: "git-autocrlf",
+            options: FixOptions::default(),
+            dry_run: false,
+        };
+        let code = run_fix(
+            &ok,
+            &snapshot(None),
+            &git_sys(None),
+            &exec,
+            tmp.path(),
+            &|| snapshot(None),
+            &mut term,
+        );
+        assert_eq!(code, EXIT_OK);
+
+        let r = fix("vhdx-bloat", false, "y\n", true, &exec, tmp.path(), None);
+        assert_eq!(r.code, EXIT_FAILED);
+        assert!(exec.calls().is_empty());
+    }
+
+    fn undo_run(dry_run: bool, answer: &str, dir: &Path, sys: &System, exec: &FakeExecutor) -> Run {
+        let mut out = Vec::new();
+        let mut input = answer.as_bytes();
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+        };
+        let code = run_undo(dry_run, sys, exec, dir, &mut term);
+        Run {
+            code,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    #[test]
+    fn undo_with_nothing_to_undo_is_success_and_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state");
+
+        let r = undo_run(
+            false,
+            "y\n",
+            &dir,
+            &git_sys(Some("input")),
+            &FakeExecutor::new(),
+        );
+
+        assert_eq!(r.code, EXIT_OK);
+        assert!(
+            r.out.to_lowercase().contains("nothing to undo"),
+            "{}",
+            r.out
+        );
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn undo_previews_confirms_and_reverts() {
+        let tmp = tempfile::tempdir().unwrap();
+        fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            Some("input"),
+        );
+
+        let dry = FakeExecutor::new();
+        let preview = undo_run(true, "", tmp.path(), &git_sys(Some("input")), &dry);
+        let declined = undo_run(false, "n\n", tmp.path(), &git_sys(Some("input")), &dry);
+        assert_eq!((preview.code, declined.code), (EXIT_OK, EXIT_DECLINED));
+        assert!(preview.out.contains("input -> true"), "{}", preview.out);
+        assert!(dry.calls().is_empty());
+
+        let exec = FakeExecutor::new();
+        let r = undo_run(false, "y\n", tmp.path(), &git_sys(Some("input")), &exec);
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert_eq!(exec.calls().len(), 1);
+    }
+
+    #[test]
+    fn undo_refuses_to_overwrite_a_changed_value() {
+        let tmp = tempfile::tempdir().unwrap();
+        fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            Some("input"),
+        );
+        let exec = FakeExecutor::new();
+
+        let r = undo_run(false, "y\n", tmp.path(), &git_sys(Some("false")), &exec);
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+        assert!(exec.calls().is_empty());
+    }
+}

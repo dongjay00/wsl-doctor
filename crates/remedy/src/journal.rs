@@ -73,6 +73,14 @@ impl Journal {
         })
     }
 
+    /// The journal in `dir`, without creating anything (for previews and
+    /// reads: a missing directory just means an empty journal).
+    pub fn at(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_owned(),
+        }
+    }
+
     /// Every event, in order. Fails on the first unreadable line.
     pub fn events(&self) -> Result<Vec<Event>, RemedyError> {
         let text = match std::fs::read_to_string(self.path()) {

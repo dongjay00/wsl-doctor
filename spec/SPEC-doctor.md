@@ -101,6 +101,7 @@ pub enum Lang { En, Ko }  // Lang::ALL, Lang::from_env_values(lc_all, lc_message
 pub struct Message { pub summary: &'static str, pub evidence: Option<&'static str>, pub action: Option<&'static str> }
 pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message>;
 pub fn format_value(value: &EvidenceValue) -> String;   // 사람용 표기 (GiB, %, x). 제어 문자는 보이는 표기로 바꾼다
+pub fn escape_control(text: &str) -> Cow<'_, str>;      // 시스템에서 온 텍스트의 제어 문자를 \n, \x1b 같은 표기로 (remedy 미리보기도 사용)
 pub fn render_text(report: &Report, lang: Lang) -> String;
 pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_json::Result<String>;
 ```

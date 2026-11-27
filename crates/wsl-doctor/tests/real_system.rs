@@ -74,3 +74,56 @@ fn a_closed_pipe_exits_two_with_a_message() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stderr.contains("cannot write the report"), "{stderr}");
 }
+
+/// Runs `wsl-doctor <args>` with stdin from a pipe (not a terminal) and the
+/// state directory pointed at `state`, so nothing outside it can be touched.
+fn run_piped(args: &[&str], state: &std::path::Path) -> std::process::Output {
+    Command::new(BIN)
+        .args(args)
+        .env("XDG_STATE_HOME", state)
+        .env("LANG", "C.UTF-8")
+        .env_remove("LC_ALL")
+        .stdin(Stdio::piped())
+        .output()
+        .expect("run wsl-doctor")
+}
+
+#[test]
+#[ignore = "runs the real binary against this machine (read-only)"]
+fn fix_dry_run_changes_nothing_and_creates_no_state() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    let out = run_piped(&["fix", "git-autocrlf", "--dry-run"], tmp.path());
+
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(!tmp.path().join("wsl-doctor").exists());
+}
+
+#[test]
+#[ignore = "runs the real binary against this machine (read-only)"]
+fn fixing_a_check_without_a_fix_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    let out = run_piped(&["fix", "vhdx-bloat"], tmp.path());
+
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Cannot fix vhdx-bloat"));
+    assert!(!tmp.path().join("wsl-doctor").exists());
+}
+
+#[test]
+#[ignore = "runs the real binary against this machine (read-only)"]
+fn undo_with_an_empty_journal_says_so_and_creates_no_state() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    let out = run_piped(&["undo"], tmp.path());
+
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Nothing to undo"));
+    assert!(!tmp.path().join("wsl-doctor").exists());
+}

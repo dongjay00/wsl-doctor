@@ -113,7 +113,7 @@ fn fill(template: &str, finding: &Finding) -> String {
 /// control characters (C0, DEL, C1) become visible escapes such as `\n` or
 /// `\x1b`, so they cannot move the cursor, start an escape sequence, or break
 /// the one-line layout.
-fn escape_control(text: &str) -> Cow<'_, str> {
+pub fn escape_control(text: &str) -> Cow<'_, str> {
     if !text.chars().any(char::is_control) {
         return Cow::Borrowed(text);
     }

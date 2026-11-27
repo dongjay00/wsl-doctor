@@ -116,13 +116,20 @@ Plan: tasks/plan.md
 **Description:** 미리보기 렌더러(영어·한국어, doctor의 `Lang`)와 확인 함수(`y`/`yes`만 승인, 기본 No)를 `remedy`에 두고, 바이너리에 `fix <id> [--dry-run] [--memory <size>]`, `undo [--dry-run]`를 붙인다. stdin이 터미널이 아니면 적용 거부. 적용 후 다시 진단해 결과를 보여준다. 종료 코드는 spec대로.
 
 **Acceptance criteria:**
-- [ ] `--dry-run`·거절(`n`, 빈 입력)·터미널 아님에서 `Executor` 호출 0회 (Success Criteria 3)
-- [ ] 미리보기 스냅샷(영어·한국어): 무엇이 어디서 어떻게 바뀌는지, sudo 필요 여부
-- [ ] 바이너리 테스트: stdin을 파이프로 주면 적용 거부 + 종료 코드 2, `fix git-autocrlf --dry-run`은 실제 시스템에서 종료 코드 0
+- [x] `--dry-run`·거절(`n`, 빈 입력)·터미널 아님에서 `Executor` 호출 0회 (Success Criteria 3) — dry-run은 state 디렉터리도 만들지 않음
+- [x] 미리보기 스냅샷(영어·한국어): 무엇이 어디서 어떻게 바뀌는지, sudo 필요 여부
+- [x] 바이너리 테스트: `fix git-autocrlf --dry-run` 0, `fix vhdx-bloat` 2, 빈 저널 `undo` 0 — 모두 임시 `XDG_STATE_HOME`, state 생성 없음. "터미널 아님 → 거부 + 2"는 고칠 대상이 있어야 재현되므로 flow 단위 테스트로 검증(실제로 고칠 대상을 만들려면 시스템을 바꿔야 함)
 
 **Verification:**
-- [ ] 공통 Verification
-- [ ] `cargo test --workspace -- --ignored --test-threads=1`
+- [x] 공통 Verification (remedy 46, doctor 81, probe 99)
+- [x] `cargo test --workspace --no-fail-fast -- --ignored --test-threads=1` (probe 11, 바이너리 7)
+
+**Status:** ✅ done
+- 흐름은 `remedy::cli`(입출력·터미널 여부·재진단을 주입)로, 바이너리는 실제 stdin/`IsTerminal`/stdout만 넘긴다.
+- "고쳐졌다" = 다시 계획하면 `NothingToFix`. 적용했는데 아니면 exit 2.
+- `Journal::at`(만들지 않고 읽기)과 `Journal::open`(적용 직전에만 생성) 분리.
+- doctor의 `escape_control`을 공개해 미리보기의 경로·값에도 적용(spec Public Interface에 추가).
+- 수동 확인(읽기 전용): `fix git-autocrlf --dry-run`·`fix wslconfig-memory --dry-run` → Nothing to fix(0), `fix mnt-c-repo`·`fix no-such` → 2, `undo --dry-run` → Nothing to undo(0), 한국어 출력 확인.
 
 **Dependencies:** Task 4
 

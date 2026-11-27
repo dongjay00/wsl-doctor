@@ -8,4 +8,4 @@ mod text;
 pub use catalog::{Message, message};
 pub use json::render_json;
 pub use lang::Lang;
-pub use text::{format_value, render_text};
+pub use text::{escape_control, format_value, render_text};
