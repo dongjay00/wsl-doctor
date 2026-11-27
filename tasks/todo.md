@@ -196,14 +196,18 @@ Plan: tasks/plan.md
 **Description:** doctor용 묶음 함수. `wsl_env`를 먼저 보고 WSL2일 때만 Windows 쪽 수집을 한다. 모든 스냅샷 타입에 `Serialize`를 붙이고 JSON 모양을 insta 스냅샷으로 고정한다.
 
 **Acceptance criteria:**
-- [ ] WSL2가 아니면 `powershell.exe`/`cmd.exe` 호출 0회 (Success Criteria 4)
-- [ ] 한 항목이 `Unavailable`이어도 나머지가 채워진 스냅샷 반환
-- [ ] 실제 시스템에서 모든 항목 `Ok`, 전체 3초 이내 (Success Criteria 7)
+- [x] WSL2가 아니면 `powershell.exe`/`cmd.exe` 호출 0회 (Success Criteria 4) — interop 꺼짐도 동일
+- [x] 한 항목이 `Unavailable`이어도 나머지가 채워진 스냅샷 반환
+- [x] 실제 시스템에서 모든 항목 `Ok`, 전체 3초 이내 (Success Criteria 7) — 388ms / 395ms
 
 **Verification:**
-- [ ] `cargo test -p probe` (insta JSON 스냅샷 포함)
-- [ ] `cargo test -p probe -- --ignored static_snapshot`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (62 passed, insta JSON 스냅샷 포함)
+- [x] `cargo test -p probe -- --ignored --test-threads=1` (8 passed)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- 계획 변경: 스냅샷 테스트를 `tests/static_snapshot.rs` 대신 `src/snapshot.rs` 단위 테스트로 둠(fake를 쓰려면 통합 테스트에 `testing` feature 설정이 필요해서). 스냅샷 파일은 `src/snapshots/`.
+- **발견 (디버깅):** 실제 시스템 테스트를 병렬로 돌리면 Windows interop 호출이 몰려 `powershell.exe`가 3초 타임아웃을 넘긴다(3회 중 3회 일부 실패). 단독 ~320ms, 직렬 8/8 통과. 앱은 순차 호출이므로 테스트 명령을 `--test-threads=1`로 변경(capability map). **제품 타임아웃 값은 바꾸지 않음** → Checkpoint C에서 결정.
 
 **Dependencies:** Task 1–6
 

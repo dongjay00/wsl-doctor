@@ -1,0 +1,69 @@
+---
+source: crates/probe/src/snapshot.rs
+expression: snapshot
+---
+{
+  "env": {
+    "is_wsl2": true,
+    "interop_enabled": true,
+    "distro_name": "Ubuntu-24.04",
+    "kernel_release": "6.18.33.2-microsoft-standard-WSL2"
+  },
+  "memory": {
+    "status": "ok",
+    "value": {
+      "total": 12543700992,
+      "available": 4773212160,
+      "free": 100573184,
+      "cached": 4186320896,
+      "buffers": 497598464,
+      "swap_total": 8589934592,
+      "swap_free": 2679230464,
+      "sreclaimable": 213270528
+    }
+  },
+  "root_disk": {
+    "status": "ok",
+    "value": {
+      "total": 1081101176832,
+      "used": 97865424896,
+      "available": 928243396608
+    }
+  },
+  "windows_profile": {
+    "status": "ok",
+    "value": "/mnt/c/Users/user"
+  },
+  "wslconfig": {
+    "status": "ok",
+    "value": {
+      "wsl2": {
+        "memory": "12GB",
+        "networkingmode": "mirrored",
+        "processors": "4",
+        "swap": "8GB",
+        "swapfile": "C:\\\\temp\\\\wsl-swap.vhdx"
+      }
+    }
+  },
+  "vhdx": {
+    "status": "ok",
+    "value": {
+      "path": "/mnt/c/Users/user/AppData/Local/wsl/{00000000-0000-0000-0000-000000000000}/ext4.vhdx",
+      "file_size": 162636234752
+    }
+  },
+  "git": {
+    "status": "ok",
+    "value": {
+      "autocrlf": "input",
+      "eol": null,
+      "origin": "file:/home/user/.gitconfig"
+    }
+  },
+  "work_location": {
+    "cwd": "/home/user/proj",
+    "git_root": "/home/user/proj",
+    "on_windows_mount": false
+  }
+}

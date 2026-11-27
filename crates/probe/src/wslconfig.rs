@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
+
+use serde::{Serialize, Serializer};
 
 use crate::error::{ProbeError, Probed};
 use crate::sys::System;
@@ -21,6 +24,21 @@ struct Entry {
     section: String,
     key: String,
     value: String,
+}
+
+/// JSON: `{"<section>": {"<key>": "<value>"}}`, lowercased, last duplicate wins.
+/// The raw text is omitted (it is only needed for building diffs).
+impl Serialize for WslConfig {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut sections: BTreeMap<&str, BTreeMap<String, &str>> = BTreeMap::new();
+        for e in &self.entries {
+            sections
+                .entry(&e.section)
+                .or_default()
+                .insert(e.key.to_ascii_lowercase(), &e.value);
+        }
+        sections.serialize(serializer)
+    }
 }
 
 impl WslConfig {

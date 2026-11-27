@@ -6,7 +6,7 @@ use crate::sys::{FsStats, System};
 /// Usage of the root filesystem, in bytes. Matches `df -B1 /`:
 /// `used = total - free` (free includes root-reserved blocks), and
 /// `available` is what unprivileged users can still write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct DiskUsage {
     pub total: u64,
     pub used: u64,

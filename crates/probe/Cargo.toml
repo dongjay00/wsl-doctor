@@ -19,3 +19,6 @@ wait-timeout = "0.2"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+insta = { version = "1.49", features = ["json"] }

@@ -8,7 +8,7 @@ use crate::windows::run_ok;
 const GIT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Effective line-ending settings as seen from the current directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct GitSettings {
     /// `core.autocrlf`, if set.
     pub autocrlf: Option<String>,
@@ -19,7 +19,7 @@ pub struct GitSettings {
 }
 
 /// Where the user is working.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct WorkLocation {
     pub cwd: PathBuf,
     /// Top of the git work tree containing `cwd`, if any.

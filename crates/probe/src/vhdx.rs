@@ -18,7 +18,7 @@ ForEach-Object { $p = Get-ItemProperty $_.PSPath; \
 [pscustomobject]@{Name=$p.DistributionName; Base=$p.BasePath} } | ConvertTo-Json -Compress";
 
 /// The current distribution's virtual disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct VhdxInfo {
     /// WSL path to `ext4.vhdx`, e.g. `/mnt/c/Users/<name>/AppData/Local/wsl/{guid}/ext4.vhdx`.
     pub path: PathBuf,

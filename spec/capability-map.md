@@ -49,7 +49,9 @@ wsl-doctor/
 ```
 Build:        cargo build --workspace
 Test:         cargo test --workspace
-Real-system:  cargo test --workspace -- --ignored     # 실제 WSL에서만, 읽기 전용 테스트
+Real-system:  cargo test --workspace -- --ignored --test-threads=1
+              # 실제 WSL에서만, 읽기 전용. 직렬 실행: 병렬로 Windows interop을 동시에
+              # 여러 개 부르면 powershell.exe가 3초 타임아웃을 넘길 수 있다(실측, Task 7)
 Lint:         cargo clippy --workspace --all-targets -- -D warnings
 Format:       cargo fmt --all -- --check
 Run:          cargo run -p wsl-doctor -- <args>

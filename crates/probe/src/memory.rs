@@ -6,7 +6,7 @@ use crate::sys::System;
 const MEMINFO: &str = "/proc/meminfo";
 
 /// Memory counters from `/proc/meminfo`, all in bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct MemInfo {
     pub total: u64,
     pub available: u64,

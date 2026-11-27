@@ -9,7 +9,7 @@ const INTEROP_FILES: [&str; 2] = [
 ];
 
 /// What kind of environment we are running in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct WslEnv {
     pub is_wsl2: bool,
     /// Windows executables (`*.exe`) can be launched from Linux.
