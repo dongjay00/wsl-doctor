@@ -331,3 +331,13 @@ FYI(조치 없음, doctor spec에서 검토): WSL2 판별이 osrelease 문자열
 
 ### Follow-up
 - [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`)
+
+## Re-review (2026-11-27, ref `e28546e`)
+
+같은 리뷰어 에이전트의 재검토: **Approve**. 원래 지적 R1·R2·O4·O5·O6·Nit 모두 해결 확인, O3는 합의대로 보류. 변이 재실험에서 M1·M2 포함 6개 검출, 1개(M12)는 의미상 같은 변이.
+
+| 새 지적 | 등급 | 처리 | 커밋 |
+|---|---|---|---|
+| 값에 `!`가 있으면 정상 프로필 경로도 거부 (지연 확장은 값 안의 `!`를 그대로 출력) | Optional | 정확히 `!USERPROFILE!`일 때만 거부, spec 문구 수정, `C:\Users\Hey!` 테스트 | `4261e1f` |
+| `FakeFs::exists`가 NotFound로 등록한 경로·빈 경로를 존재한다고 답함 | Nit | 실제 `Path::exists`와 맞춤, 테스트 4개 | `8751d9a` |
+| 프로필 폴더 없음이 `NotApplicable` | Nit | `UnexpectedOutput`(사유에 경로와 missing 유지) | `de650a2` |
