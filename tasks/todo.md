@@ -47,11 +47,17 @@ Plan: tasks/plan.md
 **Description:** `crates/remedy`를 만들고 `Plan`, `Step`, `GitScope`, `Refusal`, `FixOptions`, `plan()`을 정의한다. `plan("git-autocrlf", …)`는 doctor로 다시 판정한 뒤, `git -C <cwd> config --show-scope --get core.autocrlf`로 범위를 알아내 `SetGitConfig { scope, repo, from, to: "input" }`을 만든다. 고칠 수 없는 경우는 `Refusal`.
 
 **Acceptance criteria:**
-- [ ] scope 3종(system → needs_sudo, global, local → repo 경로) 계획 테스트 (Success Criteria 1 일부)
-- [ ] 거부: Ok → `NothingToFix`, Unknown → `Unknown(reason)`, `vhdx-bloat`·`mnt-c-repo` → `NotSupported`, 모르는 id → `NotSupported` (Success Criteria 8)
-- [ ] `plan()`은 `FakeRunner` 호출 기록상 읽기 명령만 부름
+- [x] scope 3종(system → needs_sudo, global, local → repo 경로) 계획 테스트 (Success Criteria 1 일부)
+- [x] 거부: Ok → `NothingToFix`, Unknown → `Unknown(reason)`, `vhdx-bloat`·`mnt-c-repo` → `NotSupported`, 모르는 id → `NotSupported` (Success Criteria 8)
+- [x] `plan()`은 `FakeRunner` 호출 기록상 읽기 명령만 부름
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (remedy 9, doctor 81, probe 99)
+
+**Status:** ✅ done
+- `git config --show-scope` 출력 형식을 실제로 확인(`-c`로 파일을 건드리지 않고): `<scope>\t<value>`, 미설정이면 exit 1.
+- `worktree`·`command` scope는 `NotSupported`(V1이 바꾸는 범위는 system/global/local).
+- scope 조회 결과가 더 이상 `true`가 아니면(스냅샷 이후 바뀜) `NothingToFix`.
+- `page-cache`·`wslconfig-memory`는 Task 7·8 전까지 "not implemented yet" `NotSupported`로 정직하게 거부.
 
 **Dependencies:** Task 1
 

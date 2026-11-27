@@ -1,0 +1,21 @@
+[package]
+name = "remedy"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Plan, apply and undo fixes for wsl-doctor findings"
+
+[features]
+# Exposes FakeExecutor so other crates can test against a fake system.
+testing = []
+
+[dependencies]
+doctor = { path = "../doctor" }
+probe = { path = "../probe" }
+
+[dev-dependencies]
+probe = { path = "../probe", features = ["testing"] }
+
+[lints]
+workspace = true
