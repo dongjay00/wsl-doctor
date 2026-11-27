@@ -17,14 +17,19 @@ Plan: tasks/plan.md
 **Description:** `crates/doctor`를 workspace에 추가하고 spec의 Public Interface(`Severity`, `Fix`, `Evidence`, `EvidenceValue`, `Finding`, `Check`, `all_checks`, `run_all`, `Report::exit_code`)를 만든다. 첫 점검으로 `git-autocrlf`를 구현하고, 테스트용 "정상 기본 스냅샷" 빌더를 둔다.
 
 **Acceptance criteria:**
-- [ ] `git-autocrlf`: `true`(대소문자 무시) → Warn/`autocrlf-true`/`Fix::InWsl`, `input`·`false`·미설정 → Ok, `git`이 `Unavailable` → Unknown + probe reason 그대로
-- [ ] `Report::exit_code`: Warn 1개 이상 → 1, Info·Unknown·Ok만 → 0
-- [ ] `run_all`은 `&StaticSnapshot`만 받고, 라이브러리 코드에 `probe::System`/`Fs`/`CommandRunner` 사용이 없다
+- [x] `git-autocrlf`: `true`(대소문자 무시) → Warn/`autocrlf-true`/`Fix::InWsl`, `input`·`false`·미설정 → Ok, `git`이 `Unavailable` → Unknown + probe reason 그대로
+- [x] `Report::exit_code`: Warn 1개 이상 → 1, Info·Unknown·Ok만 → 0
+- [x] `run_all`은 `&StaticSnapshot`만 받고, 라이브러리 코드에 `probe::System`/`Fs`/`CommandRunner` 사용이 없다
 
 **Verification:**
-- [ ] `cargo test -p doctor`
-- [ ] `grep -rn 'System\|CommandRunner\|Fs\b' crates/doctor/src` 결과가 테스트 코드뿐
-- [ ] 공통 Verification
+- [x] `cargo test -p doctor` (13 passed)
+- [x] 라이브러리 코드(`#[cfg(test)]` 밖)에서 `System`/`CommandRunner`/`Fs`/`unwrap()`/`expect(` 0건 (스크립트로 확인)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- evidence: `autocrlf`, `origin`은 값이 있을 때만 넣는다(없는 값을 문구로 만들지 않기 위해). 카탈로그 placeholder는 항상 있는 key만 쓰도록 Task 3 완전성 테스트에서 확인.
+- `unavailable_reason()`은 여러 probe 항목을 보는 점검(Task 6·8)용으로 미리 공개.
+- ⚠️ **Task 7에서 확인할 것:** `autoMemoryReclaim`이 `.wslconfig`의 `[wsl2]`인지 `[experimental]`인지 Microsoft 공식 문서로 확인. spec과 `healthy_snapshot()`은 현재 `[wsl2]` 가정.
 
 **Dependencies:** None (probe 완료)
 

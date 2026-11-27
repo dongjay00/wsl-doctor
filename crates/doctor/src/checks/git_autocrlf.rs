@@ -1,0 +1,111 @@
+use probe::{Probed, StaticSnapshot};
+
+use super::Check;
+use crate::finding::{EvidenceValue, Finding, Fix, Severity};
+
+/// `core.autocrlf = true` inside WSL converts files to CRLF on checkout,
+/// which breaks shell scripts and other LF-only files.
+pub struct GitAutocrlf;
+
+impl Check for GitAutocrlf {
+    fn id(&self) -> &'static str {
+        "git-autocrlf"
+    }
+
+    fn run(&self, snapshot: &StaticSnapshot) -> Finding {
+        let git = match &snapshot.git {
+            Probed::Ok(git) => git,
+            Probed::Unavailable { reason } => return Finding::unknown(self.id(), reason),
+        };
+        let mut finding = match git.autocrlf.as_deref() {
+            Some(v) if v.eq_ignore_ascii_case("true") => Finding::new(self.id(), Severity::Warn)
+                .outcome("autocrlf-true")
+                .fix(Fix::InWsl),
+            _ => Finding::new(self.id(), Severity::Ok),
+        };
+        if let Some(value) = &git.autocrlf {
+            finding = finding.evidence("autocrlf", EvidenceValue::Text(value.clone()));
+        }
+        if let Some(origin) = &git.origin {
+            finding = finding.evidence("origin", EvidenceValue::Text(origin.clone()));
+        }
+        finding
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checks::healthy_snapshot;
+    use probe::GitSettings;
+
+    fn with_autocrlf(value: Option<&str>) -> StaticSnapshot {
+        StaticSnapshot {
+            git: Probed::Ok(GitSettings {
+                autocrlf: value.map(Into::into),
+                eol: None,
+                origin: value.map(|_| "file:/home/user/.gitconfig".into()),
+            }),
+            ..healthy_snapshot()
+        }
+    }
+
+    #[test]
+    fn autocrlf_true_is_a_warning_fixable_in_wsl() {
+        let f = GitAutocrlf.run(&with_autocrlf(Some("true")));
+
+        assert_eq!(f.check_id, "git-autocrlf");
+        assert_eq!(f.severity, Severity::Warn);
+        assert_eq!(f.outcome, "autocrlf-true");
+        assert_eq!(f.fix, Fix::InWsl);
+    }
+
+    #[test]
+    fn autocrlf_true_is_case_insensitive() {
+        assert_eq!(
+            GitAutocrlf.run(&with_autocrlf(Some("TRUE"))).severity,
+            Severity::Warn
+        );
+    }
+
+    #[test]
+    fn warning_carries_value_and_origin_as_evidence() {
+        let f = GitAutocrlf.run(&with_autocrlf(Some("true")));
+
+        let get = |k: &str| f.evidence.iter().find(|e| e.key == k).map(|e| &e.value);
+        assert_eq!(get("autocrlf"), Some(&EvidenceValue::Text("true".into())));
+        assert_eq!(
+            get("origin"),
+            Some(&EvidenceValue::Text("file:/home/user/.gitconfig".into()))
+        );
+    }
+
+    #[test]
+    fn input_false_and_unset_are_ok() {
+        for value in [Some("input"), Some("false"), None] {
+            let f = GitAutocrlf.run(&with_autocrlf(value));
+
+            assert_eq!(f.severity, Severity::Ok, "{value:?}");
+            assert_eq!(f.outcome, "ok");
+            assert_eq!(f.fix, Fix::None);
+        }
+    }
+
+    #[test]
+    fn unavailable_git_is_unknown_with_the_probe_reason() {
+        let snapshot = StaticSnapshot {
+            git: Probed::Unavailable {
+                reason: "cannot run `git`: No such file or directory".into(),
+            },
+            ..healthy_snapshot()
+        };
+
+        let f = GitAutocrlf.run(&snapshot);
+
+        assert_eq!(f.severity, Severity::Unknown);
+        assert_eq!(
+            f.unknown_reason.as_deref(),
+            Some("cannot run `git`: No such file or directory")
+        );
+    }
+}

@@ -34,7 +34,7 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 ## Task List
 
 ### Phase 1: 점검 1개로 모든 출력 경로 관통
-- [ ] Task 1: doctor crate 골격과 `git-autocrlf` 점검
+- [x] Task 1: doctor crate 골격과 `git-autocrlf` 점검
 - [ ] Task 2: 영어 텍스트 렌더링과 `wsl-doctor check` 바이너리
 - [ ] Task 3: 언어 감지와 한국어 문구
 - [ ] Task 4: `--json` 출력

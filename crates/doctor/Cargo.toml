@@ -1,0 +1,13 @@
+[package]
+name = "doctor"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "WSL2 checks over probe snapshots for wsl-doctor"
+
+[dependencies]
+probe = { path = "../probe" }
+
+[lints]
+workspace = true
