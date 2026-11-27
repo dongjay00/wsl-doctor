@@ -33,6 +33,8 @@ pub enum ProbeError {
     },
     #[error("{what}: unexpected output `{output}`")]
     UnexpectedOutput { what: &'static str, output: String },
+    #[error("not available: {0}")]
+    NotApplicable(String),
 }
 
 /// Outcome of a single probe. One unavailable item never fails a whole snapshot.

@@ -82,14 +82,18 @@ Plan: tasks/plan.md
 **Description:** `wsl_env()`는 `/proc/sys/kernel/osrelease`, WSLInterop 파일, `WSL_DISTRO_NAME`으로 WSL2 여부·interop·배포판 이름을 판별한다. `vhdx()`는 PowerShell로 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss`를 조회해 현재 배포판의 `BasePath`를 찾고(`\\?\` 접두어 처리), `ext4.vhdx` 크기를 읽는다. 가장 불확실한 작업이라 일찍 둔다.
 
 **Acceptance criteria:**
-- [ ] 실측 PowerShell JSON(Ubuntu-24.04 + docker-desktop, 익명화)을 fixture로 파싱해 현재 배포판의 vhdx 경로를 고르고 `\\?\` 접두어를 처리
-- [ ] PowerShell 출력이 단일 객체(배포판 1개)일 때와 배열일 때 모두 처리, 일치하는 배포판이 없으면 `Unavailable`
-- [ ] WSL2가 아니면 `vhdx()`가 Windows 명령을 호출하지 않음 (FakeRunner 호출 기록 0회)
+- [x] 실측 PowerShell JSON(Ubuntu-24.04 + docker-desktop, 익명화)을 fixture로 파싱해 현재 배포판의 vhdx 경로를 고르고 `\\?\` 접두어를 처리
+- [x] PowerShell 출력이 단일 객체(배포판 1개)일 때와 배열일 때 모두 처리, 일치하는 배포판이 없으면 `Unavailable`
+- [x] WSL2가 아니면 `vhdx()`가 Windows 명령을 호출하지 않음 (FakeRunner 호출 기록 0회) — interop 꺼짐, 배포판 이름 없음도 동일
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored vhdx` — 이 PC에서 약 162.6GB 반환, 콜드/웜 실행 시간 기록
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (33 passed)
+- [x] `cargo test -p probe -- --ignored` — 이 PC에서 162,636,234,752 bytes 반환. 연속 2회 실행 334ms / 335ms
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- spec 변경: `vhdx(&System, &WslEnv)`로 `WslEnv`를 인자로 받는다(같은 판별을 두 번 하지 않도록). 환경 변수 주입용 `Env` trait을 `System`에 추가.
+- 측정 한계: 직전에 PowerShell을 실행한 뒤라 진짜 콜드 스타트(재부팅 직후)는 재지 못했다. 3초 타임아웃 대비 여유는 약 9배.
 
 **Dependencies:** Task 2
 

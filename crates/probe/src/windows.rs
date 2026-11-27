@@ -14,20 +14,29 @@ pub fn windows_profile(sys: &System) -> Probed<PathBuf> {
 }
 
 fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
-    let win_path = run_ok(sys, "cmd.exe", &["/c", "echo %USERPROFILE%"])?;
+    let win_path = run_ok(sys, "cmd.exe", &["/c", "echo %USERPROFILE%"], STEP_TIMEOUT)?;
     if win_path.is_empty() || win_path.contains('%') {
         return Err(ProbeError::UnexpectedOutput {
             what: "%USERPROFILE%",
             output: win_path,
         });
     }
-    let wsl_path = run_ok(sys, "wslpath", &["-u", &win_path])?;
-    Ok(PathBuf::from(wsl_path))
+    to_wsl_path(sys, &win_path)
+}
+
+/// Converts a Windows path (`C:\...`) to a WSL path with `wslpath -u`.
+pub(crate) fn to_wsl_path(sys: &System, win_path: &str) -> Result<PathBuf, ProbeError> {
+    run_ok(sys, "wslpath", &["-u", win_path], STEP_TIMEOUT).map(PathBuf::from)
 }
 
 /// Runs a command that must exit 0 and returns its trimmed stdout.
-fn run_ok(sys: &System, program: &str, args: &[&str]) -> Result<String, ProbeError> {
-    let out = sys.runner.run(program, args, STEP_TIMEOUT)?;
+pub(crate) fn run_ok(
+    sys: &System,
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, ProbeError> {
+    let out = sys.runner.run(program, args, timeout)?;
     if !out.success() {
         return Err(ProbeError::CommandFailed {
             program: program.to_owned(),

@@ -44,7 +44,11 @@ pub trait CommandRunner {
     fn run(&self, program: &str, args: &[&str], timeout: Duration) -> Result<CommandOutput, ProbeError>;
 }
 
-pub struct System { /* RealFs + RealRunner, 또는 테스트용 fake */ }
+pub trait Env {
+    fn var(&self, key: &str) -> Option<String>; // WSL_DISTRO_NAME 등 (Task 3에서 추가)
+}
+
+pub struct System { fs, runner, env } // Real* 구현, 또는 테스트용 fake
 ```
 - 실제 구현: `RealFs`, `RealRunner`. fake 구현: `FakeFs`(경로 → 내용 맵), `FakeRunner`(명령+인자 → 출력/에러/지연 맵). fake는 `probe` crate의 `testing` feature로 다른 crate 테스트에도 제공.
 - `CommandOutput`의 stdout은 **lossy UTF-8**로 디코드(Windows 명령의 CP949 등 깨진 바이트 때문에 실패하지 않도록). PowerShell 호출 시 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`을 앞에 붙인다.
@@ -68,7 +72,7 @@ pub enum Probed<T> {
 | `root_disk(&System)` | `Probed<DiskUsage { total, used, available }>` | statvfs(`/`) | |
 | `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /c echo %USERPROFILE%` → `wslpath -u` | 실행당 1회, 타임아웃 2초 |
 | `wslconfig(&System, &profile)` | `Probed<Option<WslConfig>>` | `<profile>/.wslconfig` | 없으면 `Ok(None)`. INI 파서: 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 수정 diff 만들 때 필요) |
-| `vhdx(&System)` | `Probed<VhdxInfo { path, file_size }>` | PowerShell로 `HKCU:\...\Lxss` 조회 → 현재 `distro_name`과 일치하는 `BasePath` → `ext4.vhdx` 크기 | `\\?\` 접두어 처리, 타임아웃 3초 |
+| `vhdx(&System, &WslEnv)` | `Probed<VhdxInfo { path, file_size }>` | PowerShell로 `HKCU:\...\Lxss` 조회 → 현재 `distro_name`과 일치하는 `BasePath` → `ext4.vhdx` 크기 | `\\?\` 접두어 처리, 타임아웃 3초. `WslEnv`를 인자로 받아 WSL2·interop·배포판 이름이 없으면 Windows 명령 없이 `Unavailable` |
 | `git_settings(&System)` | `Probed<GitSettings { autocrlf: Option<String>, eol: Option<String>, origin: Option<String> }>` | `git config --show-origin --get core.autocrlf` 등 | git 미설치면 `Unavailable` |
 | `work_location(&System, cwd)` | `WorkLocation { cwd, git_root: Option<PathBuf>, on_windows_mount: bool }` | `git rev-parse --show-toplevel`, 경로가 `/mnt/<drive>/`로 시작하는지 | |
 

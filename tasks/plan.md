@@ -42,7 +42,7 @@ T1 workspace + Fs + Probed + fakes + memory
 - [x] 사람 리뷰: trait 모양(`Fs`, `CommandRunner`, `Probed`) 승인. Windows 쪽 잔존 프로세스는 받아들이기로 결정(spec Out of Scope에 기록)
 
 ### Phase 2: Windows 쪽 정보 (가장 불확실한 부분)
-- [ ] Task 3: `wsl_env()`와 `vhdx()`
+- [x] Task 3: `wsl_env()`와 `vhdx()`
 - [ ] Task 4: `wslconfig()` INI 파서
 
 ### Checkpoint B: Windows 쪽

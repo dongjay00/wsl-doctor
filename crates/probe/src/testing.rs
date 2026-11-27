@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::error::ProbeError;
-use crate::sys::{CommandOutput, CommandRunner, Fs, System};
+use crate::sys::{CommandOutput, CommandRunner, Env, Fs, System};
 
 /// In-memory filesystem: path → contents, or path → error kind.
 #[derive(Default)]
 pub struct FakeFs {
     files: HashMap<PathBuf, Result<String, io::ErrorKind>>,
+    lens: HashMap<PathBuf, u64>,
 }
 
 impl FakeFs {
@@ -30,12 +31,15 @@ impl FakeFs {
         self
     }
 
-    /// A system with this filesystem and a runner that knows no commands.
+    /// A file whose size is `len` bytes (contents are not readable).
+    pub fn with_len(mut self, path: impl Into<PathBuf>, len: u64) -> Self {
+        self.lens.insert(path.into(), len);
+        self
+    }
+
+    /// A system with this filesystem, a runner that knows no commands, and an empty environment.
     pub fn into_system(self) -> System {
-        System {
-            fs: Box::new(self),
-            runner: Box::new(FakeRunner::new()),
-        }
+        fake_system(self, FakeRunner::new())
     }
 }
 
@@ -46,6 +50,40 @@ impl Fs for FakeFs {
             Some(Err(kind)) => Err(io::Error::from(*kind)),
             None => Err(io::Error::from(io::ErrorKind::NotFound)),
         }
+    }
+
+    fn file_len(&self, path: &Path) -> io::Result<u64> {
+        if let Some(len) = self.lens.get(path) {
+            return Ok(*len);
+        }
+        match self.files.get(path) {
+            Some(Ok(contents)) => Ok(contents.len() as u64),
+            Some(Err(kind)) => Err(io::Error::from(*kind)),
+            None => Err(io::Error::from(io::ErrorKind::NotFound)),
+        }
+    }
+}
+
+/// In-memory environment variables.
+#[derive(Default)]
+pub struct FakeEnv {
+    vars: HashMap<String, String>,
+}
+
+impl FakeEnv {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_var(mut self, key: &str, value: &str) -> Self {
+        self.vars.insert(key.to_owned(), value.to_owned());
+        self
+    }
+}
+
+impl Env for FakeEnv {
+    fn var(&self, key: &str) -> Option<String> {
+        self.vars.get(key).cloned()
     }
 }
 
@@ -123,10 +161,11 @@ impl CommandRunner for FakeRunner {
     }
 }
 
-/// Builds a [`System`] from fakes.
+/// Builds a [`System`] from fakes, with an empty environment (see [`System::with_env`]).
 pub fn fake_system(fs: FakeFs, runner: FakeRunner) -> System {
     System {
         fs: Box::new(fs),
         runner: Box::new(runner),
+        env: Box::new(FakeEnv::new()),
     }
 }

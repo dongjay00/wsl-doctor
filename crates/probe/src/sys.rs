@@ -11,6 +11,7 @@ use crate::error::ProbeError;
 /// Filesystem access used by every probe. Real or fake.
 pub trait Fs: Send + Sync {
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
+    fn file_len(&self, path: &Path) -> io::Result<u64>;
 }
 
 /// The real filesystem.
@@ -19,6 +20,24 @@ pub struct RealFs;
 impl Fs for RealFs {
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
         std::fs::read_to_string(path)
+    }
+
+    fn file_len(&self, path: &Path) -> io::Result<u64> {
+        Ok(std::fs::metadata(path)?.len())
+    }
+}
+
+/// Process environment variables. Real or fake.
+pub trait Env: Send + Sync {
+    fn var(&self, key: &str) -> Option<String>;
+}
+
+/// The real process environment.
+pub struct RealEnv;
+
+impl Env for RealEnv {
+    fn var(&self, key: &str) -> Option<String> {
+        std::env::var(key).ok()
     }
 }
 
@@ -122,6 +141,7 @@ fn join(handle: JoinHandle<Vec<u8>>) -> Vec<u8> {
 pub struct System {
     pub fs: Box<dyn Fs>,
     pub runner: Box<dyn CommandRunner>,
+    pub env: Box<dyn Env>,
 }
 
 impl System {
@@ -129,7 +149,14 @@ impl System {
         Self {
             fs: Box::new(RealFs),
             runner: Box::new(RealRunner),
+            env: Box::new(RealEnv),
         }
+    }
+
+    /// Replaces the environment (used by tests).
+    pub fn with_env(mut self, env: impl Env + 'static) -> Self {
+        self.env = Box::new(env);
+        self
     }
 }
 
