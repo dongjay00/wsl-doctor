@@ -234,10 +234,10 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Small
 
-### Checkpoint B: 점검 5개
-- [ ] Success Criteria 1, 3 충족
-- [ ] Success Criteria 6: 이 PC에서 vhdx-bloat만 Warn, 나머지 Ok, 종료 코드 1 (실측값 기록) — Task 7에서 spec 변경
-- [ ] 사람 리뷰: 실제 리포트
+### Checkpoint B: 점검 5개 ✅
+- [x] Success Criteria 1, 3 충족
+- [x] Success Criteria 6: 이 PC에서 vhdx-bloat만 Warn(파일 151.5 GiB, 사용 92.0 GiB, 1.65x), 나머지 Ok, 종료 코드 1 — interop 지연이 없는 연속 4회 실행에서 확인
+- [x] 사람 리뷰: 실제 리포트. interop 지연 시 Unknown이 Warn을 가려 exit 0이 되는 문제는 **(A) 그대로 두고 README에 기록**으로 결정(spec Decisions, Deferred에 "결과 불완전" 종료 코드)
 
 ---
 
@@ -251,7 +251,7 @@ Plan: tasks/plan.md
 - [ ] WSL2 아님 → Windows 쪽 3개 점검 Unknown, 패닉 없음, 종료 코드는 다른 Warn 여부에 따름
 - [ ] stdout이 닫혀 있을 때(`| head -0` 등) 종료 코드 2, 패닉 메시지 없음
 - [ ] 실제 시스템 바이너리 테스트 통과, `run_all`+렌더링 10ms 이내 측정 기록
-- [ ] README에 `check`, `--json`, 언어 선택, 종료 코드, 점검 5개 설명
+- [ ] README에 `check`, `--json`, 언어 선택, 종료 코드, 점검 5개 설명 + **interop 지연 시 Unknown이 Warn을 가릴 수 있다는 한계**(Checkpoint B 결정)
 
 **Verification:**
 - [ ] `cargo test --workspace` 및 `cargo test --workspace -- --ignored --test-threads=1`

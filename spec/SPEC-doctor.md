@@ -190,6 +190,7 @@ impl Check for VhdxBloat {
 - Unknown 사유의 구조화(문자열 대신 enum) — 리뷰 FYI. V1은 probe의 reason 문자열을 그대로 보여준다
 - WSL2 판별 보강(커스텀 커널) — 리뷰 FYI. probe 쪽 후속 과제
 - 결과 캐시·이력 비교 ("지난번보다 vhdx가 10 GiB 늘었음")
+- "결과 불완전" 종료 코드(Warn은 없지만 Unknown이 있으면 3 등) — Checkpoint B에서 V2로 미룸. interop 지연이 Warn을 가리는 문제의 대안
 
 ## Decisions (2026-11-27, 승인 시 초안대로 확정)
 - JSON에는 사람용 문구를 넣지 않는다(언어 무관 보장). 문구가 필요하면 V2에서 `--lang` 같은 옵션으로 추가한다.
@@ -197,6 +198,8 @@ impl Check for VhdxBloat {
 - V1 사람용 출력에는 색상을 넣지 않는다. 색은 cockpit에서.
 
 - **(Task 7, 2026-11-27) `autoMemoryReclaim` 판정을 공식 문서에 맞춘다.** 출처: https://learn.microsoft.com/en-us/windows/wsl/wsl-config (페이지 메타데이터 2026-10-16). 문서 내용: 이 설정은 `[experimental]` 섹션에 있고, 값은 `disabled`·`gradual`·`dropCache`, **기본값 `dropCache`**, "`dropCache` or an unknown value"면 즉시 회수. 문서에 키 대소문자 규칙은 없어 대소문자를 무시해 읽는다. 문서는 이 기본값이 적용되는 WSL 버전을 밝히지 않는다 — 개발 PC는 WSL 2.7.10.0. 따라서 reclaim은 `disabled`일 때만 꺼진 것으로 보고, outcome 이름을 `no-memory-reclaim` → `reclaim-disabled`로 바꾼다.
+
+- **(Checkpoint B, 2026-11-27) Unknown은 종료 코드에 반영하지 않는다(변경 없음).** Windows interop 지연 구간에는 `vhdx-bloat`(PowerShell)와, `windows_profile` 실패를 거쳐 `wslconfig-memory`·`page-cache`가 Unknown이 될 수 있고, 그러면 실제 Warn이 가려져 종료 코드가 0이 된다(실측: `cmd.exe` 40회 중 2회 10초 정지 구간에서 재현). 사람은 요약의 "N unknown"으로 알 수 있으므로 V1은 그대로 두고, README에 이 한계를 적는다. "결과 불완전" 종료 코드(예: 3)는 Deferred.
 
 ## Open Questions
 - (없음)

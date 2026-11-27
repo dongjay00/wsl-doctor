@@ -50,9 +50,9 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 - [x] Task 7: `wslconfig-memory`
 - [x] Task 8: `page-cache`
 
-### Checkpoint B: 점검 5개
-- [ ] spec Success Criteria 1, 3, 6 충족 (이 PC: vhdx-bloat만 Warn, 종료 코드 1 — Task 7에서 spec 변경)
-- [ ] 사람 리뷰: 이 PC의 실제 리포트
+### Checkpoint B: 점검 5개 ✅ (2026-11-27)
+- [x] spec Success Criteria 1, 3, 6 충족 (이 PC: vhdx-bloat만 Warn, 종료 코드 1 — Task 7에서 spec 변경)
+- [x] 사람 리뷰: 이 PC의 실제 리포트. Unknown이 Warn을 가리는 문제는 V1 유지 + README 기록
 
 ### Phase 3: 마무리
 - [ ] Task 9: 남은 성공 기준과 README
