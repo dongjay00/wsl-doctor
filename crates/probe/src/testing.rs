@@ -76,6 +76,23 @@ impl Fs for FakeFs {
             .copied()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
+
+    /// Children are derived from every registered path below `path`.
+    fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>> {
+        let mut names: Vec<String> = self
+            .files
+            .keys()
+            .chain(self.lens.keys())
+            .filter_map(|p| p.strip_prefix(path).ok()?.components().next())
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        if names.is_empty() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        Ok(names)
+    }
 }
 
 /// In-memory environment variables.

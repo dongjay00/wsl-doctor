@@ -257,14 +257,19 @@ Plan: tasks/plan.md
 **Description:** `/proc`의 숫자 디렉토리를 열거해 `/proc/<pid>/status`의 `Name`, `VmRSS`를 읽고 RSS 내림차순 Top N(기본 10)을 돌려준다. 커널 스레드(`VmRSS` 없음)는 제외.
 
 **Acceptance criteria:**
-- [ ] 정렬·N개 자르기·`VmRSS` 없는 항목 제외가 fake로 검증됨
-- [ ] 읽는 도중 사라진 프로세스(NotFound)는 건너뛰고 나머지 반환 (Success Criteria 6)
-- [ ] 실제 시스템에서 10개 이하 반환, 첫 항목 RSS가 가장 큼
+- [x] 정렬·N개 자르기·`VmRSS` 없는 항목 제외가 fake로 검증됨
+- [x] 읽는 도중 사라진 프로세스(NotFound)는 건너뛰고 나머지 반환 (Success Criteria 6)
+- [x] 실제 시스템에서 10개 이하 반환, 첫 항목 RSS가 가장 큼 — `ps --sort=-rss`와 PID·RSS 일치
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored top_processes`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (80 passed)
+- [x] `cargo test -p probe -- --ignored real_system_top_processes`
+- [x] 공통 Verification
+
+**Status:** ✅ done (Task 9 범위)
+- `Fs::read_dir_names` 추가. `FakeFs`는 등록된 경로에서 하위 이름을 계산한다.
+- 같은 RSS는 PID 오름차순(출력 안정성). 숫자가 아닌 `/proc` 항목(`self`, `meminfo`)은 무시. `VmRSS` 파싱 실패 프로세스는 건너뜀.
+- ⚠️ 실제 시스템 테스트 전체 실행은 **2회 연속 실패**(1회차 `vhdx` powershell 3s timeout, 재실행 `wslconfig`의 cmd.exe 2s timeout). Task 9와 무관한 Windows interop 테스트지만, 합의한 규칙상 진짜 실패로 보고 사람에게 보고함. 당시 WSL 메모리 여유 274MiB, 스왑 5.5/8GiB(가설: 메모리 압박 → interop 지연, 미확인).
 
 **Dependencies:** Task 1
 

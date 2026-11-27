@@ -13,6 +13,8 @@ pub trait Fs: Send + Sync {
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
     fn file_len(&self, path: &Path) -> io::Result<u64>;
     fn statvfs(&self, path: &Path) -> io::Result<FsStats>;
+    /// Names of the entries directly inside `path` (used to list `/proc/<pid>`).
+    fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>>;
 }
 
 /// Block counts of a mounted filesystem (from `statvfs(3)`).
@@ -52,6 +54,12 @@ impl Fs for RealFs {
             blocks_free: st.f_bfree,
             blocks_available: st.f_bavail,
         })
+    }
+
+    fn read_dir_names(&self, path: &Path) -> io::Result<Vec<String>> {
+        std::fs::read_dir(path)?
+            .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect()
     }
 }
 

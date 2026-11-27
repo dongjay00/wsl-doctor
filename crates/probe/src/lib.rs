@@ -9,6 +9,7 @@ mod env;
 mod error;
 mod git;
 mod memory;
+mod process;
 mod snapshot;
 mod sys;
 mod vhdx;
@@ -24,6 +25,7 @@ pub use env::{WslEnv, wsl_env};
 pub use error::{ProbeError, Probed};
 pub use git::{GitSettings, WorkLocation, git_settings, work_location};
 pub use memory::{MemInfo, memory, parse_meminfo};
+pub use process::{DEFAULT_TOP_N, ProcInfo, top_processes};
 pub use snapshot::{StaticSnapshot, static_snapshot};
 pub use sys::{
     CommandOutput, CommandRunner, Env, Fs, FsStats, RealEnv, RealFs, RealRunner, System,

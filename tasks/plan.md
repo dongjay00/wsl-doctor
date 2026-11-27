@@ -61,7 +61,7 @@ T1 workspace + Fs + Probed + fakes + memory
 
 ### Phase 4: 실시간 정보 (cockpit용)
 - [x] Task 8: `cpu_sample()`과 `usage_since()`
-- [ ] Task 9: `top_processes()`
+- [x] Task 9: `top_processes()`
 - [ ] Task 10: `live_snapshot()` 묶음
 
 ### Checkpoint D: probe 완료
