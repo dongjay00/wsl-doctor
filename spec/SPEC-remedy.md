@@ -1,0 +1,167 @@
+# Spec: remedy — V1
+
+Module id: `remedy` (see `spec/capability-map.md`)
+Status: approved (2026-11-27)
+Depends on: `probe`, `doctor` (with `spec/SPEC-doctor-fix-kinds.md` applied)
+Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
+
+## Objective
+doctor가 찾은 문제 중 **WSL 안에서 안전하게 고칠 수 있는 것**을 고친다. 모든 수정은 같은 흐름을 따른다.
+
+```
+다시 진단 → 미리보기(무엇이 어떻게 바뀌는지) → 확인(y/N) → 백업 → 적용 → 확인(다시 진단) → 기록
+```
+그리고 `wsl-doctor undo`로 마지막 수정을 되돌린다.
+
+이 모듈은 wsl-doctor에서 **시스템을 바꾸는 유일한 곳**이다. 그래서 목표는 "많이 고치기"가 아니라 "고친 것을 언제든 정확히 되돌릴 수 있고, 사용자가 동의하지 않은 변경은 하나도 없기"다.
+
+사용자:
+- **사람 (CLI):** `wsl-doctor fix <check-id> [--dry-run] [--memory <size>]`, `wsl-doctor undo [--dry-run]`
+- **cockpit (TUI):** 같은 계획(Plan)·적용(apply)·되돌리기 API를 쓰고, 확인 UI와 sudo 프롬프트를 위한 TUI 일시 정지는 cockpit이 맡는다.
+
+## V1 Fixes
+
+| check id | 적용 조건 | 하는 일 | 되돌리기 | 권한 |
+|---|---|---|---|---|
+| `git-autocrlf` | `autocrlf-true` | 설정이 있는 범위(`git config --show-scope`)에서 `core.autocrlf`를 `input`으로 | 이전 값으로 복원 | `system` 범위면 sudo, 그 외 사용자 권한 |
+| `page-cache` | `large-cache` | `sync` 후 `sudo sysctl vm.drop_caches=1` | 없음(되돌릴 상태가 없다). 기록에는 남김 | sudo |
+| `wslconfig-memory` | `reclaim-disabled` | `.wslconfig`의 `[experimental] autoMemoryReclaim`을 `gradual`로 | 원래 파일 내용으로 복원 | 사용자 권한(`/mnt/c/Users/<name>/.wslconfig`) |
+| `wslconfig-memory` | `no-memory-limit` + `--memory <size>` | `[wsl2] memory=<size>` 설정(섹션·파일이 없으면 만든다) | 원래 내용으로 복원(새로 만든 파일이면 삭제) | 사용자 권한 |
+| `vhdx-bloat` | — | **고치지 않는다.** 문서화된 축소 방법이 없다는 안내만(`SPEC-doctor-fix-kinds.md`) | — | — |
+| `mnt-c-repo` | — | 고치지 않는다(저장소 이동은 사용자 결정) | — | — |
+
+- `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`). 그 밖의 값은 거부한다.
+- `.wslconfig`를 바꾼 뒤에는 "Windows에서 `wsl --shutdown`을 실행해야 적용된다"고 안내한다. **직접 실행하지 않는다.**
+- `page-cache`를 비운 뒤에는 "reclaim이 꺼져 있는 한 캐시는 다시 늘어난다 — `wsl-doctor fix wslconfig-memory`"를 안내한다.
+- 해당 점검이 지금 고칠 상태가 아니면(예: 이미 Ok, Unknown) 아무것도 바꾸지 않고 그 이유를 말한다. Unknown이면 판단 근거가 없으므로 고치지 않는다.
+
+## Commands (CLI)
+```
+wsl-doctor fix <check-id>                     # 미리보기 → 확인 → 적용
+wsl-doctor fix <check-id> --dry-run           # 미리보기만, 아무것도 바꾸지 않음
+wsl-doctor fix wslconfig-memory --memory 8GB  # 메모리 상한 지정
+wsl-doctor undo                               # 마지막 수정의 미리보기 → 확인 → 되돌리기
+wsl-doctor undo --dry-run
+```
+- **확인은 항상 터미널에서 받는다.** stdin이 터미널이 아니면 적용을 거부한다(`--dry-run`은 허용). V1에는 `--yes`가 없다.
+- 확인 프롬프트의 기본값은 No: `Apply? [y/N]`. `y`/`yes`(대소문자 무시)만 승인.
+- 종료 코드: `0` 적용·되돌리기 성공 또는 고칠 것 없음, `1` 사용자가 거절, `2` 실패(적용 실패, 확인 불가, 터미널 아님, 잘못된 인자). 적용 후 다시 진단했는데 아직 고쳐지지 않았으면 `2`.
+
+## Public Interface (cockpit과의 계약)
+```rust
+/// 무엇을 바꿀지. 만들기만 하고 아무것도 바꾸지 않는다.
+pub struct Plan {
+    pub check_id: &'static str,
+    pub steps: Vec<Step>,
+    pub needs_sudo: bool,
+    pub needs_wsl_restart: bool,   // .wslconfig 변경
+    pub undoable: bool,
+}
+pub enum Step {
+    SetGitConfig { scope: GitScope, repo: Option<PathBuf>, key: &'static str, from: Option<String>, to: String },
+    EditFile { path: PathBuf, before: Option<String>, after: String },   // before None = 새 파일
+    DropCaches,
+}
+pub enum GitScope { System, Global, Local }
+
+pub enum Refusal { NothingToFix, Unknown(String), NeedsValue(&'static str), NotSupported, InvalidValue(String) }
+
+pub fn plan(check_id: &str, snapshot: &probe::StaticSnapshot, sys: &probe::System, options: &FixOptions)
+    -> Result<Plan, Refusal>;
+pub fn apply(plan: &Plan, exec: &dyn Executor, journal: &Journal) -> Result<Applied, RemedyError>;
+pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, Refusal>;
+pub fn undo(plan: &UndoPlan, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
+
+/// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.
+pub trait Executor {
+    fn write_file_atomic(&self, path: &Path, contents: &str) -> io::Result<()>; // 같은 폴더 임시 파일 + rename
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
+    fn run_interactive(&self, program: &str, args: &[&str]) -> io::Result<ExitStatus>; // 터미널 상속(sudo 프롬프트용)
+}
+```
+- `plan`은 읽기만 한다(probe의 `System`으로 `git config --show-scope` 등을 조회). 시스템을 바꾸는 건 `apply`/`undo`뿐이고, 둘 다 `Executor`를 통해서만 바꾼다.
+- `Plan`의 사람용 미리보기(diff·명령 목록)는 `render` 함수가 `Lang`(doctor와 같은 언어 선택)으로 만든다. `Plan` 자체에는 문구가 없다.
+- 셸을 거치지 않는다. 모든 명령은 인자 배열로 실행하고, 사용자·시스템에서 온 값을 셸 문자열에 넣지 않는다.
+
+## Journal (기록과 되돌리기)
+- 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`).
+  - `journal.jsonl` — 적용한 수정 한 줄에 하나(시각, check id, steps, 되돌림 여부)
+  - `backups/<id>/` — 바꾸기 전 파일 내용과, 우리가 쓴 내용
+- **백업이 디스크에 저장된 뒤에만 적용한다.** 백업 저장이 실패하면 아무것도 바꾸지 않는다.
+- `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌린다. `undoable = false`인 기록(`page-cache`)은 건너뛰고 그 이전 것을 대상으로 한다.
+- **되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인한다.** 파일 내용이나 git 값이 그 사이 바뀌었으면 되돌리지 않고 멈춘다(사용자의 다른 변경을 덮어쓰지 않기 위해).
+
+## `.wslconfig` 편집 규칙
+- 줄 단위로 바꾼다: 대상 키의 줄만 값을 바꾸고, 나머지 줄·주석·순서는 그대로 둔다.
+- 원래 줄바꿈(CRLF/LF)과 UTF-8 BOM을 유지한다. 새로 만드는 파일은 CRLF(Windows 파일)로 쓴다.
+- 대상 섹션이 없으면 파일 끝에 섹션을 추가하고, 키가 여러 번 있으면 마지막 것(probe 파서가 쓰는 것)을 바꾼다.
+- 편집 함수는 순수 함수(`&str` → `String`)로, fixture로 테스트한다.
+
+## Tech Stack
+capability map의 의존성만 쓴다. 터미널 판별은 `std::io::IsTerminal`. 시각은 `std::time::SystemTime`(Unix 초). 새 의존성은 **Ask first**.
+
+## Project Structure
+```
+crates/remedy/
+  src/lib.rs        → 재수출
+  src/plan.rs       → Plan, Step, Refusal, plan()
+  src/fixes/*.rs    → 수정 하나당 파일 하나 (git_autocrlf, page_cache, wslconfig_memory)
+  src/wslconfig_edit.rs → .wslconfig 텍스트 편집 (순수 함수)
+  src/exec.rs       → Executor trait, RealExecutor
+  src/testing.rs    → FakeExecutor (`testing` feature)
+  src/journal.rs    → Journal, 백업, undo 대상 선택
+  src/apply.rs      → apply(), undo()
+  src/render.rs     → 미리보기 텍스트 (영어·한국어)
+crates/wsl-doctor/src/main.rs → `fix`, `undo` 하위 명령
+```
+
+## Code Style
+capability map을 따른다. 추가로:
+```rust
+// 바꾸기 전에 그 사이에 상태가 바뀌지 않았는지 확인하는 모양
+let current = sys.fs.read_to_string(path).ok();
+if current.as_deref() != step.before.as_deref() {
+    return Err(RemedyError::Changed { path: path.to_owned() }); // 덮어쓰지 않는다
+}
+```
+
+## Testing Strategy
+- **편집·계획은 순수 함수 단위 테스트**: `.wslconfig` fixture(이 PC의 실제 파일, CRLF·BOM·섹션 없음·키 중복·주석), git scope별 계획, 거부 사유.
+- **적용·되돌리기는 `FakeExecutor` + 임시 디렉터리(`tempfile`)**: 기록된 호출, 백업 파일, 저널 줄, "바뀐 상태면 되돌리지 않음", "백업 실패 시 아무것도 안 바꿈".
+- **실제 시스템 테스트는 `--dry-run`만** `#[ignore]`로 자동화한다. 실제 적용은 **자동 테스트에서 하지 않는다**. 개발 중 실제 적용은 사람 승인 후 수동으로 하고 결과를 기록한다(capability map Ask first).
+- CLI 종료 코드·터미널 아님 거부는 바이너리 테스트로(stdin을 파이프로 주면 거부).
+
+## Boundaries (map 대비 추가분)
+- **Always:** 적용 전에 미리보기와 터미널 확인 / 백업을 먼저 저장 / 적용 후 다시 진단해 결과 보고 / 되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인 / 명령은 인자 배열로
+- **Ask first:** 개발 중 실제 시스템에 처음 적용 / 새 수정 종류 추가 / 저널 형식 변경
+- **Never:** 확인 없이 변경 / `wsl --shutdown`·vhdx 조작·Windows 관리자 작업 / `.wslconfig`·git 설정·`vm.drop_caches`·state 디렉터리 외의 곳에 쓰기 / 셸 문자열로 명령 실행 / 그 사이 바뀐 파일을 덮어쓰며 되돌리기
+
+## Success Criteria
+1. 수정 3종 각각에 대해 계획(steps·needs_sudo·needs_wsl_restart·undoable)이 테스트로 고정된다. git은 scope 3종, `.wslconfig`는 키 있음·없음·섹션 없음·파일 없음·CRLF·BOM·키 중복.
+2. `.wslconfig` 편집은 대상 줄 외의 바이트를 바꾸지 않는다(이 PC의 실제 `.wslconfig` fixture로 diff 1줄 확인).
+3. `--dry-run`, 확인 거절(`n`, 빈 입력), 터미널 아님에서 `Executor` 호출이 0회다.
+4. 백업 저장 실패 시 `Executor`의 변경 호출이 0회다.
+5. `apply` 후 `undo`를 하면 파일 내용·git 값이 원래와 바이트 단위로 같다(새로 만든 파일은 삭제됨). fake로 검증.
+6. 그 사이 파일·값이 바뀌었으면 `undo`가 아무것도 바꾸지 않고 `Changed` 오류를 낸다.
+7. `undo`는 `undoable = false` 기록을 건너뛴다. 되돌릴 것이 없으면 그렇게 말하고 종료 코드 0.
+8. Unknown·Ok·vhdx-bloat·mnt-c-repo에 `fix`를 요청하면 아무것도 바꾸지 않고 이유를 보여준다.
+9. 모든 명령 실행이 인자 배열이다(`sh -c` 없음, `grep`으로 확인).
+10. 이 PC에서 사람 승인 후 수동으로: `wsl-doctor fix git-autocrlf --dry-run`(고칠 것 없음), 임시로 만든 `core.autocrlf=true`(global) → `fix` → `undo` 왕복, `.wslconfig`는 **`--dry-run`만**(실제 파일은 바꾸지 않음) — 결과를 기록한다.
+11. clippy 경고 0, fmt 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
+
+## Out of Scope (Deferred)
+- vhdx 축소·sparse 전환 — 문서화된 방법 없음(`sparseVhd`는 새 VHD에만 적용). V2에서 Microsoft 문서가 생기면 재검토
+- `--yes`(확인 건너뛰기) — 안전 우선. 스크립트 사용 요구가 생기면 V2
+- 여러 단계 undo, undo 목록 선택 — V1은 마지막 하나
+- 동시 실행 잠금(두 `fix`가 동시에) — V1은 단일 사용자 수동 실행을 가정
+- `mnt-c-repo` 자동 이동
+- Windows 쪽 스크립트 생성 — V1에서 필요한 수정이 없어짐
+- `wsl --shutdown` 자동 실행 — capability map Never
+
+## Decisions (2026-11-27, 승인 시 초안대로 확정)
+- `autoMemoryReclaim=disabled`를 고칠 때 값을 `gradual`로 명시한다(줄을 지우지 않는다).
+- `undo`가 되돌릴 수 없는 기록(`page-cache`)을 건너뛸 때 그 사실을 한 줄로 알린다.
+- 성공 기준 10의 실제 git 설정 왕복 테스트는 그 시점에 다시 사람 승인을 받고 진행한다.
+
+## Open Questions
+- (없음)
