@@ -310,3 +310,24 @@ Plan: tasks/plan.md
 - [ ] 라이브러리 코드에 `unwrap()`/`expect()` 없음 (테스트 코드 제외)
 - [ ] Definition of Done 확인
 - [ ] 사람 리뷰 → `/review`
+
+---
+
+## Review (2026-11-27, `/review`, ref `623e2cb`)
+
+독립 리뷰(`code-reviewer` 에이전트, 작업 맥락 없이 spec과 코드만 검토) 결과: **Request changes**. 변이 실험 7개 중 5개 검출.
+
+| 지적 | 등급 | 처리 | 커밋 |
+|---|---|---|---|
+| `windows_profile`: CP949 깨짐 → 틀린 경로가 `Ok` → `.wslconfig` 없음 오판, `%VAR%` 확장으로 `&` 뒤가 명령으로 실행 | Required | 지연 확장(`/v:on`, `!USERPROFILE!`) + 출력 검증 + 폴더 존재 확인 | `a14e38b`(spec), `374a3df` |
+| spec ↔ 구현 불일치(`Fs::exists`, FakeRunner 지연) | Required | `exists` 구현·사용, 지연 흉내는 spec에서 제외 | `a14e38b`, `374a3df` |
+| `RealRunner`: 손자 프로세스가 pipe를 쥐면 타임아웃 무시 | Optional | **후속 작업** — spec Out of Scope에 기록 | `a14e38b` |
+| Lxss 항목의 null 필드가 전체 파싱 실패 유발 | Optional | 필드를 `Option`으로, 빠진 항목은 건너뜀 | `300a039` |
+| `git_settings`가 cwd를 받지 않음 | Optional | `git_settings(&System, cwd)`, `git -C <cwd> config` | `29a21e6` |
+| guest 제외·빈 `WSL_DISTRO_NAME` 필터를 테스트가 못 지킴 (살아남은 변이 2개) | Optional / Nit | 테스트 추가, 두 변이 모두 이제 검출됨을 재실험으로 확인 | `9e5b06f` |
+| 극단값 산술 오버플로 panic, 낡은 주석, 에러 종류 | Nit | `checked_mul`/`saturating_*`, 주석 갱신, `UnexpectedOutput` | `815a025` |
+
+FYI(조치 없음, doctor spec에서 검토): WSL2 판별이 osrelease 문자열에만 의존(커스텀 커널), `static_snapshot` 최악 시간 ≈15초(평소 0.36초), `Probed::Unavailable.reason`이 문자열뿐이라 doctor가 사유를 구분하기 어려움, `ProcInfo.name`은 신뢰할 수 없는 문자열(cockpit 출력 시 제어문자 처리).
+
+### Follow-up
+- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`)
