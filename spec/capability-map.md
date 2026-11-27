@@ -50,8 +50,11 @@ wsl-doctor/
 Build:        cargo build --workspace
 Test:         cargo test --workspace
 Real-system:  cargo test --workspace -- --ignored --test-threads=1
-              # 실제 WSL에서만, 읽기 전용. 직렬 실행: 병렬로 Windows interop을 동시에
-              # 여러 개 부르면 powershell.exe가 3초 타임아웃을 넘길 수 있다(실측, Task 7)
+              # 실제 WSL에서만, 읽기 전용. 직렬 실행(병렬은 interop 지연 빈도를 높인다).
+              # Windows interop은 직렬에서도 가끔(실험 140회 중 1회) 3초 넘게 멈춘다.
+              # `timeout` 사유로 실패하면 한 번 다시 실행한다. 다시 실행해도 실패하거나
+              # timeout 이외의 사유로 실패하면 진짜 실패로 본다. 테스트 기준은 낮추지 않는다.
+              # (Task 8 결정)
 Lint:         cargo clippy --workspace --all-targets -- -D warnings
 Format:       cargo fmt --all -- --check
 Run:          cargo run -p wsl-doctor -- <args>
