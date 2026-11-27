@@ -1,0 +1,376 @@
+//! Undoing the most recent undoable fix, only if nothing changed since.
+
+use std::collections::BTreeMap;
+
+use probe::System;
+
+use crate::apply::{current_git_value, git_set_args, run};
+use crate::error::RemedyError;
+use crate::exec::Executor;
+use crate::journal::{Event, EventKind, Journal, now};
+use crate::plan::Step;
+
+/// The fix `undo` would revert. `steps` are the original steps; undo performs
+/// the reverse of each, in reverse order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoPlan {
+    pub id: u64,
+    pub check_id: String,
+    pub steps: Vec<Step>,
+    /// Newer applied fixes that cannot be undone (e.g. dropped caches), skipped
+    /// to reach this one: `(id, check_id)`.
+    pub skipped: Vec<(u64, String)>,
+}
+
+/// Picks the newest applied, undoable fix that has not been undone.
+pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError> {
+    if let Some(id) = journal.pending()? {
+        return Err(RemedyError::Pending { id });
+    }
+    // Per fix: the `pending` event (what it was) and the last event (where it is now).
+    let mut started: BTreeMap<u64, Event> = BTreeMap::new();
+    let mut last: BTreeMap<u64, EventKind> = BTreeMap::new();
+    for event in journal.events()? {
+        last.insert(event.id, event.event);
+        if event.event == EventKind::Pending {
+            started.insert(event.id, event);
+        }
+    }
+    let mut skipped = Vec::new();
+    for (id, kind) in last.iter().rev() {
+        if *kind != EventKind::Applied {
+            continue;
+        }
+        let Some(fix) = started.get(id) else {
+            continue; // an `applied` with no `pending`: nothing to restore from
+        };
+        let check_id = fix.check_id.clone().unwrap_or_default();
+        if fix.undoable != Some(true) {
+            skipped.push((*id, check_id));
+            continue;
+        }
+        return Ok(UndoPlan {
+            id: *id,
+            check_id,
+            steps: fix.steps.clone(),
+            skipped,
+        });
+    }
+    Err(RemedyError::NothingToUndo)
+}
+
+/// Reverts `plan` if every step's current state is still what the fix wrote,
+/// then records `undone`. Stops without changing anything otherwise.
+pub fn undo(
+    plan: &UndoPlan,
+    sys: &System,
+    exec: &dyn Executor,
+    journal: &Journal,
+) -> Result<(), RemedyError> {
+    if let Some(id) = journal.pending()? {
+        return Err(RemedyError::Pending { id });
+    }
+    for step in &plan.steps {
+        check_still_ours(step, sys)?;
+    }
+    for step in plan.steps.iter().rev() {
+        revert(step, exec)?;
+    }
+    journal.append(&Event {
+        id: plan.id,
+        event: EventKind::Undone,
+        time: now(),
+        check_id: None,
+        undoable: None,
+        steps: Vec::new(),
+    })
+}
+
+/// Refuses unless the current state is exactly what the fix wrote.
+fn check_still_ours(step: &Step, sys: &System) -> Result<(), RemedyError> {
+    match step {
+        Step::SetGitConfig {
+            scope,
+            repo,
+            key,
+            to,
+            ..
+        } => {
+            let found = current_git_value(sys, *scope, repo.as_deref(), key)?;
+            if found.as_deref() != Some(to.as_str()) {
+                return Err(RemedyError::Changed {
+                    what: format!("git config {key}"),
+                    expected: Some(to.clone()),
+                    found,
+                });
+            }
+            Ok(())
+        }
+        Step::EditFile { .. } => Err(RemedyError::NotImplemented("undoing file edits")),
+        Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
+    }
+}
+
+/// Puts back the state from before the step.
+fn revert(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
+    match step {
+        Step::SetGitConfig {
+            scope,
+            repo,
+            key,
+            from,
+            ..
+        } => run(
+            exec,
+            &git_set_args(*scope, repo.as_deref(), key, from.as_deref()),
+        ),
+        Step::EditFile { .. } => Err(RemedyError::NotImplemented("undoing file edits")),
+        Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apply::apply;
+    use crate::journal::{Event, EventKind};
+    use crate::plan::{GitScope, Plan};
+    use crate::testing::{ExecCall, FakeExecutor};
+    use probe::CommandOutput;
+    use probe::testing::{FakeFs, FakeRunner, fake_system};
+
+    const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
+
+    fn git_plan(from: Option<&str>) -> Plan {
+        Plan {
+            check_id: "git-autocrlf",
+            steps: vec![Step::SetGitConfig {
+                scope: GitScope::Global,
+                repo: None,
+                key: "core.autocrlf".into(),
+                from: from.map(Into::into),
+                to: "input".into(),
+            }],
+            needs_sudo: false,
+            needs_wsl_restart: false,
+            undoable: true,
+        }
+    }
+
+    /// A system whose global core.autocrlf currently reads `value`.
+    fn git_reads(value: Option<&str>) -> System {
+        let runner = match value {
+            Some(v) => FakeRunner::new().with_stdout(GLOBAL_GET, &format!("{v}\n")),
+            None => FakeRunner::new()
+                .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
+        };
+        fake_system(FakeFs::new(), runner)
+    }
+
+    fn run(program: &str, args: &[&str]) -> ExecCall {
+        ExecCall::Run {
+            program: program.into(),
+            args: args.iter().map(|a| (*a).into()).collect(),
+        }
+    }
+
+    fn journal() -> (tempfile::TempDir, Journal) {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        (tmp, journal)
+    }
+
+    #[test]
+    fn apply_then_undo_restores_the_value_as_written() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("TRUE")),
+            &git_reads(Some("TRUE")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+
+        let plan = plan_undo(&journal).unwrap();
+        let exec = FakeExecutor::new();
+        undo(&plan, &git_reads(Some("input")), &exec, &journal).unwrap();
+
+        assert_eq!(
+            exec.calls(),
+            vec![run("git", &["config", "--global", "core.autocrlf", "TRUE"])]
+        );
+    }
+
+    #[test]
+    fn undo_unsets_a_value_that_did_not_exist_before() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(None),
+            &git_reads(None),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+
+        let exec = FakeExecutor::new();
+        undo(
+            &plan_undo(&journal).unwrap(),
+            &git_reads(Some("input")),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec.calls(),
+            vec![run(
+                "git",
+                &["config", "--global", "--unset", "core.autocrlf"]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_value_changed_since_the_fix_is_not_overwritten() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let plan = plan_undo(&journal).unwrap();
+        let exec = FakeExecutor::new();
+
+        let err = undo(&plan, &git_reads(Some("false")), &exec, &journal).unwrap_err();
+
+        assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
+        assert_eq!(
+            plan_undo(&journal).unwrap().id,
+            plan.id,
+            "still undoable later"
+        );
+    }
+
+    #[test]
+    fn an_undone_fix_is_not_undone_twice() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        undo(
+            &plan_undo(&journal).unwrap(),
+            &git_reads(Some("input")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Undone));
+        assert!(matches!(
+            plan_undo(&journal),
+            Err(RemedyError::NothingToUndo)
+        ));
+    }
+
+    #[test]
+    fn nothing_to_undo_in_an_empty_journal_or_after_failures() {
+        let (_tmp, journal) = journal();
+        assert!(matches!(
+            plan_undo(&journal),
+            Err(RemedyError::NothingToUndo)
+        ));
+
+        let _ = apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::exiting_with(1),
+            &journal,
+        );
+        assert!(
+            matches!(plan_undo(&journal), Err(RemedyError::NothingToUndo)),
+            "failed fixes changed nothing"
+        );
+    }
+
+    #[test]
+    fn newer_fixes_that_cannot_be_undone_are_skipped_and_reported() {
+        let (_tmp, journal) = journal();
+        let applied = apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        for event in [EventKind::Pending, EventKind::Applied] {
+            journal
+                .append(&Event {
+                    id: applied.id + 1,
+                    event,
+                    time: 1,
+                    check_id: (event == EventKind::Pending).then(|| "page-cache".into()),
+                    undoable: (event == EventKind::Pending).then_some(false),
+                    steps: vec![],
+                })
+                .unwrap();
+        }
+
+        let plan = plan_undo(&journal).unwrap();
+
+        assert_eq!(plan.id, applied.id);
+        assert_eq!(
+            plan.skipped,
+            vec![(applied.id + 1, "page-cache".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_fix_recorded_without_an_undoable_flag_is_not_undone() {
+        // Our own records always carry the flag; a hand-edited journal may not.
+        let (_tmp, journal) = journal();
+        for event in [EventKind::Pending, EventKind::Applied] {
+            journal
+                .append(&Event {
+                    id: 1,
+                    event,
+                    time: 1,
+                    check_id: (event == EventKind::Pending).then(|| "git-autocrlf".into()),
+                    undoable: None,
+                    steps: git_plan(Some("true")).steps,
+                })
+                .unwrap();
+        }
+
+        let err = plan_undo(&journal).unwrap_err();
+
+        assert!(matches!(err, RemedyError::NothingToUndo), "{err}");
+    }
+
+    #[test]
+    fn a_pending_fix_blocks_undo() {
+        let (_tmp, journal) = journal();
+        journal
+            .append(&Event {
+                id: 3,
+                event: EventKind::Pending,
+                time: 1,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![],
+            })
+            .unwrap();
+
+        assert!(matches!(
+            plan_undo(&journal),
+            Err(RemedyError::Pending { id: 3 })
+        ));
+    }
+}

@@ -35,6 +35,8 @@ pub enum RemedyError {
     },
     #[error("cannot read the current state: {0}")]
     Read(String),
+    #[error("there is nothing to undo")]
+    NothingToUndo,
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
 }

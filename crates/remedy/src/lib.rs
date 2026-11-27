@@ -9,6 +9,7 @@ mod exec;
 mod fixes;
 mod journal;
 mod plan;
+mod undo;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -18,3 +19,4 @@ pub use error::RemedyError;
 pub use exec::{Executor, RealExecutor};
 pub use journal::{Event, EventKind, Journal, state_dir};
 pub use plan::{FixOptions, GitScope, Plan, Refusal, Step, plan};
+pub use undo::{UndoPlan, plan_undo, undo};

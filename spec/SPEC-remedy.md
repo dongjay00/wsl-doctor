@@ -70,7 +70,9 @@ pub fn plan(check_id: &str, snapshot: &probe::StaticSnapshot, sys: &probe::Syste
     -> Result<Plan, Refusal>;
 // sys: 적용·되돌리기 직전에 현재 상태가 Step의 이전 상태와 같은지 다시 읽는 데만 쓴다(읽기 전용).
 pub fn apply(plan: &Plan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<Applied, RemedyError>;
-pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, Refusal>;
+// UndoPlan { id, check_id, steps: 원래 Step들(되돌리기는 각 Step의 반대 동작), skipped: 건너뛴 되돌릴 수 없는 기록 }
+// 되돌릴 것이 없으면 RemedyError::NothingToUndo, pending이면 Pending, 저널이 깨졌으면 CorruptJournal (Task 4)
+pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError>;
 pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
 
 /// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.

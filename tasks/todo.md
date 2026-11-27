@@ -93,11 +93,17 @@ Plan: tasks/plan.md
 **Description:** `plan_undo()`는 아직 되돌리지 않은 가장 최근의 `undoable` 기록을 고르고(되돌릴 수 없는 기록은 건너뛰며 그 사실을 반환), `undo()`는 현재 상태가 우리가 쓴 값과 같을 때만 이전 값으로 복원한다(git은 이전 값이 없었으면 `--unset`).
 
 **Acceptance criteria:**
-- [ ] apply 후 undo → git 값이 원래와 같음(없던 값은 다시 없음) (Success Criteria 5, git 부분)
-- [ ] 그 사이 값이 바뀌었으면 undo가 변경 0회로 `Changed` (Success Criteria 6)
-- [ ] 되돌릴 것이 없으면 `NothingToUndo`; 읽을 수 없는 저널 줄이 있으면 거부하고 줄 번호를 알림
+- [x] apply 후 undo → git 값이 원래와 같음(없던 값은 다시 없음) (Success Criteria 5, git 부분) — 원래 쓰인 대로(`TRUE`) 복원, 없던 값은 `--unset`
+- [x] 그 사이 값이 바뀌었으면 undo가 변경 0회로 `Changed` (Success Criteria 6), 나중에 다시 되돌릴 수 있게 남음
+- [x] 되돌릴 것이 없으면 `NothingToUndo`; 읽을 수 없는 저널 줄이 있으면 거부하고 줄 번호를 알림(journal에서 처리)
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (remedy 30, doctor 81, probe 99)
+
+**Status:** ✅ done
+- spec 변경: `plan_undo`는 `Result<UndoPlan, RemedyError>`(Pending·CorruptJournal도 알려야 해서), `RemedyError::NothingToUndo` 추가. `UndoPlan`은 원래 steps를 들고 undo가 반대 동작을 한다.
+- 되돌릴 수 없는 더 새로운 기록(page-cache)은 건너뛰고 `skipped`로 반환 — CLI가 알린다(Task 5).
+- 실패·되돌린 기록은 대상이 아님. `undoable` 값이 없는 기록은 보수적으로 되돌리지 않음.
+- 변이: still-ours 확인 건너뛰기 → 잡음, 절대 건너뛰지 않기 → 잡음. 처음 만든 "undoable == Some(false)" 변이는 거의 같은 의미라 살아남았고, 차이 나는 경우(`undoable` 없음)를 테스트로 추가해 이제 잡음.
 
 **Dependencies:** Task 3
 

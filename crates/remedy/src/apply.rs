@@ -91,14 +91,20 @@ fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
             key,
             to,
             ..
-        } => run(exec, &git_set_args(*scope, repo.as_deref(), key, to)),
+        } => run(exec, &git_set_args(*scope, repo.as_deref(), key, Some(to))),
         Step::EditFile { .. } => Err(RemedyError::NotImplemented("editing files")),
         Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
     }
 }
 
-/// `git … config --<scope> <key> <value>`, prefixed with `sudo` for the system scope.
-fn git_set_args(scope: GitScope, repo: Option<&Path>, key: &str, value: &str) -> Vec<String> {
+/// `git … config --<scope> <key> <value>` (or `--unset <key>` when `value` is
+/// `None`), prefixed with `sudo` for the system scope.
+pub(crate) fn git_set_args(
+    scope: GitScope,
+    repo: Option<&Path>,
+    key: &str,
+    value: Option<&str>,
+) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     if scope == GitScope::System {
         args.push("sudo".into());
@@ -107,12 +113,11 @@ fn git_set_args(scope: GitScope, repo: Option<&Path>, key: &str, value: &str) ->
     if let (GitScope::Local, Some(repo)) = (scope, repo) {
         args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
     }
-    args.extend([
-        "config".into(),
-        scope_flag(scope).into(),
-        key.into(),
-        value.into(),
-    ]);
+    args.extend(["config".into(), scope_flag(scope).into()]);
+    match value {
+        Some(value) => args.extend([key.into(), value.into()]),
+        None => args.extend(["--unset".into(), key.into()]),
+    }
     args
 }
 
@@ -125,7 +130,7 @@ fn scope_flag(scope: GitScope) -> &'static str {
 }
 
 /// Runs `argv[0]` with the rest as arguments; a non-zero exit is an error.
-fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyError> {
+pub(crate) fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyError> {
     let (program, args) = argv
         .split_first()
         .ok_or(RemedyError::NotImplemented("an empty command"))?;
