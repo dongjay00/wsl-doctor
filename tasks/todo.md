@@ -179,11 +179,18 @@ Plan: tasks/plan.md
 **Description:** `reclaim-disabled` → `[experimental] autoMemoryReclaim=gradual`, `no-memory-limit` + `--memory` → `[wsl2] memory=<size>`. `EditFile { before, after }`로 계획하고, apply는 원자적 쓰기(파일 없으면 생성), undo는 원래 내용 복원(새 파일이면 삭제). `needs_wsl_restart = true`. `--memory` 값 검증(정수 + MB/GB).
 
 **Acceptance criteria:**
-- [ ] 두 outcome의 계획, `--memory` 없음 → `NeedsValue`, 잘못된 값 → `InvalidValue`
-- [ ] fake + 임시 디렉터리로 apply → undo 왕복이 바이트 단위로 원래와 같음, 새로 만든 파일은 삭제 (Success Criteria 5)
-- [ ] 미리보기에 diff와 "Windows에서 `wsl --shutdown` 실행" 안내
+- [x] 두 outcome의 계획, `--memory` 없음 → `NeedsValue`, 잘못된 값 → `InvalidValue`
+- [x] fake + 임시 디렉터리로 apply → undo 왕복이 바이트 단위로 원래와 같음, 새로 만든 파일은 삭제 (Success Criteria 5)
+- [x] 미리보기에 diff와 "Windows에서 `wsl --shutdown` 실행" 안내
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (remedy 74, doctor 81, probe 99)
+
+**Status:** ✅ done
+- 계획 시 `.wslconfig`를 다시 읽어(읽기 전용) `before`로 기록, apply/undo 직전에 파일 내용 전체를 비교. 파일이 그 사이 바뀌었으면 쓰지 않음(변이로 확인).
+- `reclaim-disabled` + `--memory`는 한 번의 편집(spec 반영). `--memory`는 양의 정수 + MB/GB, 단위 대문자로 정규화, 0·앞자리 0·소수·공백·TB·셸 문자 거부.
+- **실행해 보다 발견한 버그 수정:** `--memory lots`가 고칠 것 없는 상태에서 "Nothing to fix"(0)로 통과했다. 인자 검증을 판정보다 먼저 하고, 다른 점검에 `--memory`를 주면 거부하도록 바꿈(테스트 먼저). 이제 둘 다 exit 2.
+- 미리보기: 파일 편집 아래에 `- 지워질 줄`/`+ 추가될 줄`(CR 제거, 이스케이프). 새 파일은 모든 줄이 `+`.
+- 이 PC에서 dry-run(읽기 전용): wslconfig-memory는 고칠 것 없음, 실제 `.wslconfig`는 바이트 단위로 그대로.
 
 **Dependencies:** Task 6
 

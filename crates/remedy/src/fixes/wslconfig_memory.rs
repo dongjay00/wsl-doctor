@@ -1,0 +1,382 @@
+//! `wslconfig-memory`: edit `.wslconfig` from inside WSL (applied by the user's `wsl --shutdown`).
+
+use std::io;
+
+use probe::{Probed, StaticSnapshot, System};
+
+use crate::plan::{FixOptions, Plan, Refusal, Step};
+use crate::wslconfig_edit::set_value;
+
+/// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case).
+/// Returns it with the unit upper-cased, as WSL's docs write it.
+pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
+    let invalid =
+        || Refusal::InvalidValue(format!("--memory {value} (expected e.g. 8GB or 512MB)"));
+    let upper = value.to_ascii_uppercase();
+    let (number, unit) = upper
+        .strip_suffix("GB")
+        .map(|n| (n, "GB"))
+        .or_else(|| upper.strip_suffix("MB").map(|n| (n, "MB")))
+        .ok_or_else(invalid)?;
+    let digits_only = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+    if !digits_only || number.starts_with('0') {
+        return Err(invalid()); // also rejects 0 and leading zeros
+    }
+    Ok(format!("{number}{unit}"))
+}
+
+/// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding.
+pub(crate) fn plan(
+    outcome: &str,
+    snapshot: &StaticSnapshot,
+    sys: &System,
+    options: &FixOptions,
+) -> Result<Plan, Refusal> {
+    let memory = options.memory.as_deref().map(parse_memory).transpose()?;
+    if outcome == "no-memory-limit" && memory.is_none() {
+        return Err(Refusal::NeedsValue("memory"));
+    }
+    let Probed::Ok(profile) = &snapshot.windows_profile else {
+        return Err(Refusal::Unknown(
+            "the Windows profile directory is unavailable".into(),
+        ));
+    };
+    let path = profile.join(".wslconfig");
+    // Re-read the file (read-only): the plan records exactly what it will replace.
+    let before = match sys.fs.read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(Refusal::Unknown(format!(
+                "cannot read {}: {err}",
+                path.display()
+            )));
+        }
+    };
+    let mut after = before.clone().unwrap_or_default();
+    if outcome == "reclaim-disabled" {
+        after = set_value(&after, "experimental", "autoMemoryReclaim", "gradual");
+    }
+    if let Some(memory) = &memory {
+        after = set_value(&after, "wsl2", "memory", memory);
+    }
+    if before.as_deref() == Some(after.as_str()) {
+        return Err(Refusal::NothingToFix);
+    }
+    Ok(Plan {
+        check_id: "wslconfig-memory",
+        steps: vec![Step::EditFile {
+            path,
+            before,
+            after,
+        }],
+        needs_sudo: false,
+        needs_wsl_restart: true,
+        undoable: true,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apply::apply;
+    use crate::journal::Journal;
+    use crate::testing::{ExecCall, FakeExecutor};
+    use crate::undo::{plan_undo, undo};
+    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::{DiskUsage, GitSettings, MemInfo, VhdxInfo, WorkLocation, WslConfig, WslEnv};
+    use std::path::PathBuf;
+
+    const GIB: u64 = 1 << 30;
+    const PATH: &str = "/mnt/c/Users/user/.wslconfig";
+    const DISABLED: &str =
+        "[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=disabled\r\n";
+    const NO_LIMIT: &str = "[wsl2]\r\nswap=8GB\r\n";
+
+    fn snapshot(wslconfig: Option<&str>) -> StaticSnapshot {
+        StaticSnapshot {
+            env: WslEnv {
+                is_wsl2: true,
+                interop_enabled: true,
+                distro_name: Some("Ubuntu-24.04".into()),
+                kernel_release: "6.18.33.2-microsoft-standard-WSL2".into(),
+            },
+            memory: Probed::Ok(MemInfo {
+                total: 12 * GIB,
+                available: 8 * GIB,
+                free: 6 * GIB,
+                cached: GIB,
+                buffers: 0,
+                swap_total: 0,
+                swap_free: 0,
+                sreclaimable: 0,
+            }),
+            root_disk: Probed::Ok(DiskUsage {
+                total: 1000 * GIB,
+                used: 100 * GIB,
+                available: 850 * GIB,
+            }),
+            windows_profile: Probed::Ok("/mnt/c/Users/user".into()),
+            wslconfig: Probed::Ok(wslconfig.map(WslConfig::parse)),
+            vhdx: Probed::Ok(VhdxInfo {
+                path: "/mnt/c/x/ext4.vhdx".into(),
+                file_size: 110 * GIB,
+            }),
+            git: Probed::Ok(GitSettings {
+                autocrlf: None,
+                eol: None,
+                origin: None,
+            }),
+            work_location: WorkLocation {
+                cwd: "/home/user/proj".into(),
+                git_root: None,
+                on_windows_mount: false,
+            },
+        }
+    }
+
+    /// A system whose `.wslconfig` currently holds `contents` (`None`: no file).
+    fn sys(contents: Option<&str>) -> System {
+        let fs = match contents {
+            Some(c) => FakeFs::new().with_file(PATH, c),
+            None => FakeFs::new(),
+        };
+        fake_system(fs, FakeRunner::new())
+    }
+
+    fn with_memory(memory: &str) -> FixOptions {
+        FixOptions {
+            memory: Some(memory.into()),
+        }
+    }
+
+    fn edit(plan: &Plan) -> (&PathBuf, Option<&str>, &str) {
+        let [
+            Step::EditFile {
+                path,
+                before,
+                after,
+            },
+        ] = plan.steps.as_slice()
+        else {
+            panic!("expected one EditFile step: {plan:?}");
+        };
+        (path, before.as_deref(), after.as_str())
+    }
+
+    #[test]
+    fn memory_values_are_validated_and_normalised() {
+        assert_eq!(parse_memory("8GB"), Ok("8GB".into()));
+        assert_eq!(parse_memory("8gb"), Ok("8GB".into()));
+        assert_eq!(parse_memory("512Mb"), Ok("512MB".into()));
+        for bad in [
+            "", "8", "GB", "0GB", "8 GB", "8.5GB", "-1GB", "8TB", "8GB;rm", "08GB",
+        ] {
+            assert!(
+                matches!(parse_memory(bad), Err(Refusal::InvalidValue(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_reclaim_plans_setting_gradual() {
+        let p = plan(
+            "reclaim-disabled",
+            &snapshot(Some(DISABLED)),
+            &sys(Some(DISABLED)),
+            &FixOptions::default(),
+        )
+        .unwrap();
+
+        let (path, before, after) = edit(&p);
+        assert_eq!(path, &PathBuf::from(PATH));
+        assert_eq!(before, Some(DISABLED));
+        assert_eq!(
+            after,
+            "[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=gradual\r\n"
+        );
+        assert!(p.needs_wsl_restart && p.undoable && !p.needs_sudo);
+    }
+
+    #[test]
+    fn a_memory_limit_is_set_only_with_an_explicit_value() {
+        let snap = snapshot(Some(NO_LIMIT));
+
+        let without = plan(
+            "no-memory-limit",
+            &snap,
+            &sys(Some(NO_LIMIT)),
+            &FixOptions::default(),
+        );
+        let with = plan(
+            "no-memory-limit",
+            &snap,
+            &sys(Some(NO_LIMIT)),
+            &with_memory("6gb"),
+        )
+        .unwrap();
+
+        assert_eq!(without, Err(Refusal::NeedsValue("memory")));
+        assert_eq!(edit(&with).2, "[wsl2]\r\nswap=8GB\r\nmemory=6GB\r\n");
+    }
+
+    #[test]
+    fn an_invalid_memory_value_is_refused() {
+        let r = plan(
+            "no-memory-limit",
+            &snapshot(Some(NO_LIMIT)),
+            &sys(Some(NO_LIMIT)),
+            &with_memory("lots"),
+        );
+
+        assert!(matches!(r, Err(Refusal::InvalidValue(_))), "{r:?}");
+    }
+
+    #[test]
+    fn with_reclaim_disabled_a_memory_value_is_applied_in_the_same_edit() {
+        let p = plan(
+            "reclaim-disabled",
+            &snapshot(Some(DISABLED)),
+            &sys(Some(DISABLED)),
+            &with_memory("4GB"),
+        )
+        .unwrap();
+
+        let after = WslConfig::parse(edit(&p).2);
+        assert_eq!(
+            after.get("experimental", "autoMemoryReclaim"),
+            Some("gradual")
+        );
+        assert_eq!(after.get("wsl2", "memory"), Some("4GB"));
+    }
+
+    #[test]
+    fn a_missing_file_is_planned_as_a_new_crlf_file() {
+        let p = plan(
+            "no-memory-limit",
+            &snapshot(None),
+            &sys(None),
+            &with_memory("8GB"),
+        )
+        .unwrap();
+
+        let (_, before, after) = edit(&p);
+        assert_eq!(before, None);
+        assert_eq!(after, "[wsl2]\r\nmemory=8GB\r\n");
+    }
+
+    #[test]
+    fn apply_then_undo_restores_the_file_byte_for_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let p = plan(
+            "reclaim-disabled",
+            &snapshot(Some(DISABLED)),
+            &sys(Some(DISABLED)),
+            &FixOptions::default(),
+        )
+        .unwrap();
+        let after = edit(&p).2.to_owned();
+
+        let exec = FakeExecutor::new();
+        apply(&p, &sys(Some(DISABLED)), &exec, &journal).unwrap();
+        assert_eq!(
+            exec.calls(),
+            vec![ExecCall::Write {
+                path: PATH.into(),
+                contents: after.clone()
+            }]
+        );
+
+        let exec = FakeExecutor::new();
+        undo(
+            &plan_undo(&journal).unwrap(),
+            &sys(Some(&after)),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+        assert_eq!(
+            exec.calls(),
+            vec![ExecCall::Write {
+                path: PATH.into(),
+                contents: DISABLED.into()
+            }]
+        );
+    }
+
+    #[test]
+    fn undoing_a_created_file_removes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let p = plan(
+            "no-memory-limit",
+            &snapshot(None),
+            &sys(None),
+            &with_memory("8GB"),
+        )
+        .unwrap();
+        let after = edit(&p).2.to_owned();
+        apply(&p, &sys(None), &FakeExecutor::new(), &journal).unwrap();
+
+        let exec = FakeExecutor::new();
+        undo(
+            &plan_undo(&journal).unwrap(),
+            &sys(Some(&after)),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(exec.calls(), vec![ExecCall::Remove { path: PATH.into() }]);
+    }
+
+    #[test]
+    fn a_file_changed_before_apply_or_before_undo_is_not_overwritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let p = plan(
+            "reclaim-disabled",
+            &snapshot(Some(DISABLED)),
+            &sys(Some(DISABLED)),
+            &FixOptions::default(),
+        )
+        .unwrap();
+        let edited_by_user = "[wsl2]\r\nmemory=2GB\r\n";
+
+        let exec = FakeExecutor::new();
+        let err = apply(&p, &sys(Some(edited_by_user)), &exec, &journal).unwrap_err();
+        assert!(matches!(err, crate::RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
+
+        apply(&p, &sys(Some(DISABLED)), &FakeExecutor::new(), &journal).unwrap();
+        let exec = FakeExecutor::new();
+        let err = undo(
+            &plan_undo(&journal).unwrap(),
+            &sys(Some(edited_by_user)),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+        assert!(matches!(err, crate::RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_file_is_unknown() {
+        let unreadable = fake_system(
+            FakeFs::new().with_error(PATH, io::ErrorKind::PermissionDenied),
+            FakeRunner::new(),
+        );
+
+        let r = plan(
+            "reclaim-disabled",
+            &snapshot(Some(DISABLED)),
+            &unreadable,
+            &FixOptions::default(),
+        );
+
+        assert!(matches!(r, Err(Refusal::Unknown(_))), "{r:?}");
+    }
+}

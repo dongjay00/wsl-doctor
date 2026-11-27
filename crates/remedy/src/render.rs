@@ -14,6 +14,7 @@ pub fn render_plan(plan: &Plan, lang: Lang) -> String {
     });
     for step in &plan.steps {
         out.push_str(&format!("  - {}\n", step_line(step, false, lang)));
+        out.push_str(&file_diff(step, false));
     }
     out.push_str(&notes(
         plan.needs_sudo,
@@ -33,6 +34,7 @@ pub fn render_undo_plan(plan: &UndoPlan, lang: Lang) -> String {
     });
     for step in plan.steps.iter().rev() {
         out.push_str(&format!("  - {}\n", step_line(step, true, lang)));
+        out.push_str(&file_diff(step, true));
     }
     let needs_sudo = plan.steps.iter().any(|s| {
         matches!(
@@ -104,6 +106,32 @@ fn step_line(step: &Step, reverse: bool, lang: Lang) -> String {
             Lang::Ko => "페이지 캐시 비우기 (sync; sudo sysctl vm.drop_caches=1)".to_owned(),
         },
     }
+}
+
+/// For a file edit, the removed (`-`) and added (`+`) lines; empty otherwise.
+/// Line endings are dropped and the text is escaped for the terminal.
+fn file_diff(step: &Step, reverse: bool) -> String {
+    let Step::EditFile { before, after, .. } = step else {
+        return String::new();
+    };
+    let (old, new) = if reverse {
+        (Some(after.as_str()), before.as_deref())
+    } else {
+        (before.as_deref(), Some(after.as_str()))
+    };
+    let (old, new) = (lines_of(old), lines_of(new));
+    let mut out = String::new();
+    for line in old.iter().filter(|l| !new.contains(l)) {
+        out.push_str(&format!("      - {}\n", escape_control(line)));
+    }
+    for line in new.iter().filter(|l| !old.contains(l)) {
+        out.push_str(&format!("      + {}\n", escape_control(line)));
+    }
+    out
+}
+
+fn lines_of(text: Option<&str>) -> Vec<&str> {
+    text.map(|t| t.lines().collect()).unwrap_or_default()
 }
 
 /// Lines about sudo, the WSL restart and undo (`None`: do not mention undo).
@@ -226,6 +254,61 @@ mod tests {
             ko.contains("#3") && ko.contains("input -> (설정 없음)"),
             "{ko}"
         );
+    }
+
+    fn wslconfig_plan(before: Option<&str>, after: &str) -> Plan {
+        Plan {
+            check_id: "wslconfig-memory",
+            steps: vec![Step::EditFile {
+                path: "/mnt/c/Users/user/.wslconfig".into(),
+                before: before.map(Into::into),
+                after: after.into(),
+            }],
+            needs_sudo: false,
+            needs_wsl_restart: true,
+            undoable: true,
+        }
+    }
+
+    #[test]
+    fn a_file_edit_shows_the_changed_lines_and_the_restart() {
+        let plan = wslconfig_plan(
+            Some("[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=disabled\r\n"),
+            "[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=gradual\r\n",
+        );
+
+        insta::assert_snapshot!(render_plan(&plan, Lang::En));
+    }
+
+    #[test]
+    fn a_new_file_shows_every_line_as_added_in_korean() {
+        let plan = wslconfig_plan(None, "[wsl2]\r\nmemory=8GB\r\n");
+
+        let text = render_plan(&plan, Lang::Ko);
+
+        assert!(text.contains("새로 만들기"), "{text}");
+        assert!(
+            text.contains("+ [wsl2]") && text.contains("+ memory=8GB"),
+            "{text}"
+        );
+        assert!(
+            !text.contains('\r'),
+            "carriage returns must not reach the terminal"
+        );
+    }
+
+    #[test]
+    fn undoing_a_file_edit_shows_the_reverse_lines() {
+        let undo = UndoPlan {
+            id: 2,
+            check_id: "wslconfig-memory".into(),
+            steps: wslconfig_plan(Some("a=1\n"), "a=2\n").steps,
+            skipped: vec![],
+        };
+
+        let text = render_undo_plan(&undo, Lang::En);
+
+        assert!(text.contains("- a=2") && text.contains("+ a=1"), "{text}");
     }
 
     #[test]

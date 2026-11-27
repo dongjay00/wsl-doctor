@@ -77,8 +77,37 @@ fn check_before(step: &Step, sys: &System) -> Result<(), RemedyError> {
             }
             Ok(())
         }
-        Step::EditFile { .. } => Err(RemedyError::NotImplemented("editing files")),
+        Step::EditFile { path, before, .. } => {
+            let found = current_file(sys, path)?;
+            if found.as_deref() != before.as_deref() {
+                return Err(changed_file(path, before.as_deref(), found.as_deref()));
+            }
+            Ok(())
+        }
         Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
+    }
+}
+
+/// The current contents of `path` (`None`: it does not exist). Read-only.
+pub(crate) fn current_file(sys: &System, path: &Path) -> Result<Option<String>, RemedyError> {
+    match sys.fs.read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(RemedyError::Read(format!("{}: {err}", path.display()))),
+    }
+}
+
+/// A `Changed` error for a file; contents are summarised, not dumped.
+pub(crate) fn changed_file(
+    path: &Path,
+    expected: Option<&str>,
+    found: Option<&str>,
+) -> RemedyError {
+    let describe = |c: Option<&str>| c.map(|c| format!("{} bytes", c.len()));
+    RemedyError::Changed {
+        what: path.display().to_string(),
+        expected: describe(expected),
+        found: describe(found),
     }
 }
 
@@ -92,7 +121,13 @@ fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
             to,
             ..
         } => run(exec, &git_set_args(*scope, repo.as_deref(), key, Some(to))),
-        Step::EditFile { .. } => Err(RemedyError::NotImplemented("editing files")),
+        Step::EditFile { path, after, .. } => {
+            exec.write_file_atomic(path, after)
+                .map_err(|source| RemedyError::Write {
+                    path: path.clone(),
+                    source,
+                })
+        }
         Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
     }
 }

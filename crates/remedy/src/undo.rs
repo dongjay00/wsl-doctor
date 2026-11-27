@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use probe::System;
 
-use crate::apply::{current_git_value, git_set_args, run};
+use crate::apply::{changed_file, current_file, current_git_value, git_set_args, run};
 use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::{Event, EventKind, Journal, now};
@@ -106,7 +106,13 @@ fn check_still_ours(step: &Step, sys: &System) -> Result<(), RemedyError> {
             }
             Ok(())
         }
-        Step::EditFile { .. } => Err(RemedyError::NotImplemented("undoing file edits")),
+        Step::EditFile { path, after, .. } => {
+            let found = current_file(sys, path)?;
+            if found.as_deref() != Some(after.as_str()) {
+                return Err(changed_file(path, Some(after), found.as_deref()));
+            }
+            Ok(())
+        }
         Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
     }
 }
@@ -124,7 +130,16 @@ fn revert(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
             exec,
             &git_set_args(*scope, repo.as_deref(), key, from.as_deref()),
         ),
-        Step::EditFile { .. } => Err(RemedyError::NotImplemented("undoing file edits")),
+        Step::EditFile { path, before, .. } => {
+            let result = match before {
+                Some(text) => exec.write_file_atomic(path, text),
+                None => exec.remove_file(path), // the fix created it
+            };
+            result.map_err(|source| RemedyError::Write {
+                path: path.clone(),
+                source,
+            })
+        }
         Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
     }
 }

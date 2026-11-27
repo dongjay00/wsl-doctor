@@ -27,10 +27,11 @@ doctor가 찾은 문제 중 **WSL 안에서 안전하게 고칠 수 있는 것**
 | `page-cache` | `large-cache` | `sync` 후 `sudo sysctl vm.drop_caches=1` | 없음(되돌릴 상태가 없다). 기록에는 남김 | sudo |
 | `wslconfig-memory` | `reclaim-disabled` | `.wslconfig`의 `[experimental] autoMemoryReclaim`을 `gradual`로 | 원래 파일 내용으로 복원 | 사용자 권한(`/mnt/c/Users/<name>/.wslconfig`) |
 | `wslconfig-memory` | `no-memory-limit` + `--memory <size>` | `[wsl2] memory=<size>` 설정(섹션·파일이 없으면 만든다) | 원래 내용으로 복원(새로 만든 파일이면 삭제) | 사용자 권한 |
+| `wslconfig-memory` | `reclaim-disabled` + `--memory <size>` | 위 두 가지를 한 번의 파일 편집으로(같은 파일이므로 Step 하나) — Task 7 결정 | 원래 내용으로 복원 | 사용자 권한 |
 | `vhdx-bloat` | — | **고치지 않는다.** 문서화된 축소 방법이 없다는 안내만(`SPEC-doctor-fix-kinds.md`) | — | — |
 | `mnt-c-repo` | — | 고치지 않는다(저장소 이동은 사용자 결정) | — | — |
 
-- `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`). 그 밖의 값은 거부한다.
+- `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 양의 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`), 쓸 때는 단위를 대문자로 맞춘다(`8gb` → `8GB`). 0이나 그 밖의 값은 거부한다.
 - `.wslconfig`를 바꾼 뒤에는 "Windows에서 `wsl --shutdown`을 실행해야 적용된다"고 안내한다. **직접 실행하지 않는다.**
 - `page-cache`를 비운 뒤에는 "reclaim이 꺼져 있는 한 캐시는 다시 늘어난다 — `wsl-doctor fix wslconfig-memory`"를 안내한다.
 - 해당 점검이 지금 고칠 상태가 아니면(예: 이미 Ok, Unknown) 아무것도 바꾸지 않고 그 이유를 말한다. Unknown이면 판단 근거가 없으므로 고치지 않는다.

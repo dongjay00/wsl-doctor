@@ -76,12 +76,21 @@ pub fn plan(
     check_id: &str,
     snapshot: &StaticSnapshot,
     sys: &System,
-    _options: &FixOptions,
+    options: &FixOptions,
 ) -> Result<Plan, Refusal> {
     if !FIXABLE.contains(&check_id) {
         return Err(Refusal::NotSupported(format!(
             "there is no fix for `{check_id}`"
         )));
+    }
+    // Bad arguments are refused before anything else, even when there is nothing to fix.
+    if let Some(memory) = &options.memory {
+        if check_id != "wslconfig-memory" {
+            return Err(Refusal::InvalidValue(format!(
+                "--memory applies only to wslconfig-memory, not `{check_id}`"
+            )));
+        }
+        fixes::wslconfig_memory::parse_memory(memory)?;
     }
     let Some(finding) = finding(check_id, snapshot) else {
         return Err(Refusal::NotSupported(format!(
@@ -94,10 +103,12 @@ pub fn plan(
     }
     match (check_id, finding.outcome) {
         ("git-autocrlf", "autocrlf-true") => fixes::git_autocrlf::plan(snapshot, sys),
-        ("page-cache", "large-cache")
-        | ("wslconfig-memory", "reclaim-disabled" | "no-memory-limit") => Err(
-            Refusal::NotSupported(format!("the `{check_id}` fix is not implemented yet")),
-        ),
+        ("wslconfig-memory", outcome @ ("reclaim-disabled" | "no-memory-limit")) => {
+            fixes::wslconfig_memory::plan(outcome, snapshot, sys, options)
+        }
+        ("page-cache", "large-cache") => Err(Refusal::NotSupported(format!(
+            "the `{check_id}` fix is not implemented yet"
+        ))),
         _ => Err(Refusal::NothingToFix),
     }
 }
@@ -317,6 +328,38 @@ mod tests {
         let r = plan_for("git-autocrlf", &snap, FakeRunner::new());
 
         assert_eq!(r, Err(Refusal::Unknown("`git` timeout after 2s".into())));
+    }
+
+    #[test]
+    fn a_bad_memory_value_is_refused_even_when_there_is_nothing_to_fix() {
+        let options = FixOptions {
+            memory: Some("lots".into()),
+        };
+
+        let r = plan(
+            "wslconfig-memory",
+            &snapshot(None),
+            &fake_system(FakeFs::new(), FakeRunner::new()),
+            &options,
+        );
+
+        assert!(matches!(r, Err(Refusal::InvalidValue(_))), "{r:?}");
+    }
+
+    #[test]
+    fn memory_is_refused_for_other_checks() {
+        let options = FixOptions {
+            memory: Some("8GB".into()),
+        };
+
+        let r = plan(
+            "git-autocrlf",
+            &snapshot(Some("true")),
+            &fake_system(FakeFs::new(), runner_with_scope("global\ttrue\n")),
+            &options,
+        );
+
+        assert!(matches!(r, Err(Refusal::InvalidValue(_))), "{r:?}");
     }
 
     #[test]
