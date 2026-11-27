@@ -1,6 +1,6 @@
 use probe::{Probed, StaticSnapshot};
 
-use super::Check;
+use super::{Check, Outcome};
 use crate::finding::{EvidenceValue, Finding, Fix, Severity};
 
 /// `core.autocrlf = true` inside WSL converts files to CRLF on checkout,
@@ -10,6 +10,19 @@ pub struct GitAutocrlf;
 impl Check for GitAutocrlf {
     fn id(&self) -> &'static str {
         "git-autocrlf"
+    }
+
+    fn outcomes(&self) -> &'static [Outcome] {
+        &[
+            Outcome {
+                name: "autocrlf-true",
+                evidence: &["autocrlf", "origin"],
+            },
+            Outcome {
+                name: "ok",
+                evidence: &[],
+            },
+        ]
     }
 
     fn run(&self, snapshot: &StaticSnapshot) -> Finding {
@@ -100,6 +113,19 @@ mod tests {
             .find(|e| e.key == "origin")
             .map(|e| &e.value);
         assert_eq!(origin, Some(&EvidenceValue::Text("git config".into())));
+    }
+
+    #[test]
+    fn every_finding_matches_the_declared_outcomes() {
+        for value in [
+            Some("true"),
+            Some("TRUE"),
+            Some("input"),
+            Some("false"),
+            None,
+        ] {
+            crate::checks::assert_declared(&GitAutocrlf, &GitAutocrlf.run(&with_autocrlf(value)));
+        }
     }
 
     #[test]

@@ -12,7 +12,39 @@ use crate::finding::Finding;
 pub trait Check {
     /// Stable kebab-case id, e.g. `"vhdx-bloat"`.
     fn id(&self) -> &'static str;
+    /// Every outcome `run` can produce (besides the generic `"unknown"`), with the
+    /// evidence keys always present for it. Message templates may use only those keys.
+    fn outcomes(&self) -> &'static [Outcome];
     fn run(&self, snapshot: &StaticSnapshot) -> Finding;
+}
+
+/// A declared outcome of a check and the evidence keys it always carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    pub name: &'static str,
+    pub evidence: &'static [&'static str],
+}
+
+/// Asserts that `finding` matches what `check` declares in [`Check::outcomes`].
+#[cfg(test)]
+pub(crate) fn assert_declared(check: &dyn Check, finding: &Finding) {
+    assert_eq!(finding.check_id, check.id());
+    if finding.outcome == "unknown" {
+        return;
+    }
+    let declared = check
+        .outcomes()
+        .iter()
+        .find(|o| o.name == finding.outcome)
+        .unwrap_or_else(|| panic!("{}: undeclared outcome {:?}", check.id(), finding.outcome));
+    for key in declared.evidence {
+        assert!(
+            finding.evidence.iter().any(|e| e.key == *key),
+            "{}/{}: declared evidence {key:?} missing",
+            check.id(),
+            finding.outcome
+        );
+    }
 }
 
 /// Every V1 check, in report order.

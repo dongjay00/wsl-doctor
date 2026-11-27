@@ -79,14 +79,19 @@ Plan: tasks/plan.md
 **Description:** `Lang::from_env_values(lc_all, lc_messages, lang)`를 구현하고, 카탈로그에 한국어를 추가한다. 카탈로그 완전성 테스트를 만든다: 모든 점검이 낼 수 있는 `(check_id, outcome)` × 두 언어에 문구가 있고, 문구의 placeholder가 그 outcome의 evidence key 안에 있는지. 바이너리는 실제 환경 변수로 언어를 고른다.
 
 **Acceptance criteria:**
-- [ ] 언어 감지 테이블 테스트: `LC_ALL` 우선, 빈 값은 건너뜀, `ko`/`ko_KR.UTF-8` → Ko, `C`/`POSIX`/`en_US.UTF-8`/없음 → En (Success Criteria 4)
-- [ ] 카탈로그 완전성 테스트 통과, 한국어 텍스트 insta 스냅샷 (Success Criteria 3)
-- [ ] `LANG=ko_KR.UTF-8 cargo run -p wsl-doctor -- check`가 한국어로 출력
+- [x] 언어 감지 테이블 테스트: `LC_ALL` 우선, 빈 값은 건너뜀, `ko`/`ko_KR.UTF-8` → Ko, `C`/`POSIX`/`en_US.UTF-8`/없음 → En (Success Criteria 4)
+- [x] 카탈로그 완전성 테스트 통과, 한국어 텍스트 insta 스냅샷 (Success Criteria 3)
+- [x] `LANG=ko_KR.UTF-8 cargo run -p wsl-doctor -- check`가 한국어로 출력
 
 **Verification:**
-- [ ] `cargo test --workspace`
-- [ ] 위 실행 확인
-- [ ] 공통 Verification
+- [x] `cargo test --workspace` (doctor 33, probe 99)
+- [x] 실제 바이너리: `LANG` 비어 있음·`C`·`en_US.UTF-8` → 영어, `ko_KR.UTF-8` → 한국어, `LC_ALL=en_US` + `LANG=ko_KR` → 영어
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- `Check::outcomes()` 추가: 점검이 낼 수 있는 outcome과 항상 들어 있는 evidence key를 선언한다. 카탈로그 테스트는 이 선언을 기준으로 두 언어 문구와 placeholder를 검사하고, 점검 테스트의 `assert_declared`가 실제 결과가 선언과 맞는지 확인한다(선언이 실제와 어긋나는 것 방지).
+- 변이 확인: 한국어 템플릿에 `{originx}` 오타 → `templates_only_use_evidence_the_outcome_always_has`가 잡음. 한국어 문구 누락은 RED 단계에서 `every_declared_outcome_has_text_in_every_language`가 잡음.
+- 심각도 표시(`WARN`/`OK` 등)는 두 언어 모두 영어로 둔다. 근거·조치 머리말은 한국어로(`근거:`, `조치:`).
 
 **Dependencies:** Task 2
 

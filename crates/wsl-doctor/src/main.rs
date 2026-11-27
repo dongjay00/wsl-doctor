@@ -40,7 +40,13 @@ fn check() -> ExitCode {
     };
     let snapshot = probe::static_snapshot(&probe::System::real(), &cwd);
     let report = doctor::run_all(&snapshot);
-    let text = render_text(&report, Lang::En);
+    let env = |key| std::env::var(key).ok();
+    let lang = Lang::from_env_values(
+        env("LC_ALL").as_deref(),
+        env("LC_MESSAGES").as_deref(),
+        env("LANG").as_deref(),
+    );
+    let text = render_text(&report, lang);
 
     let mut stdout = std::io::stdout().lock();
     if let Err(err) = stdout

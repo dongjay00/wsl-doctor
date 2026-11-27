@@ -64,11 +64,21 @@ fn render_finding(out: &mut String, finding: &Finding, lang: Lang) {
     match message(finding.check_id, finding.outcome, lang) {
         Some(msg) => {
             out.push_str(&format!("{head}{}\n", fill(msg.summary, finding)));
+            let (evidence_label, action_label) = match lang {
+                Lang::En => ("evidence: ", "action:   "),
+                Lang::Ko => ("근거: ", "조치: "),
+            };
             if let Some(evidence) = msg.evidence {
-                out.push_str(&format!("{INDENT}evidence: {}\n", fill(evidence, finding)));
+                out.push_str(&format!(
+                    "{INDENT}{evidence_label}{}\n",
+                    fill(evidence, finding)
+                ));
             }
             if let Some(action) = msg.action {
-                out.push_str(&format!("{INDENT}action:   {}\n", fill(action, finding)));
+                out.push_str(&format!(
+                    "{INDENT}{action_label}{}\n",
+                    fill(action, finding)
+                ));
             }
         }
         // No catalog entry: show the raw outcome rather than nothing (or a panic).
@@ -107,6 +117,7 @@ fn fill(template: &str, finding: &Finding) -> String {
 fn unknown_text(reason: &str, lang: Lang) -> String {
     match lang {
         Lang::En => format!("could not check: {reason}"),
+        Lang::Ko => format!("확인할 수 없음: {reason}"),
     }
 }
 
@@ -116,6 +127,7 @@ fn summary_line(warn: usize, info: usize, unknown: usize, ok: usize, lang: Lang)
             let warnings = if warn == 1 { "warning" } else { "warnings" };
             format!("{warn} {warnings}, {info} info, {unknown} unknown, {ok} ok")
         }
+        Lang::Ko => format!("경고 {warn}개, 정보 {info}개, 확인 불가 {unknown}개, 정상 {ok}개"),
     }
 }
 
@@ -165,6 +177,11 @@ mod tests {
     #[test]
     fn english_report_layout() {
         insta::assert_snapshot!(render_text(&sample_report(), Lang::En));
+    }
+
+    #[test]
+    fn korean_report_layout() {
+        insta::assert_snapshot!(render_text(&sample_report(), Lang::Ko));
     }
 
     #[test]
