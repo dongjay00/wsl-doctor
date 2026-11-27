@@ -1,0 +1,232 @@
+# Tasks: doctor — V1
+
+Source spec: spec/SPEC-doctor.md
+Plan: tasks/plan.md
+
+공통 Verification (모든 작업):
+- `cargo test --workspace`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo fmt --all -- --check`
+
+---
+
+## Phase 1: 점검 1개로 모든 출력 경로 관통
+
+## Task 1: doctor crate 골격과 `git-autocrlf` 점검
+
+**Description:** `crates/doctor`를 workspace에 추가하고 spec의 Public Interface(`Severity`, `Fix`, `Evidence`, `EvidenceValue`, `Finding`, `Check`, `all_checks`, `run_all`, `Report::exit_code`)를 만든다. 첫 점검으로 `git-autocrlf`를 구현하고, 테스트용 "정상 기본 스냅샷" 빌더를 둔다.
+
+**Acceptance criteria:**
+- [ ] `git-autocrlf`: `true`(대소문자 무시) → Warn/`autocrlf-true`/`Fix::InWsl`, `input`·`false`·미설정 → Ok, `git`이 `Unavailable` → Unknown + probe reason 그대로
+- [ ] `Report::exit_code`: Warn 1개 이상 → 1, Info·Unknown·Ok만 → 0
+- [ ] `run_all`은 `&StaticSnapshot`만 받고, 라이브러리 코드에 `probe::System`/`Fs`/`CommandRunner` 사용이 없다
+
+**Verification:**
+- [ ] `cargo test -p doctor`
+- [ ] `grep -rn 'System\|CommandRunner\|Fs\b' crates/doctor/src` 결과가 테스트 코드뿐
+- [ ] 공통 Verification
+
+**Dependencies:** None (probe 완료)
+
+**Files likely touched:**
+- `Cargo.toml` (workspace members)
+- `crates/doctor/Cargo.toml`, `src/lib.rs`, `src/finding.rs`, `src/report.rs`
+- `crates/doctor/src/checks/mod.rs`, `src/checks/git_autocrlf.rs`
+
+**Estimated scope:** Medium
+
+---
+
+## Task 2: 영어 텍스트 렌더링과 `wsl-doctor check` 바이너리
+
+**Description:** 카탈로그(`(check_id, outcome)` → 요약·조치 문구, `{key}` placeholder)와 텍스트 렌더러를 영어로 먼저 만든다. GiB·비율·퍼센트 표기, Warn → Info → Unknown → Ok 정렬, 요약 줄, Unknown의 `could not check: <reason>` 포함. `crates/wsl-doctor` 바이너리에 `check` 하위 명령을 만들어 실제 시스템에서 리포트를 출력하고 종료 코드를 돌려준다. 인자 없이 실행하면 도움말.
+
+**Acceptance criteria:**
+- [ ] 고정 Report의 영어 텍스트가 insta 스냅샷과 일치 (정렬·요약 줄·Unknown 표기 포함)
+- [ ] 바이트 → GiB 표기(소수 첫째 자리), 비율 소수 둘째 자리, 퍼센트 정수 — 단위 테스트
+- [ ] `cargo run -p wsl-doctor -- check`가 이 PC에서 `git-autocrlf` 결과를 영어로 보여주고 종료 코드가 Report와 일치
+
+**Verification:**
+- [ ] `cargo test --workspace`
+- [ ] `cargo run -p wsl-doctor -- check; echo $?`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `crates/doctor/src/render/{mod.rs,catalog.rs,text.rs}`
+- `crates/wsl-doctor/Cargo.toml`, `crates/wsl-doctor/src/main.rs`
+- `Cargo.toml` (members)
+
+**Estimated scope:** Medium
+
+---
+
+## Task 3: 언어 감지와 한국어 문구
+
+**Description:** `Lang::from_env_values(lc_all, lc_messages, lang)`를 구현하고, 카탈로그에 한국어를 추가한다. 카탈로그 완전성 테스트를 만든다: 모든 점검이 낼 수 있는 `(check_id, outcome)` × 두 언어에 문구가 있고, 문구의 placeholder가 그 outcome의 evidence key 안에 있는지. 바이너리는 실제 환경 변수로 언어를 고른다.
+
+**Acceptance criteria:**
+- [ ] 언어 감지 테이블 테스트: `LC_ALL` 우선, 빈 값은 건너뜀, `ko`/`ko_KR.UTF-8` → Ko, `C`/`POSIX`/`en_US.UTF-8`/없음 → En (Success Criteria 4)
+- [ ] 카탈로그 완전성 테스트 통과, 한국어 텍스트 insta 스냅샷 (Success Criteria 3)
+- [ ] `LANG=ko_KR.UTF-8 cargo run -p wsl-doctor -- check`가 한국어로 출력
+
+**Verification:**
+- [ ] `cargo test --workspace`
+- [ ] 위 실행 확인
+- [ ] 공통 Verification
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `crates/doctor/src/render/{lang.rs,catalog.rs,text.rs}`
+- `crates/doctor/src/checks/mod.rs` (점검별 outcome·evidence key 목록 노출)
+- `crates/wsl-doctor/src/main.rs`
+
+**Estimated scope:** Medium
+
+---
+
+## Task 4: `--json` 출력
+
+**Description:** spec의 JSON 모양(`findings`, `summary`, `snapshot`)으로 직렬화한다. 문구는 넣지 않는다. 바이너리에 `--json` 플래그.
+
+**Acceptance criteria:**
+- [ ] 고정 Report + 스냅샷의 JSON이 insta 스냅샷과 일치 (evidence는 key → 값 객체, severity·fix는 snake_case)
+- [ ] 영어·한국어 설정에서 만든 JSON이 바이트 단위로 같다 (Success Criteria 5)
+- [ ] `cargo run -p wsl-doctor -- check --json | python3 -m json.tool`이 성공
+
+**Verification:**
+- [ ] `cargo test --workspace`
+- [ ] 위 실행 확인
+- [ ] 공통 Verification
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `crates/doctor/src/finding.rs`, `src/report.rs` (Serialize)
+- `crates/doctor/src/render/json.rs`
+- `crates/wsl-doctor/src/main.rs`
+
+**Estimated scope:** Small–Medium
+
+### Checkpoint A: 출력 경로
+- [ ] 공통 Verification 통과
+- [ ] 영어·한국어 텍스트, JSON이 이 PC에서 나온다
+- [ ] 사람 리뷰: 텍스트·JSON 모양
+
+---
+
+## Phase 2: 나머지 점검
+
+각 점검 작업 공통: 판정 로직 + Ok/Info/Warn/Unknown 경로 + 기준값 경계(바로 아래·정확히·바로 위) 테스트 + 영어·한국어 문구. 카탈로그 완전성 테스트가 문구 누락을 잡는다.
+
+## Task 5: `mnt-c-repo`
+
+**Description:** `work_location`으로 판정. 저장소가 Windows 드라이브 위 → Warn/`repo-on-windows-drive`, 저장소 밖이지만 드라이브 위 → Info/`on-windows-drive`, 그 외 Ok. fix는 None.
+
+**Acceptance criteria:**
+- [ ] 세 경로 테스트 (`work_location`은 실패하지 않으므로 Unknown 없음)
+- [ ] evidence에 cwd와 git root
+- [ ] 두 언어 문구, 완전성 테스트 통과
+
+**Verification:** 공통 Verification
+
+**Dependencies:** Task 3, Task 4
+
+**Files likely touched:** `crates/doctor/src/checks/{mod.rs,mnt_c_repo.rs}`, `src/render/catalog.rs`
+
+**Estimated scope:** Small
+
+## Task 6: `vhdx-bloat`
+
+**Description:** `vhdx`와 `root_disk`로 판정. 여유(파일 − 사용) ≥ 20 GiB **그리고** 파일 ≥ 1.5 × 사용 → Warn/`bloated`/`Fix::WindowsScript`.
+
+**Acceptance criteria:**
+- [ ] 20 GiB와 1.5배 각각의 경계 3지점 테스트, 두 조건 중 하나만 맞는 경우는 Ok
+- [ ] 둘 중 하나라도 `Unavailable` → Unknown (첫 번째 reason)
+- [ ] 두 언어 문구 (evidence: 파일 크기, 사용량, 비율), 완전성 테스트 통과
+
+**Verification:** 공통 Verification
+
+**Dependencies:** Task 3, Task 4
+
+**Files likely touched:** `crates/doctor/src/checks/{mod.rs,vhdx_bloat.rs}`, `src/render/catalog.rs`
+
+**Estimated scope:** Small
+
+## Task 7: `wslconfig-memory`
+
+**Description:** `[wsl2] autoMemoryReclaim`이 `gradual`/`dropcache`(대소문자 무시)가 아니면 Warn/`no-memory-reclaim`. 그건 괜찮은데 `[wsl2] memory`가 없으면 Info/`no-memory-limit`. 파일 없음(`Ok(None)`)은 Warn. reclaim 판단을 `page-cache`가 재사용할 함수로 둔다. fix는 `WindowsScript`.
+
+**Acceptance criteria:**
+- [ ] reclaim 값별(`gradual`, `DropCache`, `disabled`, 빈 값, 없음) 테스트, 파일 없음 → Warn, `Unavailable` → Unknown
+- [ ] memory 상한 없음 → Info, 둘 다 있음 → Ok
+- [ ] 두 언어 문구, 완전성 테스트 통과
+
+**Verification:** 공통 Verification
+
+**Dependencies:** Task 3, Task 4
+
+**Files likely touched:** `crates/doctor/src/checks/{mod.rs,wslconfig_memory.rs}`, `src/render/catalog.rs`
+
+**Estimated scope:** Small
+
+## Task 8: `page-cache`
+
+**Description:** (Cached + Buffers + SReclaimable) ÷ MemTotal ≥ 30% 이고 reclaim이 켜져 있지 않으면 Warn/`large-cache`/`Fix::InWsl`. `.wslconfig`가 `Unavailable`이면 reclaim 여부를 모르므로 Unknown.
+
+**Acceptance criteria:**
+- [ ] 30% 경계 3지점 테스트, 30% 이상이지만 reclaim 켜짐 → Ok
+- [ ] `memory` 또는 `wslconfig`가 `Unavailable` → Unknown, `wslconfig`가 `Ok(None)`(파일 없음) → reclaim 꺼짐으로 판정
+- [ ] 두 언어 문구 (evidence: 캐시 크기, 전체, 비율), 완전성 테스트 통과
+
+**Verification:**
+- [ ] 공통 Verification
+- [ ] `cargo run -p wsl-doctor -- check; echo $?` — 이 PC 결과 기록
+
+**Dependencies:** Task 7
+
+**Files likely touched:** `crates/doctor/src/checks/{mod.rs,page_cache.rs}`, `src/render/catalog.rs`
+
+**Estimated scope:** Small
+
+### Checkpoint B: 점검 5개
+- [ ] Success Criteria 1, 3 충족
+- [ ] Success Criteria 6: 이 PC에서 page-cache·wslconfig-memory·vhdx-bloat Warn, mnt-c-repo·git-autocrlf Ok, 종료 코드 1 (실측값 기록)
+- [ ] 사람 리뷰: 실제 리포트
+
+---
+
+## Phase 3: 마무리
+
+## Task 9: 남은 성공 기준과 README
+
+**Description:** WSL2가 아닌 가짜 스냅샷 리포트(Success Criteria 7), 종료 코드 2(stdout 쓰기 실패) 경로, `run_all` + 렌더링 10ms 이내(Success Criteria 9) 측정, 바이너리 실제 시스템 `#[ignore]` 테스트(`CARGO_BIN_EXE_wsl-doctor`로 실행해 종료 코드·JSON 파싱 확인). 루트 `README.md`에 설치·사용법·점검 목록·종료 코드를 쓴다(probe에서 미뤘던 Definition of Done 항목).
+
+**Acceptance criteria:**
+- [ ] WSL2 아님 → Windows 쪽 3개 점검 Unknown, 패닉 없음, 종료 코드는 다른 Warn 여부에 따름
+- [ ] stdout이 닫혀 있을 때(`| head -0` 등) 종료 코드 2, 패닉 메시지 없음
+- [ ] 실제 시스템 바이너리 테스트 통과, `run_all`+렌더링 10ms 이내 측정 기록
+- [ ] README에 `check`, `--json`, 언어 선택, 종료 코드, 점검 5개 설명
+
+**Verification:**
+- [ ] `cargo test --workspace` 및 `cargo test --workspace -- --ignored --test-threads=1`
+- [ ] 공통 Verification
+
+**Dependencies:** Task 8
+
+**Files likely touched:** `crates/doctor/src/lib.rs`(테스트), `crates/wsl-doctor/src/main.rs`, `crates/wsl-doctor/tests/real_system.rs`, `README.md`
+
+**Estimated scope:** Medium
+
+### Checkpoint C: doctor 완료
+- [ ] spec Success Criteria 1–10 전부 충족
+- [ ] 라이브러리 코드에 `unwrap()`/`expect()` 없음
+- [ ] Definition of Done 확인 (README 포함)
+- [ ] 사람 리뷰 → `/review`
+
+---
+
+## Carried over (from probe)
+- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope. doctor 작업과 독립이므로 원하는 시점에 별도로 진행
