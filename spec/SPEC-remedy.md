@@ -58,7 +58,7 @@ pub struct Plan {
     pub undoable: bool,
 }
 pub enum Step {
-    SetGitConfig { scope: GitScope, repo: Option<PathBuf>, key: &'static str, from: Option<String>, to: String },
+    SetGitConfig { scope: GitScope, repo: Option<PathBuf>, key: String, from: Option<String>, to: String },
     EditFile { path: PathBuf, before: Option<String>, after: String },   // before None = 새 파일
     DropCaches,
 }
@@ -68,9 +68,10 @@ pub enum Refusal { NothingToFix, Unknown(String), NeedsValue(&'static str), NotS
 
 pub fn plan(check_id: &str, snapshot: &probe::StaticSnapshot, sys: &probe::System, options: &FixOptions)
     -> Result<Plan, Refusal>;
-pub fn apply(plan: &Plan, exec: &dyn Executor, journal: &Journal) -> Result<Applied, RemedyError>;
+// sys: 적용·되돌리기 직전에 현재 상태가 Step의 이전 상태와 같은지 다시 읽는 데만 쓴다(읽기 전용).
+pub fn apply(plan: &Plan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<Applied, RemedyError>;
 pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, Refusal>;
-pub fn undo(plan: &UndoPlan, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
+pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
 
 /// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.
 pub trait Executor {
@@ -85,9 +86,10 @@ pub trait Executor {
 
 ## Journal (기록과 되돌리기)
 - 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`).
-  - `journal.jsonl` — 적용한 수정 한 줄에 하나(시각, check id, steps, 되돌림 여부)
-  - `backups/<id>/` — 바꾸기 전 파일 내용과, 우리가 쓴 내용
-- **백업이 디스크에 저장된 뒤에만 적용한다.** 백업 저장이 실패하면 아무것도 바꾸지 않는다.
+  - `journal.jsonl` — 추가만 하는 이벤트 로그. 한 줄에 이벤트 하나: `pending`(steps 포함) → `applied` / `failed` → `undone`. 한 수정의 현재 상태는 그 id의 마지막 이벤트다.
+  - **백업은 `pending` 이벤트 안의 steps다.** 각 Step이 바꾸기 전 상태(`from`, `before`)와 쓸 내용(`to`, `after`)을 들고 있으므로 별도 백업 파일을 두지 않는다(Task 3 결정: 저장 위치가 하나라 백업과 기록이 어긋날 수 없다).
+- **`pending` 이벤트가 디스크에 저장된 뒤에만 적용한다.** 저장이 실패하면 아무것도 바꾸지 않는다.
+- 마지막 이벤트가 `pending`인 수정이 있으면(적용 도중 끊김) 새 수정과 되돌리기를 모두 거부하고 그 사실을 알린다. 사람이 상태를 확인한 뒤 정리한다.
 - `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌린다. `undoable = false`인 기록(`page-cache`)은 건너뛰고 그 이전 것을 대상으로 한다.
 - **되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인한다.** 파일 내용이나 git 값이 그 사이 바뀌었으면 되돌리지 않고 멈춘다(사용자의 다른 변경을 덮어쓰지 않기 위해).
 
