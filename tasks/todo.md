@@ -170,11 +170,16 @@ Plan: tasks/plan.md
 **Description:** `vhdx`와 `root_disk`로 판정. 여유(파일 − 사용) ≥ 20 GiB **그리고** 파일 ≥ 1.5 × 사용 → Warn/`bloated`/`Fix::WindowsScript`.
 
 **Acceptance criteria:**
-- [ ] 20 GiB와 1.5배 각각의 경계 3지점 테스트, 두 조건 중 하나만 맞는 경우는 Ok
-- [ ] 둘 중 하나라도 `Unavailable` → Unknown (첫 번째 reason)
-- [ ] 두 언어 문구 (evidence: 파일 크기, 사용량, 비율), 완전성 테스트 통과
+- [x] 20 GiB와 1.5배 각각의 경계 3지점 테스트, 두 조건 중 하나만 맞는 경우는 Ok
+- [x] 둘 중 하나라도 `Unavailable` → Unknown (첫 번째 reason)
+- [x] 두 언어 문구 (evidence: 파일 크기, 사용량, 여유, 비율), 완전성 테스트 통과
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (doctor 52, probe 99)
+
+**Status:** ✅ done
+- 1.5배 비교는 정수(`2 × file ≥ 3 × used`, u128)로 해서 경계에서 부동소수 오차가 없다. 비율 evidence는 표시용이며 사용량 0이면 `max(1)`로 유한값 유지.
+- 경계 테스트는 한 조건을 경계에 둘 때 다른 조건이 확실히 충족되도록 잡았다. 변이(`>=`→`>`) 두 개 모두 해당 경계 테스트가 잡음.
+- 실제 실행: **Warn** — 파일 151.5 GiB, 사용 92.0 GiB, 여유 59.5 GiB (1.65x), exit 1. 한국어 출력 확인.
 
 **Dependencies:** Task 3, Task 4
 

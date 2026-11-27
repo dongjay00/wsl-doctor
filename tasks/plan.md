@@ -46,7 +46,7 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 
 ### Phase 2: 나머지 점검
 - [x] Task 5: `mnt-c-repo`
-- [ ] Task 6: `vhdx-bloat`
+- [x] Task 6: `vhdx-bloat`
 - [ ] Task 7: `wslconfig-memory`
 - [ ] Task 8: `page-cache`
 

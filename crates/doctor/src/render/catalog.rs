@@ -23,6 +23,26 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         })
     };
     match (lang, check_id, outcome) {
+        (Lang::En, "vhdx-bloat", "bloated") => msg(
+            "The WSL disk file is {slack} larger than the space in use.",
+            Some("file {vhdx_file_size}, used {root_disk_used} ({ratio})"),
+            Some("Compact the virtual disk (wsl-doctor fix vhdx-bloat)."),
+        ),
+        (Lang::En, "vhdx-bloat", "ok") => msg(
+            "The WSL disk file is not much larger than the space in use.",
+            None,
+            None,
+        ),
+        (Lang::Ko, "vhdx-bloat", "bloated") => msg(
+            "WSL 디스크 파일이 실제 사용량보다 {slack} 더 큽니다.",
+            Some("파일 {vhdx_file_size}, 사용 {root_disk_used} ({ratio})"),
+            Some("가상 디스크를 압축하세요 (wsl-doctor fix vhdx-bloat)."),
+        ),
+        (Lang::Ko, "vhdx-bloat", "ok") => msg(
+            "WSL 디스크 파일 크기가 실제 사용량과 크게 다르지 않습니다.",
+            None,
+            None,
+        ),
         (Lang::En, "mnt-c-repo", "repo-on-windows-drive") => msg(
             "This git repository is on a Windows drive, where file access from WSL2 is much slower.",
             Some("repository {git_root}"),

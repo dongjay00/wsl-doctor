@@ -2,9 +2,11 @@
 
 mod git_autocrlf;
 mod mnt_c_repo;
+mod vhdx_bloat;
 
 pub use git_autocrlf::GitAutocrlf;
 pub use mnt_c_repo::MntCRepo;
+pub use vhdx_bloat::VhdxBloat;
 
 use probe::StaticSnapshot;
 
@@ -51,7 +53,11 @@ pub(crate) fn assert_declared(check: &dyn Check, finding: &Finding) {
 
 /// Every V1 check, in report order.
 pub fn all_checks() -> Vec<Box<dyn Check>> {
-    vec![Box::new(MntCRepo), Box::new(GitAutocrlf)]
+    vec![
+        Box::new(MntCRepo),
+        Box::new(GitAutocrlf),
+        Box::new(VhdxBloat),
+    ]
 }
 
 /// A snapshot where every probe item is available and healthy. Tests change
