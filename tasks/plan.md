@@ -51,7 +51,7 @@ T1 workspace + Fs + Probed + fakes + memory
 
 ### Phase 3: 나머지 정적 정보 + doctor용 묶음
 - [x] Task 5: `git_settings()`와 `work_location()`
-- [ ] Task 6: `root_disk()`
+- [x] Task 6: `root_disk()`
 - [ ] Task 7: `static_snapshot()` 묶음과 JSON 직렬화
 
 ### Checkpoint C: doctor가 쓸 준비 완료

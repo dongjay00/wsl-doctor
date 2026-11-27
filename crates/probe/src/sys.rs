@@ -12,6 +12,19 @@ use crate::error::ProbeError;
 pub trait Fs: Send + Sync {
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
     fn file_len(&self, path: &Path) -> io::Result<u64>;
+    fn statvfs(&self, path: &Path) -> io::Result<FsStats>;
+}
+
+/// Block counts of a mounted filesystem (from `statvfs(3)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FsStats {
+    /// Fragment size (`f_frsize`): the unit of the block counts below.
+    pub fragment_size: u64,
+    pub blocks: u64,
+    /// Free blocks, including those reserved for root.
+    pub blocks_free: u64,
+    /// Free blocks available to unprivileged users.
+    pub blocks_available: u64,
 }
 
 /// The real filesystem.
@@ -24,6 +37,21 @@ impl Fs for RealFs {
 
     fn file_len(&self, path: &Path) -> io::Result<u64> {
         Ok(std::fs::metadata(path)?.len())
+    }
+
+    fn statvfs(&self, path: &Path) -> io::Result<FsStats> {
+        let st = rustix::fs::statvfs(path)?;
+        Ok(FsStats {
+            // Some filesystems leave f_frsize at 0; f_bsize is the fallback.
+            fragment_size: if st.f_frsize > 0 {
+                st.f_frsize
+            } else {
+                st.f_bsize
+            },
+            blocks: st.f_blocks,
+            blocks_free: st.f_bfree,
+            blocks_available: st.f_bavail,
+        })
     }
 }
 

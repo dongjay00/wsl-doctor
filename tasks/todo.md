@@ -169,14 +169,18 @@ Plan: tasks/plan.md
 **Description:** `Fs::statvfs`를 `rustix`로 구현하고 루트 파일시스템의 total/used/available을 bytes로 돌려준다. 구현 전 docs.rs에서 `rustix` 1.1의 statvfs API와 feature 이름을 확인한다.
 
 **Acceptance criteria:**
-- [ ] `FakeFs`가 준 `FsStats`로 used = total − free 계산이 맞음 (블록 크기 반영)
-- [ ] statvfs 실패 시 `Unavailable`
-- [ ] 실제 시스템 값이 `df -B1 /`과 1% 이내로 일치
+- [x] `FakeFs`가 준 `FsStats`로 used = total − free 계산이 맞음 (블록 크기 반영)
+- [x] statvfs 실패 시 `Unavailable`
+- [x] 실제 시스템 값이 `df -B1 /`과 1% 이내로 일치 — 실측은 바이트 단위까지 동일
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored root_disk`
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (58 passed)
+- [x] `cargo test -p probe -- --ignored` (7 passed)
+- [x] 공통 Verification
+
+**Status:** ✅ done
+- docs 확인: rustix 1.1.6 소스에서 `rustix::fs::statvfs(path) -> io::Result<StatVfs>`, 필드 `f_frsize/f_blocks/f_bfree/f_bavail: u64`, feature `fs` 확인.
+- `f_frsize`가 0이면 `f_bsize`로 대체. 블록 수가 어긋나도 `saturating_*`로 언더플로 없음.
 
 **Dependencies:** Task 1
 

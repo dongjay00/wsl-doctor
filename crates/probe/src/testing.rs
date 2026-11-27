@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::error::ProbeError;
-use crate::sys::{CommandOutput, CommandRunner, Env, Fs, System};
+use crate::sys::{CommandOutput, CommandRunner, Env, Fs, FsStats, System};
 
 /// In-memory filesystem: path → contents, or path → error kind.
 #[derive(Default)]
 pub struct FakeFs {
     files: HashMap<PathBuf, Result<String, io::ErrorKind>>,
     lens: HashMap<PathBuf, u64>,
+    stats: HashMap<PathBuf, FsStats>,
 }
 
 impl FakeFs {
@@ -34,6 +35,12 @@ impl FakeFs {
     /// A file whose size is `len` bytes (contents are not readable).
     pub fn with_len(mut self, path: impl Into<PathBuf>, len: u64) -> Self {
         self.lens.insert(path.into(), len);
+        self
+    }
+
+    /// `statvfs(path)` returns `stats`; other paths fail with NotFound.
+    pub fn with_statvfs(mut self, path: impl Into<PathBuf>, stats: FsStats) -> Self {
+        self.stats.insert(path.into(), stats);
         self
     }
 
@@ -61,6 +68,13 @@ impl Fs for FakeFs {
             Some(Err(kind)) => Err(io::Error::from(*kind)),
             None => Err(io::Error::from(io::ErrorKind::NotFound)),
         }
+    }
+
+    fn statvfs(&self, path: &Path) -> io::Result<FsStats> {
+        self.stats
+            .get(path)
+            .copied()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 }
 
