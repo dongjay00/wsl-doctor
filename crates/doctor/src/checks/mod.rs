@@ -1,8 +1,10 @@
 //! The V1 checks. Each is a pure function of a [`StaticSnapshot`].
 
 mod git_autocrlf;
+mod mnt_c_repo;
 
 pub use git_autocrlf::GitAutocrlf;
+pub use mnt_c_repo::MntCRepo;
 
 use probe::StaticSnapshot;
 
@@ -49,7 +51,7 @@ pub(crate) fn assert_declared(check: &dyn Check, finding: &Finding) {
 
 /// Every V1 check, in report order.
 pub fn all_checks() -> Vec<Box<dyn Check>> {
-    vec![Box::new(GitAutocrlf)]
+    vec![Box::new(MntCRepo), Box::new(GitAutocrlf)]
 }
 
 /// A snapshot where every probe item is available and healthy. Tests change

@@ -133,10 +133,10 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Small–Medium
 
-### Checkpoint A: 출력 경로
-- [ ] 공통 Verification 통과
-- [ ] 영어·한국어 텍스트, JSON이 이 PC에서 나온다
-- [ ] 사람 리뷰: 텍스트·JSON 모양
+### Checkpoint A: 출력 경로 ✅
+- [x] 공통 Verification 통과
+- [x] 영어·한국어 텍스트, JSON이 이 PC에서 나온다
+- [x] 사람 리뷰: 텍스트·JSON 모양 (추가 지적 없이 다음 `/build` 진행)
 
 ---
 
@@ -149,11 +149,15 @@ Plan: tasks/plan.md
 **Description:** `work_location`으로 판정. 저장소가 Windows 드라이브 위 → Warn/`repo-on-windows-drive`, 저장소 밖이지만 드라이브 위 → Info/`on-windows-drive`, 그 외 Ok. fix는 None.
 
 **Acceptance criteria:**
-- [ ] 세 경로 테스트 (`work_location`은 실패하지 않으므로 Unknown 없음)
-- [ ] evidence에 cwd와 git root
-- [ ] 두 언어 문구, 완전성 테스트 통과
+- [x] 세 경로 테스트 (`work_location`은 실패하지 않으므로 Unknown 없음)
+- [x] evidence에 cwd와 git root
+- [x] 두 언어 문구, 완전성 테스트 통과
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (doctor 43, probe 99)
+
+**Status:** ✅ done
+- 실제 실행: 홈 디렉터리 → Ok, `/mnt/c/Users`(한국어) → Info, exit 0. Warn(Windows 드라이브 위 git 저장소)은 프로젝트 밖에 저장소를 만들어야 해서 실제로 재현하지 않고 fake 테스트로만 확인.
+- `all_checks()` 순서를 spec V1 표 순서로: `mnt-c-repo`가 맨 앞.
 
 **Dependencies:** Task 3, Task 4
 

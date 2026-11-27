@@ -39,13 +39,13 @@ T5·T6·T7은 서로 독립(병렬 가능). 한 세션에서 순서대로 진행
 - [x] Task 3: 언어 감지와 한국어 문구
 - [x] Task 4: `--json` 출력
 
-### Checkpoint A: 출력 경로
-- [ ] `wsl-doctor check`가 이 PC에서 영어로, `LANG=ko_KR.UTF-8`에서 한국어로 `git-autocrlf` 결과를 보여준다
-- [ ] `--json`이 두 언어에서 같다
-- [ ] 사람 리뷰: 텍스트 모양과 JSON 모양
+### Checkpoint A: 출력 경로 ✅ (2026-11-27)
+- [x] `wsl-doctor check`가 이 PC에서 영어로, `LANG=ko_KR.UTF-8`에서 한국어로 `git-autocrlf` 결과를 보여준다
+- [x] `--json`이 두 언어에서 같다 (`findings`·`summary` 비교)
+- [x] 사람 리뷰: 텍스트 모양과 JSON 모양
 
 ### Phase 2: 나머지 점검
-- [ ] Task 5: `mnt-c-repo`
+- [x] Task 5: `mnt-c-repo`
 - [ ] Task 6: `vhdx-bloat`
 - [ ] Task 7: `wslconfig-memory`
 - [ ] Task 8: `page-cache`

@@ -23,6 +23,34 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         })
     };
     match (lang, check_id, outcome) {
+        (Lang::En, "mnt-c-repo", "repo-on-windows-drive") => msg(
+            "This git repository is on a Windows drive, where file access from WSL2 is much slower.",
+            Some("repository {git_root}"),
+            Some("Move the repository into the Linux filesystem (e.g. ~/projects) and work there."),
+        ),
+        (Lang::En, "mnt-c-repo", "on-windows-drive") => msg(
+            "The current directory is on a Windows drive, where file access from WSL2 is slow.",
+            Some("current directory {cwd}"),
+            Some("Keep project files in the Linux filesystem (e.g. ~/projects)."),
+        ),
+        (Lang::En, "mnt-c-repo", "ok") => msg(
+            "The current directory is in the Linux filesystem.",
+            None,
+            None,
+        ),
+        (Lang::Ko, "mnt-c-repo", "repo-on-windows-drive") => msg(
+            "이 git 저장소가 Windows 드라이브에 있어서 WSL2에서 파일 접근이 훨씬 느립니다.",
+            Some("저장소 {git_root}"),
+            Some("저장소를 Linux 파일 시스템(예: ~/projects)으로 옮겨서 작업하세요."),
+        ),
+        (Lang::Ko, "mnt-c-repo", "on-windows-drive") => msg(
+            "현재 디렉터리가 Windows 드라이브에 있어서 WSL2에서 파일 접근이 느립니다.",
+            Some("현재 디렉터리 {cwd}"),
+            Some("프로젝트 파일은 Linux 파일 시스템(예: ~/projects)에 두세요."),
+        ),
+        (Lang::Ko, "mnt-c-repo", "ok") => {
+            msg("현재 디렉터리가 Linux 파일 시스템에 있습니다.", None, None)
+        }
         (Lang::En, "git-autocrlf", "autocrlf-true") => msg(
             "Git converts line endings to CRLF on checkout, which breaks shell scripts in WSL.",
             Some("core.autocrlf = {autocrlf}, from {origin}"),
