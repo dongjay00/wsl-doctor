@@ -12,9 +12,10 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(2);
 /// `wslpath -u`, and checks that the directory exists.
 ///
 /// Delayed expansion (`!VAR!`) keeps cmd metacharacters such as `&` in the value
-/// from being run as commands. Output that is garbled (U+FFFD from a non-UTF-8
-/// console code page), multi-line, or unexpanded is rejected, as is a converted
-/// path that does not exist — `wslpath` converts any string without checking it.
+/// from being run as commands, and prints a `!` inside the value verbatim. Output
+/// that is garbled (U+FFFD from a non-UTF-8 console code page), multi-line, or the
+/// literal `!USERPROFILE!` (variable unset) is rejected, as is a converted path
+/// that does not exist — `wslpath` converts any string without checking it.
 pub fn windows_profile(sys: &System) -> Probed<PathBuf> {
     profile(sys).into()
 }
@@ -27,7 +28,7 @@ fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
         STEP_TIMEOUT,
     )?;
     let looks_wrong = win_path.is_empty()
-        || win_path.contains('!')
+        || win_path == "!USERPROFILE!"
         || win_path.contains('\u{FFFD}')
         || win_path.contains(['\r', '\n']);
     if looks_wrong {
@@ -151,6 +152,20 @@ mod tests {
             panic!("expected Unavailable");
         };
         assert!(reason.contains("timeout"), "{reason}");
+    }
+
+    #[test]
+    fn exclamation_marks_inside_a_real_path_are_accepted() {
+        // Delayed expansion prints a `!` that is part of the value verbatim, and
+        // `!` is legal in Windows user names.
+        let runner = FakeRunner::new()
+            .with_stdout(ECHO, "C:\\Users\\Hey!\r\n")
+            .with_stdout(r"wslpath -u C:\Users\Hey!", "/mnt/c/Users/Hey!\n");
+        let fs = FakeFs::new().with_dir("/mnt/c/Users/Hey!");
+
+        let probed = windows_profile(&fake_system(fs, runner));
+
+        assert_eq!(probed, Probed::Ok(PathBuf::from("/mnt/c/Users/Hey!")));
     }
 
     #[test]
