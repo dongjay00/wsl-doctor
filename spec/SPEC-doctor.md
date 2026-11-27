@@ -13,7 +13,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 - **스크립트·CI:** `wsl-doctor check --json`의 출력과 종료 코드를 쓴다.
 - **다음 모듈:** `remedy`는 각 결과의 `fix` 종류를 보고 수정 방법을 고른다. `cockpit`은 같은 결과를 Doctor 탭에 보여주고, 고칠 수 있는 항목에서 `f` 키를 켠다.
 
-이 PC에서 기대하는 결과(2026-11-27 실측 기준): `page-cache`, `wslconfig-memory`, `vhdx-bloat` 3개가 Warn, 나머지는 Ok → 종료 코드 1.
+이 PC에서 기대하는 결과(2026-11-27 실측 기준): `vhdx-bloat`만 Warn, 나머지는 Ok → 종료 코드 1. (처음에는 `page-cache`·`wslconfig-memory`도 Warn으로 예상했으나, 공식 문서 확인 결과 `autoMemoryReclaim`의 기본값이 켜짐이라 바뀌었다 — 아래 Decisions.)
 
 ## Tech Stack
 capability map의 의존성만 쓴다: `probe`(path), `serde`/`serde_json`, `clap 4.6`(derive, 바이너리 crate), `anyhow`(바이너리 crate 전용), dev: `insta`.
@@ -82,12 +82,12 @@ impl Report { pub fn exit_code(&self) -> i32; } // Warn 1개 이상 → 1, 아�
 | check id | 쓰는 probe 항목 | 판정 | outcome | fix |
 |---|---|---|---|---|
 | `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
-| `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 `autoMemoryReclaim`이 켜져 있지 않음 → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok | `large-cache` / `ok` | InWsl (캐시 회수) |
-| `wslconfig-memory` | `wslconfig`, `env` | `[wsl2] autoMemoryReclaim`이 없거나 `disabled` → **Warn** / 그건 괜찮지만 `[wsl2] memory`(상한)가 없음 → **Info** / 둘 다 있음 → Ok / `.wslconfig` 파일 없음 → Warn(reclaim 없음과 동일) | `no-memory-reclaim` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
+| `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok | `large-cache` / `ok` | InWsl (캐시 회수) |
+| `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없음 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | WindowsScript (`.wslconfig` 수정 스크립트) |
 | `git-autocrlf` | `git` | `core.autocrlf = true` → **Warn** (WSL에서 체크아웃 시 CRLF로 바뀌어 셸 스크립트 등이 깨짐) / `input`·`false`·미설정 → Ok | `autocrlf-true` / `ok` | InWsl (`git config` 수정) |
 | `vhdx-bloat` | `vhdx`, `root_disk` | (vhdx 파일 크기 − 루트 디스크 사용량) **≥ 20 GiB** 이고 파일 크기 **≥ 1.5 ×** 사용량 → **Warn** / 그 외 → Ok | `bloated` / `ok` | WindowsScript (압축 절차 스크립트) |
 
-- `autoMemoryReclaim`의 "켜짐"은 값이 `gradual` 또는 `dropcache`일 때(대소문자 무시). 그 밖의 값은 켜지지 않은 것으로 본다.
+- **reclaim 꺼짐의 정의:** `[experimental] autoMemoryReclaim`(없으면 `[wsl2] autoMemoryReclaim`)의 값이 `disabled`(대소문자 무시)일 때만 꺼짐. 설정이 없거나 그 밖의 값이면 켜짐 — 공식 문서상 기본값은 `dropCache`이고, 알 수 없는 값도 `dropCache`처럼 동작한다.
 - `page-cache`에서 `.wslconfig`를 확인할 수 없으면(`Unavailable`) reclaim 여부를 모르므로 **Unknown**으로 판정한다.
 - 경계값: 30%·20 GiB·1.5배는 "이상"(≥)이 Warn이다. 각 경계에서 바로 아래·정확히·바로 위를 테스트한다.
 - WSL2가 아니면 Windows 쪽 항목이 `Unavailable`이므로 `wslconfig-memory`, `vhdx-bloat`, `page-cache`는 Unknown이 된다.
@@ -175,7 +175,7 @@ impl Check for VhdxBloat {
 3. 모든 `(check_id, outcome)`에 영어·한국어 문구가 있고, 모든 placeholder가 evidence key와 맞는다(카탈로그 완전성 테스트).
 4. `LANG=ko_KR.UTF-8`이면 한국어, `LANG=C`·`en_US.UTF-8`·미설정이면 영어로 나온다. `LC_ALL`이 `LANG`보다 우선한다.
 5. `--json` 출력은 `LANG`과 무관하게 같고(한국어·영어 실행 결과를 비교), insta 스냅샷과 일치한다.
-6. 이 PC에서 `wsl-doctor check`가 `page-cache`, `wslconfig-memory`, `vhdx-bloat`를 Warn, `mnt-c-repo`, `git-autocrlf`를 Ok로 보고하고 종료 코드 1로 끝난다. (실측이 바뀌면 그때 값으로 확인하고 기록한다.)
+6. 이 PC에서 `wsl-doctor check`가 `vhdx-bloat`를 Warn, `mnt-c-repo`·`git-autocrlf`·`wslconfig-memory`·`page-cache`를 Ok로 보고하고 종료 코드 1로 끝난다. (실측이 바뀌면 그때 값으로 확인하고 기록한다.)
 7. WSL2가 아닌 가짜 스냅샷에서 Windows 쪽 점검은 Unknown이고, 패닉 없이 리포트가 나온다.
 8. 종료 코드: Warn 없음 → 0, Warn 있음 → 1. Info·Unknown만 있으면 0.
 9. 점검 실행(`run_all`)과 렌더링은 `static_snapshot` 수집 시간 외에 10ms 안에 끝난다.
@@ -193,8 +193,10 @@ impl Check for VhdxBloat {
 
 ## Decisions (2026-11-27, 승인 시 초안대로 확정)
 - JSON에는 사람용 문구를 넣지 않는다(언어 무관 보장). 문구가 필요하면 V2에서 `--lang` 같은 옵션으로 추가한다.
-- `.wslconfig` 파일이 아예 없으면 `wslconfig-memory`는 Warn(`no-memory-reclaim`)이다.
+- ~~`.wslconfig` 파일이 아예 없으면 `wslconfig-memory`는 Warn(`no-memory-reclaim`)이다.~~ → 아래 Task 7 결정으로 대체: 파일이 없으면 Info(`no-memory-limit`).
 - V1 사람용 출력에는 색상을 넣지 않는다. 색은 cockpit에서.
+
+- **(Task 7, 2026-11-27) `autoMemoryReclaim` 판정을 공식 문서에 맞춘다.** 출처: https://learn.microsoft.com/en-us/windows/wsl/wsl-config (페이지 메타데이터 2026-10-16). 문서 내용: 이 설정은 `[experimental]` 섹션에 있고, 값은 `disabled`·`gradual`·`dropCache`, **기본값 `dropCache`**, "`dropCache` or an unknown value"면 즉시 회수. 문서에 키 대소문자 규칙은 없어 대소문자를 무시해 읽는다. 문서는 이 기본값이 적용되는 WSL 버전을 밝히지 않는다 — 개발 PC는 WSL 2.7.10.0. 따라서 reclaim은 `disabled`일 때만 꺼진 것으로 보고, outcome 이름을 `no-memory-reclaim` → `reclaim-disabled`로 바꾼다.
 
 ## Open Questions
 - (없음)
