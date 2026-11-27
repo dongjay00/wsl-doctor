@@ -17,14 +17,16 @@ Plan: tasks/plan.md
 **Description:** Cargo workspace와 `crates/probe`를 만들고, 아키텍처의 뼈대(`Fs` trait, `RealFs`, `FakeFs`, `ProbeError`, `Probed<T>`)를 세운 뒤 `/proc/meminfo`를 읽는 `memory()`를 끝까지 연결한다. 이후 모든 작업이 따라 할 패턴을 확정하는 작업.
 
 **Acceptance criteria:**
-- [ ] `parse_meminfo`가 실제 채취 fixture를 bytes 단위 `MemInfo`로 파싱 (total, available, free, cached, buffers, swap_total, swap_free, sreclaimable)
-- [ ] 빈 문자열·필수 키 누락·숫자 아닌 값·잘린 마지막 줄에서 패닉 없이 에러, `memory()`는 `Probed::Unavailable`
-- [ ] `FakeFs`가 `testing` feature로 공개되고, `memory()`가 `FakeFs`로 테스트됨
+- [x] `parse_meminfo`가 실제 채취 fixture를 bytes 단위 `MemInfo`로 파싱 (total, available, free, cached, buffers, swap_total, swap_free, sreclaimable)
+- [x] 빈 문자열·필수 키 누락·숫자 아닌 값·잘린 마지막 줄에서 패닉 없이 에러, `memory()`는 `Probed::Unavailable`
+- [x] `FakeFs`가 `testing` feature로 공개되고, `memory()`가 `FakeFs`로 테스트됨
 
 **Verification:**
-- [ ] `cargo test -p probe`
-- [ ] `cargo test -p probe -- --ignored memory` — 실제 `/proc/meminfo` 읽기 성공
-- [ ] 공통 Verification
+- [x] `cargo test -p probe` (8 passed)
+- [x] `cargo test -p probe -- --ignored memory` — 실제 `/proc/meminfo` 읽기 성공
+- [x] 공통 Verification
+
+**Status:** ✅ done — `Fs`는 이번 작업에 필요한 `read_to_string`만 두었다. `file_len`·`statvfs` 등은 해당 작업에서 추가.
 
 **Dependencies:** None
 

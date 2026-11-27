@@ -33,7 +33,7 @@ T1 workspace + Fs + Probed + fakes + memory
 ## Task List
 
 ### Phase 1: Foundation (아키텍처 관통 + 가장 위험한 외부 명령)
-- [ ] Task 1: workspace 골격과 `memory()` 세로 조각
+- [x] Task 1: workspace 골격과 `memory()` 세로 조각
 - [ ] Task 2: `CommandRunner`(타임아웃·lossy UTF-8)와 `windows_profile()`
 
 ### Checkpoint A: Foundation
