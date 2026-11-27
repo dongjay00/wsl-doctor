@@ -64,10 +64,10 @@ T1 workspace + Fs + Probed + fakes + memory
 - [x] Task 9: `top_processes()`
 - [x] Task 10: `live_snapshot()` 묶음
 
-### Checkpoint D: probe 완료
-- [ ] spec Success Criteria 1~9 전부 충족
-- [ ] `grep -rn 'unwrap()\|expect(' crates/probe/src` 결과가 테스트 코드(`#[cfg(test)]`)뿐
-- [ ] Definition of Done 확인 후 사람 리뷰 → `/review`
+### Checkpoint D: probe 완료 ✅ (2026-11-27)
+- [x] spec Success Criteria 1~9 전부 충족
+- [x] `grep -rn 'unwrap()\|expect(' crates/probe/src` 결과가 테스트 코드(`#[cfg(test)]`)뿐
+- [x] Definition of Done 확인 후 사람 리뷰 → `/review` (재리뷰 Approve)
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

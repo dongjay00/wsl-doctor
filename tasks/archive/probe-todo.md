@@ -305,11 +305,11 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Small
 
-### Checkpoint D: probe 완료
-- [ ] spec Success Criteria 1–9 전부 충족
-- [ ] 라이브러리 코드에 `unwrap()`/`expect()` 없음 (테스트 코드 제외)
-- [ ] Definition of Done 확인
-- [ ] 사람 리뷰 → `/review`
+### Checkpoint D: probe 완료 ✅
+- [x] spec Success Criteria 1–9 전부 충족
+- [x] 라이브러리 코드에 `unwrap()`/`expect()` 없음 (테스트 코드 제외)
+- [x] Definition of Done 확인 (README는 doctor 바이너리 단계로 미룸)
+- [x] 사람 리뷰 → `/review` (Request changes → 수정 → 재리뷰 Approve, 아래 Review 절)
 
 ---
 
@@ -330,7 +330,7 @@ Plan: tasks/plan.md
 FYI(조치 없음, doctor spec에서 검토): WSL2 판별이 osrelease 문자열에만 의존(커스텀 커널), `static_snapshot` 최악 시간 ≈15초(평소 0.36초), `Probed::Unavailable.reason`이 문자열뿐이라 doctor가 사유를 구분하기 어려움, `ProcInfo.name`은 신뢰할 수 없는 문자열(cockpit 출력 시 제어문자 처리).
 
 ### Follow-up
-- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`)
+- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — **doctor todo의 Carried over로 이관 (2026-11-27)**
 
 ## Re-review (2026-11-27, ref `e28546e`)
 
