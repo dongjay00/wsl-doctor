@@ -267,6 +267,10 @@ version = "0.1.0"
 dependencies = [
  "doctor",
  "probe",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

@@ -55,7 +55,7 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
         steps: vec![Step::SetGitConfig {
             scope,
             repo,
-            key: KEY,
+            key: KEY.to_owned(),
             from: Some(value.to_owned()),
             to: "input".to_owned(),
         }],

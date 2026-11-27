@@ -3,7 +3,18 @@
 //! This is the only crate that changes the system, and only through
 //! `apply`/`undo`. Planning never changes anything.
 
+mod apply;
+mod error;
+mod exec;
 mod fixes;
+mod journal;
 mod plan;
 
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+pub use apply::{Applied, apply};
+pub use error::RemedyError;
+pub use exec::{Executor, RealExecutor};
+pub use journal::{Event, EventKind, Journal, state_dir};
 pub use plan::{FixOptions, GitScope, Plan, Refusal, Step, plan};

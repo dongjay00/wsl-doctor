@@ -70,11 +70,17 @@ Plan: tasks/plan.md
 **Description:** `Executor` trait(`write_file_atomic`, `remove_file`, `run_interactive`)과 `FakeExecutor`(`testing` feature, 호출 기록), `RealExecutor`를 만든다. `Journal`은 state 디렉터리(`$XDG_STATE_HOME/wsl-doctor` 또는 `~/.local/state/wsl-doctor`)에 백업을 쓰고 `journal.jsonl`에 pending → applied를 기록한다. `apply()`는 Step의 이전 상태를 다시 확인한 뒤 변경한다(git은 `run_interactive("git", [...])`, system 범위는 `sudo git ...`).
 
 **Acceptance criteria:**
-- [ ] 적용 순서: 백업 저장 → pending 기록 → 변경 → applied. 백업 저장 실패 시 `Executor` 변경 호출 0회 (Success Criteria 4)
-- [ ] apply 직전 현재 값이 `from`과 다르면 `Changed`로 멈춤 (변경 0회)
-- [ ] pending 항목이 남아 있으면 새 apply를 거부하고 알림; state 디렉터리는 0700으로 생성
+- [x] 적용 순서: 백업 저장 → pending 기록 → 변경 → applied. 백업 저장 실패 시 `Executor` 변경 호출 0회 (Success Criteria 4)
+- [x] apply 직전 현재 값이 `from`과 다르면 `Changed`로 멈춤 (변경 0회) — 값이 사라진 경우도
+- [x] pending 항목이 남아 있으면 새 apply를 거부하고 알림; state 디렉터리는 0700으로 생성
 
-**Verification:** 공통 Verification (Journal은 `tempfile` 디렉터리로)
+**Verification:** 공통 Verification (Journal은 `tempfile` 디렉터리로) ✅ (remedy 22, doctor 81, probe 99)
+
+**Status:** ✅ done
+- spec 변경(`3482c71`): apply/undo가 `&System`을 받아 적용 직전 현재 상태를 다시 읽음, 백업은 journal의 pending 이벤트 안의 steps(별도 backups/ 없음), journal은 추가만 하는 이벤트 로그, `Step.key`는 String.
+- 명령 실패 시 `failed` 이벤트를 남겨 pending으로 남지 않게 함. `failed` 기록조차 실패하면 pending이 남아 다음 실행을 막는다(보수적).
+- 변이 확인: 이전 상태 확인 건너뛰기 → 2개 테스트가 잡음, 변경을 pending 기록보다 먼저 → 3개 테스트가 잡음.
+- `EditFile`·`DropCaches`의 apply는 Task 7·8 전까지 `NotImplemented`.
 
 **Dependencies:** Task 2
 

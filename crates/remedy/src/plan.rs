@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 use doctor::{Finding, Severity};
 use probe::{StaticSnapshot, System};
 
@@ -17,14 +19,16 @@ pub struct Plan {
 }
 
 /// One change. Each step carries the state it expects to find, so apply and
-/// undo can refuse when something changed in between.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// undo can refuse when something changed in between. Stored in the journal,
+/// where it doubles as the backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Step {
     SetGitConfig {
         scope: GitScope,
         /// The repository, for `Local` scope.
         repo: Option<PathBuf>,
-        key: &'static str,
+        key: String,
         from: Option<String>,
         to: String,
     },
@@ -37,7 +41,8 @@ pub enum Step {
     DropCaches,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GitScope {
     System,
     Global,
@@ -193,7 +198,7 @@ mod tests {
                 steps: vec![Step::SetGitConfig {
                     scope: GitScope::Global,
                     repo: None,
-                    key: "core.autocrlf",
+                    key: "core.autocrlf".into(),
                     from: Some("true".into()),
                     to: "input".into(),
                 }],

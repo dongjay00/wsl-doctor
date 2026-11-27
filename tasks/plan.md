@@ -39,7 +39,7 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 
 ### Phase 1: git-autocrlf로 전체 경로 관통
 - [x] Task 2: remedy 골격과 git-autocrlf 계획
-- [ ] Task 3: Executor·Journal과 적용
+- [x] Task 3: Executor·Journal과 적용
 - [ ] Task 4: 되돌리기
 - [ ] Task 5: `wsl-doctor fix` / `undo` CLI
 

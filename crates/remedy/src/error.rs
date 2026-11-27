@@ -1,0 +1,40 @@
+use std::io;
+use std::path::PathBuf;
+
+/// Why `apply` or `undo` stopped. When it stops before a change, nothing was changed.
+#[derive(Debug, thiserror::Error)]
+pub enum RemedyError {
+    /// The current state is not what the plan expected; changing it now would
+    /// overwrite someone else's change.
+    #[error("{what} changed since the plan was made (expected {expected:?}, found {found:?})")]
+    Changed {
+        what: String,
+        expected: Option<String>,
+        found: Option<String>,
+    },
+    /// A previous fix was interrupted; a person must check its state first.
+    #[error(
+        "fix #{id} was interrupted (still pending in the journal); check it before running another"
+    )]
+    Pending { id: u64 },
+    #[error("journal line {line} cannot be read: {reason}")]
+    CorruptJournal { line: usize, reason: String },
+    #[error("cannot write the journal at {path}: {source}")]
+    Journal {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("`{program}` failed with exit code {code:?}")]
+    CommandFailed { program: String, code: Option<i32> },
+    #[error("cannot run `{program}`: {source}")]
+    Spawn {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot read the current state: {0}")]
+    Read(String),
+    #[error("{0} is not implemented yet")]
+    NotImplemented(&'static str),
+}

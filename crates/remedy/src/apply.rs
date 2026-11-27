@@ -1,0 +1,416 @@
+//! Applying a plan: check the current state, record `pending`, change, record the outcome.
+
+use std::path::Path;
+use std::time::Duration;
+
+use probe::System;
+
+use crate::error::RemedyError;
+use crate::exec::Executor;
+use crate::journal::{Event, EventKind, Journal, now};
+use crate::plan::{GitScope, Plan, Step};
+
+/// A fix that was applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub id: u64,
+}
+
+/// Applies `plan`. Order: refuse if a fix is pending → check every step's
+/// current state → record `pending` (the backup) → change → record `applied`
+/// (or `failed`). If anything fails before the change, nothing was changed.
+pub fn apply(
+    plan: &Plan,
+    sys: &System,
+    exec: &dyn Executor,
+    journal: &Journal,
+) -> Result<Applied, RemedyError> {
+    if let Some(id) = journal.pending()? {
+        return Err(RemedyError::Pending { id });
+    }
+    for step in &plan.steps {
+        check_before(step, sys)?;
+    }
+    let id = journal.next_id()?;
+    journal.append(&Event {
+        id,
+        event: EventKind::Pending,
+        time: now(),
+        check_id: Some(plan.check_id.to_owned()),
+        undoable: Some(plan.undoable),
+        steps: plan.steps.clone(),
+    })?;
+    let outcome = plan.steps.iter().try_for_each(|step| change(step, exec));
+    let event = if outcome.is_ok() {
+        EventKind::Applied
+    } else {
+        EventKind::Failed
+    };
+    journal.append(&Event {
+        id,
+        event,
+        time: now(),
+        check_id: None,
+        undoable: None,
+        steps: Vec::new(),
+    })?;
+    outcome.map(|()| Applied { id })
+}
+
+/// Refuses if the current state is not what the step expects to change.
+fn check_before(step: &Step, sys: &System) -> Result<(), RemedyError> {
+    match step {
+        Step::SetGitConfig {
+            scope,
+            repo,
+            key,
+            from,
+            ..
+        } => {
+            let found = current_git_value(sys, *scope, repo.as_deref(), key)?;
+            if found.as_deref() != from.as_deref() {
+                return Err(RemedyError::Changed {
+                    what: format!("git config {key}"),
+                    expected: from.clone(),
+                    found,
+                });
+            }
+            Ok(())
+        }
+        Step::EditFile { .. } => Err(RemedyError::NotImplemented("editing files")),
+        Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
+    }
+}
+
+/// Makes the change for one step.
+fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
+    match step {
+        Step::SetGitConfig {
+            scope,
+            repo,
+            key,
+            to,
+            ..
+        } => run(exec, &git_set_args(*scope, repo.as_deref(), key, to)),
+        Step::EditFile { .. } => Err(RemedyError::NotImplemented("editing files")),
+        Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
+    }
+}
+
+/// `git … config --<scope> <key> <value>`, prefixed with `sudo` for the system scope.
+fn git_set_args(scope: GitScope, repo: Option<&Path>, key: &str, value: &str) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if scope == GitScope::System {
+        args.push("sudo".into());
+    }
+    args.push("git".into());
+    if let (GitScope::Local, Some(repo)) = (scope, repo) {
+        args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
+    }
+    args.extend([
+        "config".into(),
+        scope_flag(scope).into(),
+        key.into(),
+        value.into(),
+    ]);
+    args
+}
+
+fn scope_flag(scope: GitScope) -> &'static str {
+    match scope {
+        GitScope::System => "--system",
+        GitScope::Global => "--global",
+        GitScope::Local => "--local",
+    }
+}
+
+/// Runs `argv[0]` with the rest as arguments; a non-zero exit is an error.
+fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyError> {
+    let (program, args) = argv
+        .split_first()
+        .ok_or(RemedyError::NotImplemented("an empty command"))?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let status = exec
+        .run_interactive(program, &args)
+        .map_err(|source| RemedyError::Spawn {
+            program: program.clone(),
+            source,
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(RemedyError::CommandFailed {
+            program: program.clone(),
+            code: status.code(),
+        })
+    }
+}
+
+/// The current value of a git config key in `scope` (read-only; exit 1 = not set).
+pub(crate) fn current_git_value(
+    sys: &System,
+    scope: GitScope,
+    repo: Option<&Path>,
+    key: &str,
+) -> Result<Option<String>, RemedyError> {
+    let repo_arg = repo.map(|r| r.to_string_lossy().into_owned());
+    let mut args: Vec<&str> = Vec::new();
+    if let (GitScope::Local, Some(repo)) = (scope, repo_arg.as_deref()) {
+        args.extend(["-C", repo]);
+    }
+    args.extend(["config", scope_flag(scope), "--get", key]);
+    let out = sys
+        .runner
+        .run("git", &args, GIT_TIMEOUT)
+        .map_err(|err| RemedyError::Read(err.to_string()))?;
+    match out.status {
+        Some(0) => Ok(Some(out.stdout.trim_end_matches(['\r', '\n']).to_owned())),
+        Some(1) => Ok(None),
+        status => Err(RemedyError::Read(format!(
+            "`git config` exited with {status:?}: {}",
+            out.stderr.trim()
+        ))),
+    }
+}
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::EventKind;
+    use crate::testing::{ExecCall, FakeExecutor};
+    use probe::CommandOutput;
+    use probe::testing::{FakeFs, FakeRunner, fake_system};
+
+    const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
+
+    fn git_plan(scope: GitScope, repo: Option<&str>) -> Plan {
+        Plan {
+            check_id: "git-autocrlf",
+            steps: vec![Step::SetGitConfig {
+                scope,
+                repo: repo.map(Into::into),
+                key: "core.autocrlf".into(),
+                from: Some("true".into()),
+                to: "input".into(),
+            }],
+            needs_sudo: scope == GitScope::System,
+            needs_wsl_restart: false,
+            undoable: true,
+        }
+    }
+
+    fn sys(runner: FakeRunner) -> System {
+        fake_system(FakeFs::new(), runner)
+    }
+
+    fn run(program: &str, args: &[&str]) -> ExecCall {
+        ExecCall::Run {
+            program: program.into(),
+            args: args.iter().map(|a| (*a).into()).collect(),
+        }
+    }
+
+    #[test]
+    fn global_fix_records_pending_then_changes_then_records_applied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let exec = FakeExecutor::new();
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "true\n");
+
+        let applied = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec.calls(),
+            vec![run(
+                "git",
+                &["config", "--global", "core.autocrlf", "input"]
+            )]
+        );
+        let events = journal.events().unwrap();
+        assert_eq!(
+            events.iter().map(|e| (e.id, e.event)).collect::<Vec<_>>(),
+            vec![
+                (applied.id, EventKind::Pending),
+                (applied.id, EventKind::Applied)
+            ]
+        );
+        assert_eq!(
+            events[0].steps,
+            git_plan(GitScope::Global, None).steps,
+            "the backup"
+        );
+        assert_eq!(events[0].check_id.as_deref(), Some("git-autocrlf"));
+    }
+
+    #[test]
+    fn local_and_system_scopes_use_the_right_commands() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let runner = FakeRunner::new()
+            .with_stdout("git -C /repo config --local --get core.autocrlf", "true\n")
+            .with_stdout("git config --system --get core.autocrlf", "true\n");
+
+        let local = FakeExecutor::new();
+        apply(
+            &git_plan(GitScope::Local, Some("/repo")),
+            &sys(runner.clone()),
+            &local,
+            &journal,
+        )
+        .unwrap();
+        let system = FakeExecutor::new();
+        apply(
+            &git_plan(GitScope::System, None),
+            &sys(runner),
+            &system,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(
+            local.calls(),
+            vec![run(
+                "git",
+                &["-C", "/repo", "config", "--local", "core.autocrlf", "input"]
+            )]
+        );
+        assert_eq!(
+            system.calls(),
+            vec![run(
+                "sudo",
+                &["git", "config", "--system", "core.autocrlf", "input"]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_value_changed_since_planning_stops_before_any_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let exec = FakeExecutor::new();
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "false\n");
+
+        let err = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
+        assert!(
+            journal.events().unwrap().is_empty(),
+            "nothing recorded either"
+        );
+    }
+
+    #[test]
+    fn a_value_removed_since_planning_is_also_a_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let exec = FakeExecutor::new();
+        let runner =
+            FakeRunner::new().with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b""));
+
+        let err = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::Changed { found: None, .. }),
+            "{err}"
+        );
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn if_the_journal_cannot_be_written_nothing_is_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let exec = FakeExecutor::new();
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "true\n");
+
+        let result = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        );
+
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(result, Err(RemedyError::Journal { .. })),
+            "{result:?}"
+        );
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn a_pending_fix_blocks_a_new_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        journal
+            .append(&crate::journal::Event {
+                id: 7,
+                event: EventKind::Pending,
+                time: 1,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![],
+            })
+            .unwrap();
+        let exec = FakeExecutor::new();
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "true\n");
+
+        let err = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, RemedyError::Pending { id: 7 }), "{err}");
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn a_failing_command_is_recorded_as_failed_not_left_pending() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let exec = FakeExecutor::exiting_with(1);
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "true\n");
+
+        let err = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::CommandFailed { code: Some(1), .. }),
+            "{err}"
+        );
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Failed));
+        assert_eq!(journal.pending().unwrap(), None);
+    }
+}
