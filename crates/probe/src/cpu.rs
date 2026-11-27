@@ -147,6 +147,14 @@ mod tests {
     }
 
     #[test]
+    fn guest_time_is_not_counted_twice() {
+        // guest/guest_nice (fields 9-10) are already included in user/nice.
+        let sample = parse_cpu_stat("cpu  10 0 5 85 0 0 0 0 7 3\n").unwrap();
+
+        assert_eq!(sample.total, 100);
+    }
+
+    #[test]
     fn old_kernels_with_only_four_fields_parse() {
         let sample = parse_cpu_stat("cpu  10 0 5 85\n").unwrap();
 

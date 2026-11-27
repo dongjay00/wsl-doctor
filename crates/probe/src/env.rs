@@ -71,6 +71,16 @@ mod tests {
     }
 
     #[test]
+    fn empty_distro_name_counts_as_unset() {
+        let sys = FakeFs::new()
+            .with_file(OSRELEASE, "6.18.33.2-microsoft-standard-WSL2\n")
+            .into_system()
+            .with_env(FakeEnv::new().with_var("WSL_DISTRO_NAME", ""));
+
+        assert_eq!(wsl_env(&sys).distro_name, None);
+    }
+
+    #[test]
     fn wsl1_kernel_is_not_wsl2() {
         let sys = FakeFs::new()
             .with_file(OSRELEASE, "4.4.0-19041-Microsoft\n")
