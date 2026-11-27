@@ -137,10 +137,17 @@ Plan: tasks/plan.md
 
 **Estimated scope:** Medium
 
-### Checkpoint A: 수정 1개 왕복
-- [ ] 공통 Verification
-- [ ] **사람 승인 후** 실제 1회: `git config --global core.autocrlf true` → `wsl-doctor fix git-autocrlf` → `wsl-doctor undo` → `git config --global --get core.autocrlf`가 원래대로(미설정). 저널·백업 내용 기록
-- [ ] 사람 리뷰: 미리보기·확인 문구, 저널 모양
+### Checkpoint A: 수정 1개 왕복 ✅ (2026-11-27)
+- [x] 공통 Verification
+- [x] **사람 승인 후** 실제 1회 (spec Success Criteria 10의 git 부분):
+  - 전: `core.autocrlf` 어느 scope에도 없음(exit 1)
+  - 에이전트가 `git config --global core.autocrlf true` → doctor가 Warn으로 감지
+  - **사용자가 자기 터미널에서** `wsl-doctor fix git-autocrlf`(y) → `wsl-doctor undo`(y). 에이전트 셸은 터미널이 아니라 적용이 거부되므로(설계대로) 사람이 실행. `XDG_STATE_HOME`은 scratchpad 임시 폴더
+  - 결과 값: undo 후 `global true`(fix 전 값으로 정확히 복원)
+  - 저널(디렉터리 0700): `1 pending git-autocrlf [set_git_config global core.autocrlf true -> input]` → `1 applied` → `1 undone`
+  - 에이전트가 `git config --global --unset core.autocrlf`로 테스트 전 상태 복원 → 다시 어느 scope에도 없음, doctor Ok
+- [x] 사람 리뷰: 사용자가 실제 미리보기·확인 프롬프트를 보고 진행(추가 지적 없음)
+- 관찰: `journal.jsonl` 파일 권한은 644(디렉터리가 0700이라 다른 사용자는 접근 불가). 파일도 0600으로 만들지는 후속 판단.
 
 ---
 

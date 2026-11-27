@@ -43,10 +43,10 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 - [x] Task 4: 되돌리기
 - [x] Task 5: `wsl-doctor fix` / `undo` CLI
 
-### Checkpoint A: 수정 1개 왕복
-- [ ] 자동 테스트: fake로 fix → undo 왕복이 바이트 단위로 원래와 같음
-- [ ] **사람 승인 후** 이 PC에서 실제 1회: global `core.autocrlf=true`를 임시로 설정 → `fix` → `undo` → 원래 상태(미설정) 확인
-- [ ] 사람 리뷰: 미리보기·확인 문구, 저널 모양
+### Checkpoint A: 수정 1개 왕복 ✅ (2026-11-27)
+- [x] 자동 테스트: fake로 fix → undo 왕복이 바이트 단위로 원래와 같음
+- [x] **사람 승인 후** 이 PC에서 실제 1회: global `core.autocrlf=true`를 임시로 설정 → `fix` → `undo` → 원래 상태(미설정) 확인 (fix·undo는 사용자가 자기 터미널에서 실행)
+- [x] 사람 리뷰: 미리보기·확인 문구, 저널 모양
 
 ### Phase 2: 나머지 수정
 - [ ] Task 6: `.wslconfig` 편집 함수
