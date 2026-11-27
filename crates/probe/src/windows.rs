@@ -39,10 +39,10 @@ fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
     }
     let path = to_wsl_path(sys, &win_path)?;
     if !sys.fs.exists(&path) {
-        return Err(ProbeError::NotApplicable(format!(
-            "Windows profile directory {} does not exist",
-            path.display()
-        )));
+        return Err(ProbeError::UnexpectedOutput {
+            what: "Windows profile directory (missing)",
+            output: path.display().to_string(),
+        });
     }
     Ok(path)
 }
@@ -141,6 +141,8 @@ mod tests {
             panic!("expected Unavailable");
         };
         assert!(reason.contains(PROFILE), "{reason}");
+        assert!(reason.contains("unexpected output"), "{reason}");
+        assert!(reason.contains("missing"), "{reason}");
     }
 
     #[test]
