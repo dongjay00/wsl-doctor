@@ -203,11 +203,18 @@ Plan: tasks/plan.md
 **Description:** `large-cache` → `DropCaches`(`sync` 후 `sudo sysctl vm.drop_caches=1`), `undoable = false`. 적용 후 "reclaim이 꺼져 있는 한 다시 늘어난다" 안내. `plan_undo`는 이 기록을 건너뛰고 그 사실을 알린다.
 
 **Acceptance criteria:**
-- [ ] 계획: needs_sudo, undoable false. fake 실행 기록이 `sync`, `sudo sysctl vm.drop_caches=1` (인자 배열)
-- [ ] undo가 page-cache 기록을 건너뛰고 이전 기록을 대상으로 함, 건너뛴 사실 안내 (Success Criteria 7)
-- [ ] 두 언어 미리보기·안내 문구
+- [x] 계획: needs_sudo, undoable false. fake 실행 기록이 `sync`, `sudo sysctl vm.drop_caches=1` (인자 배열)
+- [x] undo가 page-cache 기록을 건너뛰고 이전 기록을 대상으로 함, 건너뛴 사실 안내 (Success Criteria 7)
+- [x] 두 언어 미리보기·안내 문구
 
-**Verification:** 공통 Verification
+**Verification:** 공통 Verification ✅ (remedy 81, doctor 81, probe 99)
+
+**Status:** ✅ done
+- `sync`가 실패하면 `sysctl`을 실행하지 않음(변이로 확인). WSL 재시작 불필요.
+- 적용 후 "reclaim이 꺼져 있으면 다시 늘어난다 → `wsl-doctor fix wslconfig-memory`" 안내(en/ko). 완료 문구에 undo 안내 없음.
+- 손으로 고친 저널이 DropCaches를 undoable로 적어도 undo는 `CannotUndo`로 거부(아무것도 실행 안 함).
+- undo의 "수정 #N(page-cache)는 되돌릴 수 없어 건너뜁니다" 출력을 CLI 테스트로 고정.
+- 이 PC: `fix page-cache --dry-run`은 고칠 것 없음(캐시 약 26%). 한 번은 interop 멈춤으로 Unknown(exit 2)이 나왔고, 다시 실행하니 정상 — 알려진 3초 제한 동작.
 
 **Dependencies:** Task 5
 

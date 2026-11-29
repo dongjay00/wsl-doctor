@@ -25,6 +25,19 @@ pub fn render_plan(plan: &Plan, lang: Lang) -> String {
     out
 }
 
+/// A line to print after `check_id` was applied, if any.
+pub fn after_apply_note(check_id: &str, lang: Lang) -> Option<&'static str> {
+    match (check_id, lang) {
+        ("page-cache", Lang::En) => Some(
+            "The cache grows back while memory reclaim is disabled; to fix that: wsl-doctor fix wslconfig-memory",
+        ),
+        ("page-cache", Lang::Ko) => Some(
+            "메모리 회수가 꺼져 있으면 캐시는 다시 늘어납니다. 근본적으로 고치려면: wsl-doctor fix wslconfig-memory",
+        ),
+        _ => None,
+    }
+}
+
 /// What `plan` would revert.
 pub fn render_undo_plan(plan: &UndoPlan, lang: Lang) -> String {
     let mut out = String::new();
@@ -212,6 +225,20 @@ mod tests {
         );
 
         assert!(text.contains("/home/user/proj"), "{text}");
+    }
+
+    #[test]
+    fn after_dropping_caches_the_reclaim_fix_is_suggested_in_both_languages() {
+        for lang in [Lang::En, Lang::Ko] {
+            let note = after_apply_note("page-cache", lang).unwrap_or_default();
+            assert!(note.contains("wsl-doctor fix wslconfig-memory"), "{note}");
+        }
+        assert!(
+            after_apply_note("page-cache", Lang::Ko)
+                .unwrap_or_default()
+                .contains("다시")
+        );
+        assert_eq!(after_apply_note("git-autocrlf", Lang::En), None);
     }
 
     #[test]

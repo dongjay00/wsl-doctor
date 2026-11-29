@@ -113,7 +113,7 @@ fn check_still_ours(step: &Step, sys: &System) -> Result<(), RemedyError> {
             }
             Ok(())
         }
-        Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
+        Step::DropCaches => Err(RemedyError::CannotUndo("dropping the page cache")),
     }
 }
 
@@ -140,7 +140,7 @@ fn revert(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
                 source,
             })
         }
-        Step::DropCaches => Err(RemedyError::NotImplemented("undoing a cache drop")),
+        Step::DropCaches => Err(RemedyError::CannotUndo("dropping the page cache")),
     }
 }
 

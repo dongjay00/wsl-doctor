@@ -43,6 +43,8 @@ pub enum RemedyError {
     },
     #[error("there is nothing to undo")]
     NothingToUndo,
+    #[error("{0} cannot be undone")]
+    CannotUndo(&'static str),
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
 }

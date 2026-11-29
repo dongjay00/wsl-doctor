@@ -84,7 +84,7 @@ fn check_before(step: &Step, sys: &System) -> Result<(), RemedyError> {
             }
             Ok(())
         }
-        Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
+        Step::DropCaches => Ok(()), // no earlier state to compare
     }
 }
 
@@ -128,7 +128,14 @@ fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
                     source,
                 })
         }
-        Step::DropCaches => Err(RemedyError::NotImplemented("dropping caches")),
+        Step::DropCaches => {
+            // Write dirty pages first so dropping frees as much as possible.
+            run(exec, &["sync".into()])?;
+            run(
+                exec,
+                &["sudo".into(), "sysctl".into(), "vm.drop_caches=1".into()],
+            )
+        }
     }
 }
 

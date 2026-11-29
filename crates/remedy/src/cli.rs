@@ -12,7 +12,7 @@ use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::Journal;
 use crate::plan::{FixOptions, Refusal, plan};
-use crate::render::{render_plan, render_undo_plan};
+use crate::render::{after_apply_note, render_plan, render_undo_plan};
 use crate::undo::{plan_undo, undo};
 
 /// Where the flow talks to the user.
@@ -141,6 +141,9 @@ fn fix_flow(
     };
     if let Err(err) = apply(&plan, sys, exec, &journal) {
         return failed(term, &err.to_string());
+    }
+    if let Some(note) = after_apply_note(id, lang) {
+        writeln!(term.out, "{note}")?;
     }
     // Fixed means a fresh plan finds nothing to fix.
     let after = recheck();
@@ -499,6 +502,108 @@ mod tests {
             .last()
             .map(|e| e.event);
         assert_eq!(last, Some(EventKind::Applied));
+    }
+
+    /// A 12 GiB system with 6 GiB of cache and reclaim disabled (`large-cache`),
+    /// or 1 GiB after the drop.
+    fn cache_snapshot(cached_gib: u64) -> StaticSnapshot {
+        let mut snap = snapshot(None);
+        if let Probed::Ok(mem) = &mut snap.memory {
+            mem.cached = cached_gib * GIB;
+        }
+        snap.wslconfig = Probed::Ok(Some(WslConfig::parse(
+            "[experimental]\nautoMemoryReclaim=disabled\n",
+        )));
+        snap
+    }
+
+    #[test]
+    fn dropping_caches_reports_success_and_suggests_the_lasting_fix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+        let mut out = Vec::new();
+        let mut input = "y\n".as_bytes();
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+        };
+        let req = FixRequest {
+            check_id: "page-cache",
+            options: FixOptions::default(),
+            dry_run: false,
+        };
+        let sys = fake_system(FakeFs::new(), FakeRunner::new());
+
+        let code = run_fix(
+            &req,
+            &cache_snapshot(6),
+            &sys,
+            &exec,
+            tmp.path(),
+            &|| cache_snapshot(1),
+            &mut term,
+        );
+
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(code, EXIT_OK, "{out}");
+        assert_eq!(exec.calls().len(), 2);
+        assert!(out.contains("Done: page-cache is fixed."), "{out}");
+        assert!(
+            !out.contains("wsl-doctor undo"),
+            "it cannot be undone: {out}"
+        );
+        assert!(out.contains("wsl-doctor fix wslconfig-memory"), "{out}");
+    }
+
+    #[test]
+    fn undo_says_which_newer_fixes_it_skips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        crate::apply::apply(
+            &plan(
+                "git-autocrlf",
+                &snapshot(Some("true")),
+                &git_sys(Some("true")),
+                &FixOptions::default(),
+            )
+            .unwrap(),
+            &git_sys(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        crate::apply::apply(
+            &plan(
+                "page-cache",
+                &cache_snapshot(6),
+                &git_sys(None),
+                &FixOptions::default(),
+            )
+            .unwrap(),
+            &git_sys(None),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+
+        let r = undo_run(
+            true,
+            "",
+            tmp.path(),
+            &git_sys(Some("input")),
+            &FakeExecutor::new(),
+        );
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert!(
+            r.out
+                .contains("Skipping fix #2 (page-cache): it cannot be undone."),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("git-autocrlf"), "{}", r.out);
     }
 
     #[test]

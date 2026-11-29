@@ -51,7 +51,7 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 ### Phase 2: 나머지 수정
 - [x] Task 6: `.wslconfig` 편집 함수
 - [x] Task 7: wslconfig-memory 수정
-- [ ] Task 8: page-cache 수정
+- [x] Task 8: page-cache 수정
 
 ### Checkpoint B: 수정 3종
 - [ ] Success Criteria 1–8 충족

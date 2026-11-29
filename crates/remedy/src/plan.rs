@@ -106,9 +106,7 @@ pub fn plan(
         ("wslconfig-memory", outcome @ ("reclaim-disabled" | "no-memory-limit")) => {
             fixes::wslconfig_memory::plan(outcome, snapshot, sys, options)
         }
-        ("page-cache", "large-cache") => Err(Refusal::NotSupported(format!(
-            "the `{check_id}` fix is not implemented yet"
-        ))),
+        ("page-cache", "large-cache") => Ok(fixes::page_cache::plan()),
         _ => Err(Refusal::NothingToFix),
     }
 }
