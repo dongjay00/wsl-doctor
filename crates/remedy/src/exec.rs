@@ -1,6 +1,6 @@
 //! Every change remedy makes to the system goes through [`Executor`].
 
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 
@@ -26,7 +26,14 @@ impl Executor for RealExecutor {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let tmp = dir.join(format!(".{name}.wsl-doctor-tmp"));
-        std::fs::write(&tmp, contents)?;
+        // Flush the data before the rename so a crash cannot leave the new name
+        // pointing at an empty file.
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(contents.as_bytes())
+            .and_then(|()| file.sync_all())
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })?;
         std::fs::rename(&tmp, path).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
@@ -38,5 +45,84 @@ impl Executor for RealExecutor {
 
     fn run_interactive(&self, program: &str, args: &[&str]) -> io::Result<ExitStatus> {
         Command::new(program).args(args).status()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn an_atomic_write_creates_then_replaces_the_file_byte_for_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+
+        RealExecutor
+            .write_file_atomic(&path, "[wsl2]\r\nmemory=8GB\r\n")
+            .unwrap();
+        RealExecutor
+            .write_file_atomic(&path, "\u{feff}[wsl2]\r\nmemory=4GB\r\n")
+            .unwrap();
+
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            "\u{feff}[wsl2]\r\nmemory=4GB\r\n".as_bytes()
+        );
+        assert_eq!(
+            entries(tmp.path()),
+            vec![".wslconfig"],
+            "no temporary file is left"
+        );
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_the_target_alone_and_no_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("taken");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("inside"), "keep").unwrap();
+
+        let r = RealExecutor.write_file_atomic(&target, "new");
+
+        assert!(r.is_err());
+        assert_eq!(
+            std::fs::read_to_string(target.join("inside")).unwrap(),
+            "keep"
+        );
+        assert_eq!(entries(tmp.path()), vec!["taken"]);
+    }
+
+    #[test]
+    fn remove_deletes_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+        std::fs::write(&path, "x").unwrap();
+
+        RealExecutor.remove_file(&path).unwrap();
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn commands_get_their_arguments_verbatim_without_a_shell() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A shell would expand `$HOME`, split on the space and stop at `;`.
+        let name = tmp.path().join("a;$HOME b");
+
+        let status = RealExecutor
+            .run_interactive("touch", &[name.to_str().unwrap()])
+            .unwrap();
+
+        assert!(status.success());
+        assert_eq!(entries(tmp.path()), vec!["a;$HOME b"]);
     }
 }

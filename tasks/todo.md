@@ -223,8 +223,9 @@ Plan: tasks/plan.md
 **Estimated scope:** Small–Medium
 
 ### Checkpoint B: 수정 3종
-- [ ] Success Criteria 1–8
-- [ ] 이 PC에서 `fix wslconfig-memory --dry-run`, `fix page-cache --dry-run` (고칠 것 없음 안내 예상) 확인
+- [x] Success Criteria 1–8 (테스트 대응: 1 plan/wslconfig_edit/fixes, 2 `adding_a_section_to_the_real_file_…`, 3 cli dry-run·거절·터미널 아님, 4 `if_the_journal_cannot_be_written_nothing_is_changed`, 5 undo·wslconfig_memory 왕복, 6 `…changed…` 3종, 7 undo 건너뛰기·빈 저널, 8 plan Unknown·Ok·vhdx-bloat·mnt-c-repo)
+  - 점검 중 발견: 계획의 "원자적 쓰기를 Linux 임시 디렉터리로 테스트"가 빠져 있었음 → `RealExecutor` 테스트 4개 추가(생성·교체 바이트 일치, rename 실패 시 대상 유지·임시 파일 없음, 삭제, 셸 없이 인자 그대로). rename 전 `sync_all` 추가.
+- [x] 이 PC에서 `fix wslconfig-memory --dry-run`, `fix page-cache --dry-run`, `fix git-autocrlf --dry-run` → 모두 고칠 것 없음(0), `fix vhdx-bloat` → 거부(2), `undo --dry-run` → 되돌릴 것 없음(0). `.wslconfig` sha256 그대로, state 디렉터리 비어 있음.
 - [ ] drvfs(`/mnt/c`) 원자적 쓰기 실제 확인 여부 결정
 - [ ] 사람 리뷰
 
