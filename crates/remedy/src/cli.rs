@@ -658,12 +658,23 @@ mod tests {
     }
 
     fn undo_run(dry_run: bool, answer: &str, dir: &Path, sys: &System, exec: &FakeExecutor) -> Run {
+        undo_run_in(true, dry_run, answer, dir, sys, exec)
+    }
+
+    fn undo_run_in(
+        interactive: bool,
+        dry_run: bool,
+        answer: &str,
+        dir: &Path,
+        sys: &System,
+        exec: &FakeExecutor,
+    ) -> Run {
         let mut out = Vec::new();
         let mut input = answer.as_bytes();
         let mut term = Terminal {
             out: &mut out,
             input: &mut input,
-            interactive: true,
+            interactive,
             lang: Lang::En,
         };
         let code = run_undo(dry_run, sys, exec, dir, &mut term);
@@ -719,6 +730,40 @@ mod tests {
         let r = undo_run(false, "y\n", tmp.path(), &git_sys(Some("input")), &exec);
         assert_eq!(r.code, EXIT_OK, "{}", r.out);
         assert_eq!(exec.calls().len(), 1);
+    }
+
+    #[test]
+    fn undo_without_a_terminal_changes_nothing_even_with_a_yes() {
+        let tmp = tempfile::tempdir().unwrap();
+        fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            Some("input"),
+        );
+        let exec = FakeExecutor::new();
+
+        let r = undo_run_in(
+            false,
+            false,
+            "y\n",
+            tmp.path(),
+            &git_sys(Some("input")),
+            &exec,
+        );
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+        assert!(r.out.contains("needs a terminal"), "{}", r.out);
+        assert!(exec.calls().is_empty());
+        let last = Journal::at(tmp.path())
+            .events()
+            .unwrap()
+            .last()
+            .map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Applied), "no `undone` was recorded");
     }
 
     #[test]
