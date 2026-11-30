@@ -53,13 +53,14 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 - [x] Task 7: wslconfig-memory 수정
 - [x] Task 8: page-cache 수정
 
-### Checkpoint B: 수정 3종
-- [ ] Success Criteria 1–8 충족
-- [ ] 이 PC에서 `fix wslconfig-memory --dry-run`, `fix page-cache --dry-run` 확인 (실제 적용 안 함)
-- [ ] 사람 리뷰
+### Checkpoint B: 수정 3종 ✅ (2026-11-30)
+- [x] Success Criteria 1–8 충족
+- [x] 이 PC에서 `fix wslconfig-memory --dry-run`, `fix page-cache --dry-run` 확인 (실제 적용 안 함)
+- [x] drvfs 원자적 쓰기 1회 확인 (`crates/remedy/tests/drvfs.rs`)
+- [x] 사람 리뷰
 
 ### Phase 3: 마무리
-- [ ] Task 9: 남은 성공 기준, 실제 시스템 dry-run 테스트, README
+- [x] Task 9: 남은 성공 기준, 실제 시스템 dry-run 테스트, README
 
 ### Checkpoint C: remedy 완료
 - [ ] Success Criteria 1–11

@@ -227,7 +227,7 @@ Plan: tasks/plan.md
   - 점검 중 발견: 계획의 "원자적 쓰기를 Linux 임시 디렉터리로 테스트"가 빠져 있었음 → `RealExecutor` 테스트 4개 추가(생성·교체 바이트 일치, rename 실패 시 대상 유지·임시 파일 없음, 삭제, 셸 없이 인자 그대로). rename 전 `sync_all` 추가.
 - [x] 이 PC에서 `fix wslconfig-memory --dry-run`, `fix page-cache --dry-run`, `fix git-autocrlf --dry-run` → 모두 고칠 것 없음(0), `fix vhdx-bloat` → 거부(2), `undo --dry-run` → 되돌릴 것 없음(0). `.wslconfig` sha256 그대로, state 디렉터리 비어 있음.
 - [x] drvfs(`/mnt/c`) 원자적 쓰기 실제 확인 여부 결정 → 사용자 결정: 확인. `crates/remedy/tests/drvfs.rs`(ignored) 1회 실행 통과(2026-11-30): %TEMP% 아래 새 폴더에서 BOM·CRLF 파일 생성·교체가 바이트 단위로 일치, 임시 파일 안 남음, 삭제·폴더 정리 확인. `.wslconfig` sha256 그대로.
-- [ ] 사람 리뷰
+- [x] 사람 리뷰 (2026-11-30 승인)
 
 ---
 
@@ -238,13 +238,19 @@ Plan: tasks/plan.md
 **Description:** `sh -c` 없음 확인(Success Criteria 9), 실제 시스템 `#[ignore]` 테스트는 `--dry-run`만, README에 `fix`/`undo` 사용법·안전 장치·되돌리기 한계 추가. Checkpoint A의 실제 왕복 기록을 Success Criteria 10으로 정리.
 
 **Acceptance criteria:**
-- [ ] `grep -rn '"sh"\|"-c"\|"bash"' crates/remedy/src crates/wsl-doctor/src` 0건 (테스트 제외)
-- [ ] 실제 시스템 dry-run 테스트 통과, 실제 파일 변경 없음(테스트 전후 `.wslconfig`·git 설정 비교)
-- [ ] README 갱신, 라이브러리 코드 `unwrap`/`expect` 없음 (Success Criteria 11)
+- [x] `grep -rn '"sh"\|"-c"\|"bash"' crates/remedy/src crates/wsl-doctor/src` 0건 (테스트 제외)
+- [x] 실제 시스템 dry-run 테스트 통과, 실제 파일 변경 없음(테스트 전후 `.wslconfig`·git 설정 비교)
+- [x] README 갱신, 라이브러리 코드 `unwrap`/`expect` 없음 (Success Criteria 11 — workspace lint + clippy `-D warnings` 통과)
 
 **Verification:**
-- [ ] 공통 Verification
-- [ ] `cargo test --workspace --no-fail-fast -- --ignored --test-threads=1`
+- [x] 공통 Verification (remedy 85, doctor 81, probe 99)
+- [x] `cargo test --workspace --no-fail-fast -- --ignored --test-threads=1` — 처음 두 번은 interop 멈춤으로 Windows 쪽 테스트가 실패(`interop_latency.py`: cmd.exe 140회 중 2회 10초). 세 번째 실행에서 probe 11, drvfs 1, real_system 9 모두 통과. 전후 `.wslconfig`·`~/.gitconfig` sha256 같음.
+
+**Status:** ✅ done
+- 새 실제 시스템 테스트: 수정 3종 + `--memory 4GB` + `undo`의 `--dry-run`이 파일을 바꾸지 않고 state를 만들지 않음, 터미널 없이 `y`를 넣어도 바뀌지 않음.
+- 테스트 설계 수정: 비교할 경로를 테스트마다 한 번만 조회(전후에 따로 조회하면 interop 멈춤 한쪽만 걸려 목록이 달라짐). 프로필을 못 읽으면 "rerun once"로 실패.
+- Success Criteria 10 기록: `fix git-autocrlf --dry-run` 고칠 것 없음(0). global `core.autocrlf=true` 임시 설정 → 사용자가 자기 터미널에서 `fix`(y) → `undo`(y) → 저널 pending→applied→undone, 값 `true` 복원 → `--unset`으로 원래(미설정) 상태 확인 (2026-11-27, Checkpoint A). `.wslconfig`는 `--dry-run`만, 바이트 그대로.
+- 관찰(바꾸지 않음): 점검 결과가 ok일 때 `fix wslconfig-memory --memory 4GB`는 "고칠 것 없음"이며 `--memory`를 무시한다. spec대로(수정은 발견된 문제만 고침)지만, 이미 정한 상한을 바꾸는 용도로 오해할 수 있다 → `/review`에서 판단.
 
 **Dependencies:** Task 7, Task 8
 

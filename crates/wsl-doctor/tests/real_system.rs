@@ -127,3 +127,89 @@ fn undo_with_an_empty_journal_says_so_and_creates_no_state() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("Nothing to undo"));
     assert!(!tmp.path().join("wsl-doctor").exists());
 }
+
+/// Everything a fix could change on this machine: `.wslconfig` and the git
+/// config files that hold `core.autocrlf`. Looked up once per test, so an
+/// interop stall cannot change the list between "before" and "after".
+fn changeable_paths() -> Vec<String> {
+    let home = std::env::var("HOME").unwrap();
+    let profile = match probe::windows_profile(&probe::System::real()) {
+        probe::Probed::Ok(p) => p,
+        probe::Probed::Unavailable { reason } => {
+            panic!("Windows profile unavailable ({reason}); an interop stall? rerun once")
+        }
+    };
+    vec![
+        format!("{home}/.gitconfig"),
+        format!("{home}/.config/git/config"),
+        "/etc/gitconfig".to_owned(),
+        profile.join(".wslconfig").to_string_lossy().into_owned(),
+    ]
+}
+
+/// The raw bytes of each path (`None`: missing).
+fn contents(paths: &[String]) -> Vec<Option<Vec<u8>>> {
+    paths.iter().map(|p| std::fs::read(p).ok()).collect()
+}
+
+#[test]
+#[ignore = "runs the real binary against this machine (read-only)"]
+fn every_fix_dry_run_changes_no_file_and_creates_no_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = changeable_paths();
+    let before = contents(&paths);
+
+    for args in [
+        &["fix", "git-autocrlf", "--dry-run"][..],
+        &["fix", "page-cache", "--dry-run"],
+        &["fix", "wslconfig-memory", "--dry-run"],
+        &["fix", "wslconfig-memory", "--dry-run", "--memory", "4GB"],
+        &["undo", "--dry-run"],
+    ] {
+        let out = run_piped(args, tmp.path());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        // 0: nothing to fix, or a preview. 2 only if the state could not be read
+        // (an interop stall); never a change.
+        assert!(
+            matches!(out.status.code(), Some(0 | 2)),
+            "{args:?}: {stdout}"
+        );
+        if out.status.code() == Some(0) && stdout.contains("will:") {
+            assert!(
+                stdout.contains("Dry run: nothing was changed."),
+                "{args:?}: {stdout}"
+            );
+        }
+    }
+
+    assert_eq!(contents(&paths), before);
+    assert!(!tmp.path().join("wsl-doctor").exists());
+}
+
+#[test]
+#[ignore = "runs the real binary against this machine (read-only)"]
+fn without_a_terminal_a_fix_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = changeable_paths();
+    let before = contents(&paths);
+
+    // stdin is a pipe, so even an answer of "y" is not taken as confirmation.
+    let out = Command::new(BIN)
+        .args(["fix", "wslconfig-memory", "--memory", "4GB"])
+        .env("XDG_STATE_HOME", tmp.path())
+        .env("LANG", "C.UTF-8")
+        .env_remove("LC_ALL")
+        .stdin(Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(b"y\n")?;
+            child.wait_with_output()
+        })
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(matches!(out.status.code(), Some(0 | 2)), "{stdout}");
+    assert_eq!(contents(&paths), before);
+    assert!(!tmp.path().join("wsl-doctor").exists());
+}

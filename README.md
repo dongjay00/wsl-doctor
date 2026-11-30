@@ -1,6 +1,6 @@
 # wsl-doctor
 
-Diagnose common WSL2 problems from inside WSL — and, in later versions, fix them safely.
+Diagnose common WSL2 problems from inside WSL, and fix some of them safely.
 
 ```
 $ wsl-doctor check
@@ -16,9 +16,9 @@ OK      git-autocrlf      core.autocrlf is not set to true.
 1 warning, 0 info, 0 unknown, 4 ok
 ```
 
-Status: **V1 in progress.** `check` works; `fix`/`undo` (module `remedy`) and the live TUI (module `cockpit`) are not built yet. The `wsl-doctor fix …` commands shown in `action:` lines do not exist yet.
+Status: **V1 in progress.** `check`, `fix` and `undo` work; the live TUI (module `cockpit`) is not built yet.
 
-`wsl-doctor` only reads your system. It never changes files or settings.
+`check` only reads your system. `fix` changes something only after showing exactly what it will do and getting a `y` from you in a terminal; `undo` reverts the last fix.
 
 ## Install
 
@@ -34,9 +34,45 @@ Or run without installing: `cargo run -p wsl-doctor -- check`.
 ## Usage
 
 ```
-wsl-doctor check          # human-readable report
-wsl-doctor check --json   # machine-readable report
+wsl-doctor check                                   # human-readable report
+wsl-doctor check --json                            # machine-readable report
+wsl-doctor fix <check> --dry-run                   # show what a fix would change
+wsl-doctor fix <check>                             # preview, ask [y/N], then apply
+wsl-doctor fix wslconfig-memory --memory 8GB       # set a memory limit you choose
+wsl-doctor undo [--dry-run]                        # revert the most recent fix
 ```
+
+### Fixing
+
+```
+$ wsl-doctor fix wslconfig-memory
+Fix wslconfig-memory will:
+  - edit /mnt/c/Users/you/.wslconfig
+      - autoMemoryReclaim=disabled
+      + autoMemoryReclaim=gradual
+  It takes effect after `wsl --shutdown` is run from Windows.
+  This can be undone with `wsl-doctor undo`.
+Apply? [y/N]
+```
+
+| Check | What `fix` does | Undo |
+|---|---|---|
+| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`) | Restores the old value |
+| `wslconfig-memory` | Edits `.wslconfig` from inside WSL: `[experimental] autoMemoryReclaim=gradual`, and/or `[wsl2] memory=<--memory>` (required when no limit is set; a positive whole number with `MB` or `GB`). Only the target lines change; BOM and CRLF are kept. You run `wsl --shutdown` from Windows yourself. | Restores the file byte for byte, or removes it if the fix created it |
+| `page-cache` | `sync`, then `sudo sysctl vm.drop_caches=1`. The cache grows back while reclaim is disabled; the lasting fix is `wslconfig-memory`. | Cannot be undone (nothing to restore); `undo` skips it and says so |
+
+`fix` works only on a current Warn or Info finding; for `ok`, it says there is nothing to fix. `mnt-c-repo`, `vhdx-bloat` and Unknown findings are refused with the reason.
+
+Safety:
+- Nothing changes without a terminal and an explicit `y` (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
+- Before changing anything, `fix` records the old state in a journal at `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/`; directory `0700`, file `0600`). If that write fails, nothing is changed.
+- Right before applying, and again before undoing, the current state is compared with what was planned (or what the fix wrote). If anything changed in between — you edited `.wslconfig`, or set the git value yourself — it stops and changes nothing.
+- Files are written to a temporary file in the same directory and renamed into place. Commands run as argument lists, never through a shell. `wsl-doctor` never runs `wsl --shutdown`, touches the VHD, or needs Windows administrator rights.
+- If a fix was interrupted, the journal shows it as pending, and `fix`/`undo` refuse to run until you check it.
+
+`undo` reverts only the most recent fix that has not been undone yet, one at a time.
+
+`fix`/`undo` exit codes: `0` done (or nothing to fix/undo), `1` you declined, `2` refused or failed.
 
 ### Language
 
@@ -48,7 +84,7 @@ LANG=ko_KR.UTF-8 wsl-doctor check
 
 `--json` output never depends on the language.
 
-### Exit codes
+### Exit codes (`check`)
 
 | Code | Meaning |
 |---|---|
@@ -60,7 +96,7 @@ If stdout is closed before the program starts (`>&-`), output is discarded and t
 
 ## Checks
 
-| Check | Warns when | Fix (`wsl-doctor fix`, planned) |
+| Check | Warns when | Fix (`wsl-doctor fix`) |
 |---|---|---|
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`), where file access from WSL2 is slow. Outside a repository it is only Info. | — (moving a repository is your call) |
 | `page-cache` | Page cache is ≥ 30% of WSL memory **and** `autoMemoryReclaim` is `disabled`, so Windows cannot get that memory back. | Free the cache from inside WSL |
@@ -105,14 +141,17 @@ The project is a Cargo workspace:
 |---|---|
 | `crates/probe` | Reads the system (`/proc`, statvfs, git, `.wslconfig`, the Windows registry via PowerShell). Read-only; all access goes through injectable traits so tests use fakes. |
 | `crates/doctor` | The checks — pure functions of a probe snapshot — plus English/Korean text and JSON rendering. |
+| `crates/remedy` | Plans, applies and undoes fixes, and keeps the journal. Every change goes through an `Executor` trait, so tests use a fake and never touch the system. |
 | `crates/wsl-doctor` | The binary. |
 
 ```
 cargo test --workspace                                      # unit tests (no real system access)
-cargo test --workspace -- --ignored --test-threads=1        # read-only tests against this machine
+cargo test --workspace -- --ignored --test-threads=1        # tests against this machine (fix/undo only as --dry-run or without a terminal)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
+
+The ignored tests include `crates/remedy/tests/drvfs.rs`, which writes and removes a file in a new folder under the Windows `%TEMP%` (never `.wslconfig`).
 
 Real-system tests can fail with a `timeout` reason during an interop stall; rerun once, and if they still time out, run `python3 -I scripts/interop_latency.py` to confirm it is the environment.
 
