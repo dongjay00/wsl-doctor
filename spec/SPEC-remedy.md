@@ -78,7 +78,7 @@ pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: 
 // 끊긴(pending) 수정의 판정. 없으면 None. 판정할 수 없으면 RemedyError::Unresolved (리뷰 R1)
 // Resolution { id, check_id, record: EventKind::Applied | EventKind::Failed }
 pub fn plan_resolve(journal: &Journal, sys: &probe::System) -> Result<Option<Resolution>, RemedyError>;
-pub fn resolve(resolution: &Resolution, journal: &Journal) -> Result<(), RemedyError>; // 판정대로 이벤트 하나를 추가
+pub fn resolve(resolution: &Resolution, sys: &probe::System, journal: &Journal) -> Result<(), RemedyError>; // 다시 판정해 같을 때만 이벤트 하나를 추가, 다르면 JudgmentChanged
 
 /// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.
 pub trait Executor {
@@ -101,6 +101,8 @@ pub trait Executor {
   - 모든 step이 쓴 내용(`to`/`after`) 그대로 → 적용됐다. `applied`로 기록할지 묻는다(이후 `undo` 가능).
   - 그 밖(일부만 바뀜, 그 사이 다른 값, 읽을 수 없음) → 기록하지 않고 거부한다. 수정 번호와 저널 경로를 알리고, 사람이 확인하게 한다.
   - 묻는 방식은 다른 변경과 같다: 터미널 + `y`. `--dry-run`이면 판정만 보여주고 기록하지 않는다. 기록한 뒤에는 원래 명령을 이어 하지 않고 다시 실행하라고 안내한다(종료 코드 0).
+  - `y`를 받은 뒤 기록 직전에 다시 판정한다(재검토 2026-11-30). 그 사이 상태나 저널이 바뀌었으면(예: 다른 터미널에서 같은 수정이 끝남) 기록하지 않고 다시 실행하라고 알린다.
+  - 이 판정은 `fix --dry-run`에서도 먼저 하므로, 저널이 깨져 있으면 미리보기 대신 저널 경로와 함께 실패한다(종료 코드 2).
 - 저널에 읽을 수 없는 줄이 있으면 오류와 함께 저널 경로를 보여준다(추측해서 고치지 않는다).
 - `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌린다. `undoable = false`인 기록(`page-cache`)은 건너뛰고 그 이전 것을 대상으로 한다.
 - **되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인한다.** 파일 내용이나 git 값이 그 사이 바뀌었으면 되돌리지 않고 멈춘다(사용자의 다른 변경을 덮어쓰지 않기 위해).
@@ -162,7 +164,7 @@ if current.as_deref() != step.before.as_deref() {
 9. 모든 명령 실행이 인자 배열이다(`sh -c` 없음, `grep`으로 확인).
 10. 이 PC에서 사람 승인 후 수동으로: `wsl-doctor fix git-autocrlf --dry-run`(고칠 것 없음), 임시로 만든 `core.autocrlf=true`(global) → `fix` → `undo` 왕복, `.wslconfig`는 **`--dry-run`만**(실제 파일은 바꾸지 않음) — 결과를 기록한다.
 11. clippy 경고 0, fmt 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
-12. 끊긴 수정: 바꾸기 전 상태 그대로면 `failed`, 쓴 내용 그대로면 `applied`로 (확인 후) 기록하고, 그 밖이면 기록 없이 거부하며 저널 경로를 보여준다. 터미널 없음·거절·`--dry-run`이면 저널이 바뀌지 않는다. `Executor` 호출은 어느 경우에도 0회다.
+12. 끊긴 수정: 바꾸기 전 상태 그대로면 `failed`, 쓴 내용 그대로면 `applied`로 (확인 후) 기록하고, 그 밖이면 기록 없이 거부하며 저널 경로를 보여준다. 터미널 없음·거절·`--dry-run`·확인 사이 상태 변화면 저널이 바뀌지 않는다. `Executor` 호출은 어느 경우에도 0회다.
 
 ## Out of Scope (Deferred)
 - vhdx 축소·sparse 전환 — 문서화된 방법 없음(`sparseVhd`는 새 VHD에만 적용). V2에서 Microsoft 문서가 생기면 재검토
