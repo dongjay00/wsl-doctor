@@ -4,6 +4,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+use doctor::Severity;
 use doctor::render::{Lang, escape_control};
 use probe::{StaticSnapshot, System};
 
@@ -11,7 +12,7 @@ use crate::apply::apply;
 use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::Journal;
-use crate::plan::{FixOptions, Refusal, plan};
+use crate::plan::{FixOptions, Refusal, finding, plan};
 use crate::render::{after_apply_note, render_plan, render_undo_plan};
 use crate::undo::{plan_undo, undo};
 
@@ -145,9 +146,14 @@ fn fix_flow(
     if let Some(note) = after_apply_note(id, lang) {
         writeln!(term.out, "{note}")?;
     }
-    // Fixed means a fresh plan finds nothing to fix.
-    let after = recheck();
-    if plan_for_recheck(id, &after, sys) {
+    // Fixed means the outcome we fixed is gone. Another finding of the same
+    // check may remain (e.g. reclaim is fixed but no memory limit is set).
+    let fixed_outcome = finding(id, snapshot).map(|f| f.outcome);
+    let after = finding(id, &recheck());
+    let fixed = after
+        .as_ref()
+        .is_some_and(|f| f.severity != Severity::Unknown && Some(f.outcome) != fixed_outcome);
+    if fixed {
         let done = if plan.undoable {
             match lang {
                 Lang::En => format!("Done: {id} is fixed. Undo with `wsl-doctor undo`."),
@@ -160,6 +166,16 @@ fn fix_flow(
             }
         };
         writeln!(term.out, "{done}")?;
+        if let Some(rest) = after.filter(|f| f.severity != Severity::Ok) {
+            let outcome = rest.outcome;
+            let msg = match lang {
+                Lang::En => format!("{id} still reports `{outcome}`; see `wsl-doctor check`."),
+                Lang::Ko => format!(
+                    "{id}에 `{outcome}`이(가) 남아 있습니다. `wsl-doctor check`로 확인하세요."
+                ),
+            };
+            writeln!(term.out, "{msg}")?;
+        }
         Ok(EXIT_OK)
     } else {
         let msg = match lang {
@@ -173,13 +189,6 @@ fn fix_flow(
         writeln!(term.out, "{msg}")?;
         Ok(EXIT_FAILED)
     }
-}
-
-fn plan_for_recheck(id: &str, snapshot: &StaticSnapshot, sys: &System) -> bool {
-    matches!(
-        plan(id, snapshot, sys, &FixOptions::default()),
-        Err(Refusal::NothingToFix)
-    )
 }
 
 fn refused(term: &mut Terminal<'_>, id: &str, refusal: &Refusal) -> io::Result<i32> {
@@ -555,6 +564,93 @@ mod tests {
             "it cannot be undone: {out}"
         );
         assert!(out.contains("wsl-doctor fix wslconfig-memory"), "{out}");
+    }
+
+    #[test]
+    fn fixing_reclaim_is_a_success_even_if_no_memory_limit_remains() {
+        const PATH: &str = "/mnt/c/Users/user/.wslconfig";
+        const BEFORE: &str = "[experimental]\r\nautoMemoryReclaim=disabled\r\n";
+        const AFTER: &str = "[experimental]\r\nautoMemoryReclaim=gradual\r\n";
+        let with_config = |text: &str| {
+            let mut snap = snapshot(None);
+            snap.wslconfig = Probed::Ok(Some(WslConfig::parse(text)));
+            snap
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+        let mut out = Vec::new();
+        let mut input = "y\n".as_bytes();
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+        };
+        let req = FixRequest {
+            check_id: "wslconfig-memory",
+            options: FixOptions::default(),
+            dry_run: false,
+        };
+        let sys = fake_system(FakeFs::new().with_file(PATH, BEFORE), FakeRunner::new());
+
+        let code = run_fix(
+            &req,
+            &with_config(BEFORE),
+            &sys,
+            &exec,
+            tmp.path(),
+            &|| with_config(AFTER),
+            &mut term,
+        );
+
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(code, EXIT_OK, "{out}");
+        assert_eq!(exec.calls().len(), 1);
+        assert!(out.contains("Done: wslconfig-memory is fixed."), "{out}");
+        assert!(
+            out.contains("no-memory-limit"),
+            "the remaining finding is named: {out}"
+        );
+    }
+
+    #[test]
+    fn a_recheck_that_cannot_judge_is_not_called_fixed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exec = FakeExecutor::new();
+        let mut out = Vec::new();
+        let mut input = "y\n".as_bytes();
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+        };
+        let req = FixRequest {
+            check_id: "git-autocrlf",
+            options: FixOptions::default(),
+            dry_run: false,
+        };
+        let unknown = || {
+            let mut snap = snapshot(None);
+            snap.git = Probed::Unavailable {
+                reason: "timeout".into(),
+            };
+            snap
+        };
+
+        let code = run_fix(
+            &req,
+            &snapshot(Some("true")),
+            &git_sys(Some("true")),
+            &exec,
+            tmp.path(),
+            &unknown,
+            &mut term,
+        );
+
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(code, EXIT_FAILED, "{out}");
+        assert!(!out.contains("is fixed"), "{out}");
     }
 
     #[test]
