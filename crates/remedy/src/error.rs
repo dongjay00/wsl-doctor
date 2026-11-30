@@ -28,6 +28,12 @@ pub enum RemedyError {
         reason: String,
         journal: PathBuf,
     },
+    /// The state or the journal changed between judging an interrupted fix
+    /// and recording it (another wsl-doctor may be running that fix).
+    #[error(
+        "fix #{id} changed while you were being asked; nothing was recorded. Run the command again"
+    )]
+    JudgmentChanged { id: u64 },
     #[error("journal line {line} cannot be read: {reason}")]
     CorruptJournal { line: usize, reason: String },
     #[error("cannot write the journal at {path}: {source}")]

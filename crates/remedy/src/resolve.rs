@@ -6,7 +6,7 @@ use probe::System;
 
 use crate::apply::check_before;
 use crate::error::RemedyError;
-use crate::journal::{Event, EventKind, Journal, now};
+use crate::journal::{Event, EventKind, Journal, now, pending_in};
 use crate::plan::Step;
 use crate::undo::check_still_ours;
 
@@ -22,10 +22,10 @@ pub struct Resolution {
 /// Judges the interrupted fix, if there is one. `Unresolved` if its state is
 /// neither all-before nor all-after.
 pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution>, RemedyError> {
-    let Some(id) = journal.pending()? else {
+    let events = journal.events()?;
+    let Some(id) = pending_in(&events) else {
         return Ok(None);
     };
-    let events = journal.events()?;
     let Some(fix) = events
         .iter()
         .find(|e| e.id == id && e.event == EventKind::Pending)
@@ -58,8 +58,17 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
     }))
 }
 
-/// Records the judgment as one event.
-pub fn resolve(resolution: &Resolution, journal: &Journal) -> Result<(), RemedyError> {
+/// Records the judgment as one event, after judging again: if the state or the
+/// journal changed since `resolution` was made (for example while the user was
+/// asked), nothing is recorded.
+pub fn resolve(
+    resolution: &Resolution,
+    sys: &System,
+    journal: &Journal,
+) -> Result<(), RemedyError> {
+    if plan_resolve(journal, sys)?.as_ref() != Some(resolution) {
+        return Err(RemedyError::JudgmentChanged { id: resolution.id });
+    }
     journal.append(&Event {
         id: resolution.id,
         event: resolution.record,
@@ -140,10 +149,9 @@ mod tests {
     fn an_unchanged_state_is_recorded_as_failed() {
         let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
 
-        let r = plan_resolve(&journal, &sys(Some("true"), None))
-            .unwrap()
-            .unwrap();
-        resolve(&r, &journal).unwrap();
+        let now = sys(Some("true"), None);
+        let r = plan_resolve(&journal, &now).unwrap().unwrap();
+        resolve(&r, &now, &journal).unwrap();
 
         assert_eq!(
             (r.id, r.record, r.check_id.as_str()),
@@ -160,10 +168,9 @@ mod tests {
     fn a_fully_applied_state_is_recorded_as_applied_and_can_then_be_undone() {
         let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
 
-        let r = plan_resolve(&journal, &sys(Some("input"), None))
-            .unwrap()
-            .unwrap();
-        resolve(&r, &journal).unwrap();
+        let now = sys(Some("input"), None);
+        let r = plan_resolve(&journal, &now).unwrap().unwrap();
+        resolve(&r, &now, &journal).unwrap();
 
         assert_eq!(r.record, EventKind::Applied);
         assert_eq!(plan_undo(&journal).unwrap().id, 1);
@@ -215,5 +222,117 @@ mod tests {
         let r = plan_resolve(&journal, &sys(None, None)).unwrap().unwrap();
 
         assert_eq!(r.record, EventKind::Failed);
+    }
+
+    #[test]
+    fn a_half_written_fix_is_not_guessed() {
+        let edit = Step::EditFile {
+            path: PATH.into(),
+            before: None,
+            after: "[wsl2]\r\nmemory=8GB\r\n".into(),
+        };
+        let (_tmp, journal) = interrupted("mixed", true, vec![git_step(), edit]);
+
+        // The git value is as written, the file is still missing.
+        let git_only = plan_resolve(&journal, &sys(Some("input"), None));
+        // The file is as written, the git value is still as before.
+        let file_only = plan_resolve(
+            &journal,
+            &sys(Some("true"), Some("[wsl2]\r\nmemory=8GB\r\n")),
+        );
+
+        assert!(
+            matches!(git_only, Err(RemedyError::Unresolved { .. })),
+            "{git_only:?}"
+        );
+        assert!(
+            matches!(file_only, Err(RemedyError::Unresolved { .. })),
+            "{file_only:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_interrupted_fix_is_judged_not_an_earlier_one() {
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
+        let done = |id, event, check_id: Option<&str>, steps| Event {
+            id,
+            event,
+            time: 1,
+            check_id: check_id.map(Into::into),
+            undoable: Some(true),
+            steps,
+        };
+        journal
+            .append(&done(1, EventKind::Applied, None, vec![]))
+            .unwrap();
+        let edit = Step::EditFile {
+            path: PATH.into(),
+            before: None,
+            after: "[wsl2]\r\nmemory=8GB\r\n".into(),
+        };
+        journal
+            .append(&done(
+                2,
+                EventKind::Pending,
+                Some("wslconfig-memory"),
+                vec![edit],
+            ))
+            .unwrap();
+
+        // Fix #1 is as it wrote it; fix #2's file was never created.
+        let r = plan_resolve(&journal, &sys(Some("input"), None))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            (r.id, r.record, r.check_id.as_str()),
+            (2, EventKind::Failed, "wslconfig-memory")
+        );
+    }
+
+    #[test]
+    fn the_judgment_is_made_again_before_it_is_recorded() {
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
+        let r = plan_resolve(&journal, &sys(Some("true"), None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.record, EventKind::Failed);
+
+        // While the user was asked, the fix finished elsewhere (value written).
+        let changed = resolve(&r, &sys(Some("input"), None), &journal);
+
+        assert!(
+            matches!(changed, Err(RemedyError::JudgmentChanged { id: 1 })),
+            "{changed:?}"
+        );
+        assert_eq!(journal.pending().unwrap(), Some(1), "nothing was recorded");
+    }
+
+    #[test]
+    fn a_fix_recorded_elsewhere_meanwhile_is_not_recorded_again() {
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
+        let r = plan_resolve(&journal, &sys(Some("true"), None))
+            .unwrap()
+            .unwrap();
+        // Another wsl-doctor finished the fix and recorded it.
+        journal
+            .append(&Event {
+                id: 1,
+                event: EventKind::Applied,
+                time: 2,
+                check_id: None,
+                undoable: None,
+                steps: vec![],
+            })
+            .unwrap();
+
+        let r2 = resolve(&r, &sys(Some("input"), None), &journal);
+
+        assert!(
+            matches!(r2, Err(RemedyError::JudgmentChanged { id: 1 })),
+            "{r2:?}"
+        );
+        assert_eq!(journal.events().unwrap().len(), 2);
+        assert_eq!(plan_undo(&journal).unwrap().id, 1, "still undoable");
     }
 }

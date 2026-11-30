@@ -131,15 +131,7 @@ impl Journal {
 
     /// The id of a fix whose last event is `pending`, if any.
     pub fn pending(&self) -> Result<Option<u64>, RemedyError> {
-        let events = self.events()?;
-        let mut last: std::collections::BTreeMap<u64, EventKind> = Default::default();
-        for e in &events {
-            last.insert(e.id, e.event);
-        }
-        Ok(last
-            .into_iter()
-            .find(|(_, kind)| *kind == EventKind::Pending)
-            .map(|(id, _)| id))
+        Ok(pending_in(&self.events()?))
     }
 
     /// The next unused id.
@@ -157,6 +149,17 @@ pub(crate) fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// The fix in `events` whose last event is `pending`, if any.
+pub(crate) fn pending_in(events: &[Event]) -> Option<u64> {
+    let mut last: std::collections::BTreeMap<u64, EventKind> = Default::default();
+    for e in events {
+        last.insert(e.id, e.event);
+    }
+    last.into_iter()
+        .find(|(_, kind)| *kind == EventKind::Pending)
+        .map(|(id, _)| id)
 }
 
 #[cfg(test)]

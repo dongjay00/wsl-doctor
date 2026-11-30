@@ -226,7 +226,7 @@ fn interrupted(
     let (id, check) = (resolution.id, escape_control(&resolution.check_id));
     let applied = resolution.record == EventKind::Applied;
     let (state, record) = match (lang, applied) {
-        (Lang::En, false) => ("nothing it would change was changed", "failed"),
+        (Lang::En, false) => ("it has not changed anything yet", "failed"),
         (Lang::En, true) => ("everything it would change is as it wrote it", "applied"),
         (Lang::Ko, false) => ("바꾸려던 것이 하나도 바뀌지 않았습니다", "failed"),
         (Lang::Ko, true) => ("바꾸려던 것이 모두 쓴 그대로입니다", "applied"),
@@ -276,7 +276,7 @@ fn interrupted(
         )?;
         return Ok(Some(EXIT_DECLINED));
     }
-    if let Err(err) = resolve(&resolution, &journal) {
+    if let Err(err) = resolve(&resolution, sys, &journal) {
         return failed(term, &err.to_string()).map(Some);
     }
     let done = match lang {
@@ -898,13 +898,18 @@ mod tests {
 
     /// A journal in `dir` whose git-autocrlf fix #1 (true -> input) was interrupted.
     fn interrupted_fix(dir: &Path) {
+        interrupted_fix_named(dir, "git-autocrlf");
+    }
+
+    /// Same, recorded under `check_id` (a hand-edited journal may hold anything).
+    fn interrupted_fix_named(dir: &Path, check_id: &str) {
         Journal::open(dir)
             .unwrap()
             .append(&crate::journal::Event {
                 id: 1,
                 event: EventKind::Pending,
                 time: 1,
-                check_id: Some("git-autocrlf".into()),
+                check_id: Some(check_id.into()),
                 undoable: Some(true),
                 steps: vec![crate::plan::Step::SetGitConfig {
                     scope: crate::plan::GitScope::Global,
@@ -1017,6 +1022,49 @@ mod tests {
             r.out
         );
         assert_eq!(last_event(tmp.path()), Some(EventKind::Pending));
+    }
+
+    #[test]
+    fn a_resolution_that_cannot_be_written_is_not_reported_as_recorded() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix(tmp.path());
+        let file = tmp.path().join("journal.jsonl");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o400)).unwrap();
+
+        let r = fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            None,
+        );
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+        assert!(r.out.contains("cannot write the journal"), "{}", r.out);
+        assert!(!r.out.contains("Recorded fix"), "{}", r.out);
+        assert_eq!(last_event(tmp.path()), Some(EventKind::Pending));
+    }
+
+    #[test]
+    fn the_check_id_of_an_interrupted_fix_is_escaped() {
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix_named(tmp.path(), "git\u{1b}[31m");
+
+        let r = fix(
+            "git-autocrlf",
+            true,
+            "",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            None,
+        );
+
+        assert!(r.out.contains("was interrupted"), "{}", r.out);
+        assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
     }
 
     #[test]
