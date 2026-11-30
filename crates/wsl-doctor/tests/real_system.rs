@@ -187,19 +187,31 @@ fn every_fix_dry_run_changes_no_file_and_creates_no_state() {
 }
 
 #[test]
-#[ignore = "runs the real binary against this machine (read-only)"]
+#[ignore = "runs the real binary and real git, on a git config it creates"]
 fn without_a_terminal_a_fix_changes_nothing() {
+    // State the test controls: a global git config with autocrlf=true, so the
+    // fix is planned and reaches the confirmation step. The real git config and
+    // .wslconfig are never involved.
     let tmp = tempfile::tempdir().unwrap();
-    let paths = changeable_paths();
-    let before = contents(&paths);
+    let gitconfig = tmp.path().join("gitconfig");
+    let original = "[core]\n\tautocrlf = true\n";
+    std::fs::write(&gitconfig, original).unwrap();
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let state = tmp.path().join("state");
 
     // stdin is a pipe, so even an answer of "y" is not taken as confirmation.
     let out = Command::new(BIN)
-        .args(["fix", "wslconfig-memory", "--memory", "4GB"])
-        .env("XDG_STATE_HOME", tmp.path())
+        .args(["fix", "git-autocrlf"])
+        .current_dir(&cwd)
+        .env("GIT_CONFIG_GLOBAL", &gitconfig)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CEILING_DIRECTORIES", tmp.path())
+        .env("XDG_STATE_HOME", &state)
         .env("LANG", "C.UTF-8")
         .env_remove("LC_ALL")
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped()) // `spawn` does not capture output by default
         .spawn()
         .and_then(|mut child| {
             use std::io::Write;
@@ -209,7 +221,12 @@ fn without_a_terminal_a_fix_changes_nothing() {
         .unwrap();
 
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(matches!(out.status.code(), Some(0 | 2)), "{stdout}");
-    assert_eq!(contents(&paths), before);
-    assert!(!tmp.path().join("wsl-doctor").exists());
+    assert!(
+        stdout.contains("Fix git-autocrlf will:"),
+        "the fix was planned: {stdout}"
+    );
+    assert!(stdout.contains("confirmation needs a terminal"), "{stdout}");
+    assert_eq!(out.status.code(), Some(2), "{stdout}");
+    assert_eq!(std::fs::read_to_string(&gitconfig).unwrap(), original);
+    assert!(!state.exists(), "no journal was written");
 }
