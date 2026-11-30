@@ -1,14 +1,14 @@
 //! `wsl-doctor` — diagnose common WSL2 problems and fix some of them.
 //!
 //! Thin binary: parse arguments, collect a snapshot from the real system, then
-//! hand off to `doctor` (check) or `remedy` (fix, undo). All logic lives in the
-//! `probe`, `doctor` and `remedy` crates.
+//! hand off to `doctor` (check), `remedy` (fix, undo) or, with no arguments on
+//! a terminal, `cockpit` (the TUI). All logic lives in the library crates.
 
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use doctor::render::{Lang, render_json, render_text};
 use remedy::cli::{FixRequest, Terminal, run_fix, run_undo};
 use remedy::{FixOptions, RealExecutor, state_dir};
@@ -17,10 +17,11 @@ use remedy::{FixOptions, RealExecutor, state_dir};
 const EXIT_FAILURE: u8 = 2;
 
 #[derive(Parser)]
-#[command(name = "wsl-doctor", version, about, arg_required_else_help = true)]
+#[command(name = "wsl-doctor", version, about)]
 struct Cli {
+    /// Without a command, the TUI starts (on a terminal only).
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -53,13 +54,27 @@ enum Command {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Command::Check { json } => check(json),
-        Command::Fix {
+        None => tui(),
+        Some(Command::Check { json }) => check(json),
+        Some(Command::Fix {
             check_id,
             dry_run,
             memory,
-        } => fix(&check_id, dry_run, memory),
-        Command::Undo { dry_run } => undo(dry_run),
+        }) => fix(&check_id, dry_run, memory),
+        Some(Command::Undo { dry_run }) => undo(dry_run),
+    }
+}
+
+/// The TUI needs a terminal on both ends; otherwise show the help instead.
+fn tui() -> ExitCode {
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        let help = Cli::command().render_help();
+        let _ = writeln!(std::io::stderr(), "{help}");
+        return ExitCode::from(EXIT_FAILURE);
+    }
+    match cockpit::run(lang()) {
+        Ok(code) => exit(code),
+        Err(err) => fail(&format!("the terminal UI failed: {err}")),
     }
 }
 

@@ -1,0 +1,119 @@
+//! The frame around every tab: title and tabs on top, key hints at the bottom.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Paragraph, Wrap};
+
+use super::MIN_SIZE;
+use crate::app::{App, Tab};
+use crate::text;
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    if area.width < MIN_SIZE.0 || area.height < MIN_SIZE.1 {
+        frame.render_widget(
+            Paragraph::new(text::too_small(app.lang)).wrap(Wrap { trim: true }),
+            area,
+        );
+        return;
+    }
+    let [top, body, bottom] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    frame.render_widget(tabs_line(app), top);
+    draw_body(frame, app, body);
+    frame.render_widget(
+        Line::from(format!(" {}", text::key_hints(app.lang))),
+        bottom,
+    );
+}
+
+fn tabs_line(app: &App) -> Line<'static> {
+    let tab = |n: u8, tab: Tab, name: &str| {
+        if app.tab == tab {
+            Span::styled(
+                format!("[{n} {name}]"),
+                Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED),
+            )
+        } else {
+            Span::raw(format!(" {n} {name} "))
+        }
+    };
+    Line::from(vec![
+        Span::styled(
+            " wsl-doctor ",
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        tab(1, Tab::Live, text::tab_live(app.lang)),
+        Span::raw(" "),
+        tab(2, Tab::Doctor, text::tab_doctor(app.lang)),
+    ])
+}
+
+fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
+    let title = match app.tab {
+        Tab::Live => text::tab_live(app.lang),
+        Tab::Doctor => text::tab_doctor(app.lang),
+    };
+    frame.render_widget(Block::bordered().title(format!(" {title} ")), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use doctor::render::Lang;
+
+    use super::*;
+    use crate::view::testing::render;
+
+    #[test]
+    fn the_live_tab_frame_in_english() {
+        insta::assert_snapshot!(render(&App::new(Lang::En), 80, 24).backend());
+    }
+
+    #[test]
+    fn the_doctor_tab_frame_in_korean() {
+        let mut app = App::new(Lang::Ko);
+        app.tab = Tab::Doctor;
+
+        insta::assert_snapshot!(render(&app, 80, 24).backend());
+    }
+
+    #[test]
+    fn a_small_terminal_shows_only_a_notice() {
+        for (w, h) in [(59, 16), (60, 15)] {
+            for lang in Lang::ALL {
+                let terminal = render(&App::new(lang), w, h);
+                let shown = terminal.backend().to_string();
+                let first = shown.lines().next().unwrap_or_default();
+                assert!(
+                    first.contains(&text::too_small(lang).chars().take(10).collect::<String>()),
+                    "{w}x{h} {lang:?}: {shown}"
+                );
+                assert!(!shown.contains("wsl-doctor"), "{w}x{h}: {shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_minimum_size_shows_the_full_screen() {
+        let shown = render(&App::new(Lang::En), 60, 16).backend().to_string();
+
+        assert!(shown.contains("wsl-doctor"), "{shown}");
+        assert!(!shown.contains("too small"), "{shown}");
+    }
+
+    #[test]
+    fn the_too_small_notice_in_both_languages() {
+        insta::assert_snapshot!(format!(
+            "{}\n{}",
+            render(&App::new(Lang::En), 40, 10).backend(),
+            render(&App::new(Lang::Ko), 40, 10).backend()
+        ));
+    }
+}

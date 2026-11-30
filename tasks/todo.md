@@ -43,15 +43,23 @@ Plan: tasks/plan.md
 **Description:** `crates/cockpit` crate(ratatui 0.30, crossterm 0.29)를 만들고, 인자 없는 `wsl-doctor`가 터미널이면 빈 탭 화면(윗줄 탭, 아랫줄 키 안내)을 띄우게 한다. `q`/`Esc`/`Ctrl-C`로 종료, 탭 전환, 60×16 미만 안내. 터미널 복구(guard + panic hook)와 `Screen` trait을 여기서 만든다.
 
 **Acceptance criteria:**
-- [ ] `App` + `update(&mut App, Event) -> Vec<Effect>`: 탭 키(`1`/`2`/`Tab`/`Shift-Tab`), 종료 키 → `Quit` (단위 테스트)
-- [ ] `draw`: 탭 표시, 키 안내, 60×16 미만 "너무 작음" — en/ko `TestBackend` 스냅샷 (SC 7 일부)
-- [ ] 바이너리: 인자 없음 + stdin·stdout 터미널 → `cockpit::run`, 아니면 도움말(stderr) + 2. `check`/`fix`/`undo` 기존 테스트 그대로 (SC 1)
-- [ ] 정상 종료·오류 반환·패닉 모두 터미널 복구: guard/hook 경로를 fake `Screen`으로 테스트 (SC 6)
+- [x] `App` + `update(&mut App, Event) -> Vec<Effect>`: 탭 키(`1`/`2`/`Tab`/`Shift-Tab`), 종료 키 → `Quit` (단위 테스트)
+- [x] `draw`: 탭 표시, 키 안내, 60×16 미만 "너무 작음" — en/ko `TestBackend` 스냅샷 (SC 7 일부)
+- [x] 바이너리: 인자 없음 + stdin·stdout 터미널 → `cockpit::run`, 아니면 도움말(stderr) + 2. `check`/`fix`/`undo` 기존 테스트 그대로 (SC 1)
+- [x] 정상 종료·오류 반환·패닉 모두 터미널 복구: guard/hook 경로를 fake `Screen`으로 테스트 (SC 6)
 
 **Verification:**
-- [ ] 공통 Verification
-- [ ] 실제: `wsl-doctor < /dev/null` → 종료 코드 2, `wsl-doctor | cat` → 2
-- [ ] 수동: `wsl-doctor` 띄우고 `q` → 터미널 정상(`stty -a`로 raw 아님 확인)
+- [x] 공통 Verification
+- [x] 실제: `wsl-doctor < /dev/null` → 종료 코드 2, `wsl-doctor | cat` → 2
+- [x] 수동: `wsl-doctor` 띄우고 `q` → 터미널 정상(`stty -a`로 raw 아님 확인)
+
+**Status:** ✅ done
+- crossterm은 ratatui 0.30.2가 다시 내보내는 `ratatui::crossterm`(0.29.0)을 쓴다 — 버전이 하나로 고정되고 직접 의존성이 필요 없다.
+- 시작은 `ratatui::try_init`(raw 모드, 대체 화면, 복구 panic hook), 끝은 `Restore` guard(Drop → `Screen::suspend`). 초기화가 중간에 실패해도 `ratatui::restore`.
+- 테스트: app 5, 키 해석 1, 루프 2, 복구(정상·오류·패닉) 1, 화면 스냅샷 3 + 크기 경계 2 (cockpit 14). 바이너리: 터미널 없음 → 도움말 + 2, stdin만 pty(`script`) → 도움말 + 2, `#[ignore]` pty에서 TUI 시작 → `q` → 0, 대체 화면 진입·나감 각 1회.
+- 변이: Restore Drop 무력화, 터미널 확인 제거, stdout 확인 제거 → 모두 잡힘(마지막은 pty 테스트를 추가해서).
+- 실제: `< /dev/null` → 2, `| cat` → 2, pty에서 `q` 후 `stty -a`에 `icanon`·`echo`(raw 해제 확인).
+- 교훈: 변이 실험 뒤에는 바이너리를 다시 빌드한다(마지막 변이 빌드가 target에 남아 있었다).
 
 **Dependencies:** None (T1과 독립)
 

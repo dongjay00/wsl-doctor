@@ -1,0 +1,26 @@
+---
+source: crates/cockpit/src/view/chrome.rs
+assertion_line: 113
+expression: "format!(\"{}\\n{}\", render(&App::new(Lang::En), 40, 10).backend(),\nrender(&App::new(Lang::Ko), 40, 10).backend())"
+---
+"The terminal is too small (at least     "
+"60x16).                                 "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+
+"터미널이 너무 작습니다 (최소 60x16).    " Hidden by multi-width symbols: [(1, " "), (3, " "), (5, " "), (7, " "), (10, " "), (12, " "), (15, " "), (17, " "), (19, " "), (21, " "), (25, " "), (27, " ")]
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "

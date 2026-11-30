@@ -8,6 +8,7 @@ description = "Diagnose and fix common WSL2 problems"
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
+cockpit = { path = "../cockpit" }
 doctor = { path = "../doctor" }
 probe = { path = "../probe" }
 remedy = { path = "../remedy" }

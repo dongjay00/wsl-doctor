@@ -1,0 +1,18 @@
+[package]
+name = "cockpit"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Terminal UI for wsl-doctor: live resources and checks with fixes"
+
+[dependencies]
+doctor = { path = "../doctor" }
+probe = { path = "../probe" }
+ratatui = "0.30"
+
+[dev-dependencies]
+insta = "1.49"
+
+[lints]
+workspace = true
