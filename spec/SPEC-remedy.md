@@ -75,6 +75,10 @@ pub fn apply(plan: &Plan, sys: &probe::System, exec: &dyn Executor, journal: &Jo
 // 되돌릴 것이 없으면 RemedyError::NothingToUndo, pending이면 Pending, 저널이 깨졌으면 CorruptJournal (Task 4)
 pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError>;
 pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
+// 끊긴(pending) 수정의 판정. 없으면 None. 판정할 수 없으면 RemedyError::Unresolved (리뷰 R1)
+// Resolution { id, check_id, record: EventKind::Applied | EventKind::Failed }
+pub fn plan_resolve(journal: &Journal, sys: &probe::System) -> Result<Option<Resolution>, RemedyError>;
+pub fn resolve(resolution: &Resolution, journal: &Journal) -> Result<(), RemedyError>; // 판정대로 이벤트 하나를 추가
 
 /// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.
 pub trait Executor {
@@ -92,7 +96,12 @@ pub trait Executor {
   - `journal.jsonl` — 추가만 하는 이벤트 로그. 한 줄에 이벤트 하나: `pending`(steps 포함) → `applied` / `failed` → `undone`. 한 수정의 현재 상태는 그 id의 마지막 이벤트다.
   - **백업은 `pending` 이벤트 안의 steps다.** 각 Step이 바꾸기 전 상태(`from`, `before`)와 쓸 내용(`to`, `after`)을 들고 있으므로 별도 백업 파일을 두지 않는다(Task 3 결정: 저장 위치가 하나라 백업과 기록이 어긋날 수 없다).
 - **`pending` 이벤트가 디스크에 저장된 뒤에만 적용한다.** 저장이 실패하면 아무것도 바꾸지 않는다.
-- 마지막 이벤트가 `pending`인 수정이 있으면(적용 도중 끊김) 새 수정과 되돌리기를 모두 거부하고 그 사실을 알린다. 사람이 상태를 확인한 뒤 정리한다.
+- 마지막 이벤트가 `pending`인 수정이 있으면(적용 도중 끊김 — 예: sudo 비밀번호 프롬프트에서 Ctrl-C) 새 수정과 되돌리기를 하지 않는다. 대신 `fix`/`undo`는 먼저 그 수정의 현재 상태를 다시 읽어 판정한다(`/review` R1, 2026-11-30 결정):
+  - `DropCaches`를 뺀 모든 step이 바꾸기 전 상태(`from`/`before`) 그대로 → 적용되지 않았다. `failed`로 기록할지 묻는다. `DropCaches`만 있는 수정도 되돌릴 상태가 없으므로 같다.
+  - 모든 step이 쓴 내용(`to`/`after`) 그대로 → 적용됐다. `applied`로 기록할지 묻는다(이후 `undo` 가능).
+  - 그 밖(일부만 바뀜, 그 사이 다른 값, 읽을 수 없음) → 기록하지 않고 거부한다. 수정 번호와 저널 경로를 알리고, 사람이 확인하게 한다.
+  - 묻는 방식은 다른 변경과 같다: 터미널 + `y`. `--dry-run`이면 판정만 보여주고 기록하지 않는다. 기록한 뒤에는 원래 명령을 이어 하지 않고 다시 실행하라고 안내한다(종료 코드 0).
+- 저널에 읽을 수 없는 줄이 있으면 오류와 함께 저널 경로를 보여준다(추측해서 고치지 않는다).
 - `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌린다. `undoable = false`인 기록(`page-cache`)은 건너뛰고 그 이전 것을 대상으로 한다.
 - **되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인한다.** 파일 내용이나 git 값이 그 사이 바뀌었으면 되돌리지 않고 멈춘다(사용자의 다른 변경을 덮어쓰지 않기 위해).
 
@@ -153,6 +162,7 @@ if current.as_deref() != step.before.as_deref() {
 9. 모든 명령 실행이 인자 배열이다(`sh -c` 없음, `grep`으로 확인).
 10. 이 PC에서 사람 승인 후 수동으로: `wsl-doctor fix git-autocrlf --dry-run`(고칠 것 없음), 임시로 만든 `core.autocrlf=true`(global) → `fix` → `undo` 왕복, `.wslconfig`는 **`--dry-run`만**(실제 파일은 바꾸지 않음) — 결과를 기록한다.
 11. clippy 경고 0, fmt 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
+12. 끊긴 수정: 바꾸기 전 상태 그대로면 `failed`, 쓴 내용 그대로면 `applied`로 (확인 후) 기록하고, 그 밖이면 기록 없이 거부하며 저널 경로를 보여준다. 터미널 없음·거절·`--dry-run`이면 저널이 바뀌지 않는다. `Executor` 호출은 어느 경우에도 0회다.
 
 ## Out of Scope (Deferred)
 - vhdx 축소·sparse 전환 — 문서화된 방법 없음(`sparseVhd`는 새 VHD에만 적용). V2에서 Microsoft 문서가 생기면 재검토
