@@ -31,7 +31,7 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 ## Task List
 
 ### Phase 0: doctor 공개 함수
-- [ ] Task 1: `finding_text` / `summary_line` 공개
+- [x] Task 1: `finding_text` / `summary_line` 공개
 
 ### Phase 1: 뜨고 닫히는 TUI
 - [ ] Task 2: cockpit 골격과 터미널 복구

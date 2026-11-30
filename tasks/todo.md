@@ -19,12 +19,14 @@ Plan: tasks/plan.md
 **Description:** `render_text` 안의 "한 결과의 문구 채우기"(요약·근거·조치, Unknown 이유)와 요약 줄을 공개 함수로 꺼내고, `render_text`가 그것을 쓰게 한다. cockpit Doctor 탭이 `check`와 같은 문구를 쓰기 위해서다.
 
 **Acceptance criteria:**
-- [ ] `pub struct FindingText { summary, evidence: Option, action: Option }`, `pub fn finding_text(&Finding, Lang) -> FindingText`, `pub fn summary_line(&Report, Lang) -> String` (spec "doctor에 필요한 것")
-- [ ] Unknown → summary가 "could not check: <reason>"(이스케이프됨), 카탈로그에 없는 outcome → summary = outcome
-- [ ] 기존 `check` 텍스트 스냅샷이 바이트 단위로 그대로 (SC 9)
+- [x] `pub struct FindingText { summary, evidence: Option, action: Option }`, `pub fn finding_text(&Finding, Lang) -> FindingText`, `pub fn summary_line(&Report, Lang) -> String` (spec "doctor에 필요한 것")
+- [x] Unknown → summary가 "could not check: <reason>"(이스케이프됨), 카탈로그에 없는 outcome → summary = outcome
+- [x] 기존 `check` 텍스트 스냅샷이 바이트 단위로 그대로 (SC 9)
 
 **Verification:**
-- [ ] 공통 Verification, 새 함수 단위 테스트(en/ko, Unknown, 근거 없는 메시지)
+- [x] 공통 Verification, 새 함수 단위 테스트(en/ko, Unknown, 근거 없는 메시지)
+
+**Status:** ✅ done — `render_text`가 `finding_text`/`summary_line`을 쓰도록 바꿈. 기존 en/ko 텍스트 스냅샷 변화 없음. 테스트 4개 추가(doctor 85).
 
 **Dependencies:** None
 

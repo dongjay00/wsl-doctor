@@ -30,15 +30,54 @@ pub fn render_text(report: &Report, lang: Lang) -> String {
         }
     }
     out.push('\n');
-    out.push_str(&summary_line(
+    out.push_str(&summary_line(report, lang));
+    out.push('\n');
+    out
+}
+
+/// One finding's text for people, with `{key}` placeholders filled in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindingText {
+    pub summary: String,
+    pub evidence: Option<String>,
+    pub action: Option<String>,
+}
+
+/// The text `render_text` shows for `finding`: for Unknown, the escaped reason
+/// as the summary; without a catalog entry, the raw outcome.
+pub fn finding_text(finding: &Finding, lang: Lang) -> FindingText {
+    if finding.severity == Severity::Unknown {
+        let reason = finding.unknown_reason.as_deref().unwrap_or("");
+        return FindingText {
+            summary: unknown_text(reason, lang),
+            evidence: None,
+            action: None,
+        };
+    }
+    match message(finding.check_id, finding.outcome, lang) {
+        Some(msg) => FindingText {
+            summary: fill(msg.summary, finding),
+            evidence: msg.evidence.map(|e| fill(e, finding)),
+            action: msg.action.map(|a| fill(a, finding)),
+        },
+        // No catalog entry: show the raw outcome rather than nothing (or a panic).
+        None => FindingText {
+            summary: finding.outcome.to_owned(),
+            evidence: None,
+            action: None,
+        },
+    }
+}
+
+/// `1 warning, 0 info, 0 unknown, 4 ok` (or Korean): the last line of `render_text`.
+pub fn summary_line(report: &Report, lang: Lang) -> String {
+    summary_counts(
         report.count(Severity::Warn),
         report.count(Severity::Info),
         report.count(Severity::Unknown),
         report.count(Severity::Ok),
         lang,
-    ));
-    out.push('\n');
-    out
+    )
 }
 
 const INDENT: &str = "        ";
@@ -51,33 +90,17 @@ fn render_finding(out: &mut String, finding: &Finding, lang: Lang) {
         Severity::Unknown => "UNKNOWN",
     };
     let head = format!("{label:<8}{:<18}", finding.check_id);
-    if finding.severity == Severity::Unknown {
-        let reason = finding.unknown_reason.as_deref().unwrap_or("");
-        out.push_str(&format!("{head}{}\n", unknown_text(reason, lang)));
-        return;
+    let text = finding_text(finding, lang);
+    out.push_str(&format!("{head}{}\n", text.summary));
+    let (evidence_label, action_label) = match lang {
+        Lang::En => ("evidence: ", "action:   "),
+        Lang::Ko => ("근거: ", "조치: "),
+    };
+    if let Some(evidence) = text.evidence {
+        out.push_str(&format!("{INDENT}{evidence_label}{evidence}\n"));
     }
-    match message(finding.check_id, finding.outcome, lang) {
-        Some(msg) => {
-            out.push_str(&format!("{head}{}\n", fill(msg.summary, finding)));
-            let (evidence_label, action_label) = match lang {
-                Lang::En => ("evidence: ", "action:   "),
-                Lang::Ko => ("근거: ", "조치: "),
-            };
-            if let Some(evidence) = msg.evidence {
-                out.push_str(&format!(
-                    "{INDENT}{evidence_label}{}\n",
-                    fill(evidence, finding)
-                ));
-            }
-            if let Some(action) = msg.action {
-                out.push_str(&format!(
-                    "{INDENT}{action_label}{}\n",
-                    fill(action, finding)
-                ));
-            }
-        }
-        // No catalog entry: show the raw outcome rather than nothing (or a panic).
-        None => out.push_str(&format!("{head}{}\n", finding.outcome)),
+    if let Some(action) = text.action {
+        out.push_str(&format!("{INDENT}{action_label}{action}\n"));
     }
 }
 
@@ -138,7 +161,7 @@ fn unknown_text(reason: &str, lang: Lang) -> String {
     }
 }
 
-fn summary_line(warn: usize, info: usize, unknown: usize, ok: usize, lang: Lang) -> String {
+fn summary_counts(warn: usize, info: usize, unknown: usize, ok: usize, lang: Lang) -> String {
     match lang {
         Lang::En => {
             let warnings = if warn == 1 { "warning" } else { "warnings" };
@@ -300,5 +323,64 @@ mod tests {
 
         assert!(text.contains("no-such-check"), "{text}");
         assert!(text.contains("odd"), "{text}");
+    }
+
+    #[test]
+    fn finding_text_fills_the_summary_evidence_and_action() {
+        let warn = &sample_report().findings[3];
+
+        let en = finding_text(warn, Lang::En);
+        let ko = finding_text(warn, Lang::Ko);
+
+        let msg = message("git-autocrlf", "autocrlf-true", Lang::En).unwrap();
+        assert_eq!(en.summary, fill(msg.summary, warn));
+        assert_eq!(en.evidence, msg.evidence.map(|e| fill(e, warn)));
+        assert_eq!(en.action, msg.action.map(|a| fill(a, warn)));
+        assert!(
+            en.evidence
+                .as_deref()
+                .unwrap()
+                .contains("file:/home/user/.gitconfig")
+        );
+        assert_ne!(ko.summary, en.summary);
+    }
+
+    #[test]
+    fn finding_text_of_an_unknown_is_the_escaped_reason() {
+        let finding = Finding::unknown("vhdx-bloat", "timeout\n\x1b[31m");
+
+        let en = finding_text(&finding, Lang::En);
+        let ko = finding_text(&finding, Lang::Ko);
+
+        assert_eq!(en.summary, r"could not check: timeout\n\x1b[31m");
+        assert_eq!(ko.summary, r"확인할 수 없음: timeout\n\x1b[31m");
+        assert_eq!((en.evidence, en.action), (None, None));
+    }
+
+    #[test]
+    fn finding_text_without_a_catalog_entry_is_the_outcome() {
+        let finding = Finding::new("no-such-check", Severity::Info).outcome("odd");
+
+        let text = finding_text(&finding, Lang::En);
+
+        assert_eq!(text.summary, "odd");
+        assert_eq!((text.evidence, text.action), (None, None));
+    }
+
+    #[test]
+    fn summary_line_of_a_report_matches_the_text_output() {
+        let report = sample_report();
+
+        for lang in Lang::ALL {
+            let text = render_text(&report, lang);
+            assert_eq!(
+                text.lines().last(),
+                Some(summary_line(&report, lang).as_str())
+            );
+        }
+        assert_eq!(
+            summary_line(&report, Lang::En),
+            "1 warning, 1 info, 1 unknown, 1 ok"
+        );
     }
 }

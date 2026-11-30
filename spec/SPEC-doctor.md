@@ -103,6 +103,9 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message>;
 pub fn format_value(value: &EvidenceValue) -> String;   // 사람용 표기 (GiB, %, x). 제어 문자는 보이는 표기로 바꾼다
 pub fn escape_control(text: &str) -> Cow<'_, str>;      // 시스템에서 온 텍스트의 제어 문자를 \n, \x1b 같은 표기로 (remedy 미리보기도 사용)
 pub fn render_text(report: &Report, lang: Lang) -> String;
+pub struct FindingText { pub summary: String, pub evidence: Option<String>, pub action: Option<String> } // cockpit Task 1
+pub fn finding_text(finding: &Finding, lang: Lang) -> FindingText; // render_text와 같은 문구. Unknown → "could not check: <reason>", 카탈로그 없음 → outcome
+pub fn summary_line(report: &Report, lang: Lang) -> String;       // render_text의 마지막 줄
 pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_json::Result<String>;
 ```
 
