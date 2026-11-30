@@ -17,6 +17,17 @@ pub enum RemedyError {
         "fix #{id} was interrupted (still pending in the journal); check it before running another"
     )]
     Pending { id: u64 },
+    /// An interrupted fix whose current state matches neither what it found
+    /// nor what it wrote; a person must look.
+    #[error(
+        "fix #{id} was interrupted and its state cannot be told ({reason}); check it by hand (journal: {})",
+        journal.display()
+    )]
+    Unresolved {
+        id: u64,
+        reason: String,
+        journal: PathBuf,
+    },
     #[error("journal line {line} cannot be read: {reason}")]
     CorruptJournal { line: usize, reason: String },
     #[error("cannot write the journal at {path}: {source}")]

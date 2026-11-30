@@ -58,7 +58,7 @@ pub fn apply(
 }
 
 /// Refuses if the current state is not what the step expects to change.
-fn check_before(step: &Step, sys: &System) -> Result<(), RemedyError> {
+pub(crate) fn check_before(step: &Step, sys: &System) -> Result<(), RemedyError> {
     match step {
         Step::SetGitConfig {
             scope,

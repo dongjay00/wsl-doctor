@@ -11,9 +11,10 @@ use probe::{StaticSnapshot, System};
 use crate::apply::apply;
 use crate::error::RemedyError;
 use crate::exec::Executor;
-use crate::journal::Journal;
+use crate::journal::{EventKind, Journal};
 use crate::plan::{FixOptions, Refusal, finding, plan};
 use crate::render::{after_apply_note, render_plan, render_undo_plan};
+use crate::resolve::{plan_resolve, resolve};
 use crate::undo::{plan_undo, undo};
 
 /// Where the flow talks to the user.
@@ -93,6 +94,9 @@ fn fix_flow(
     recheck: &dyn Fn() -> StaticSnapshot,
     term: &mut Terminal<'_>,
 ) -> io::Result<i32> {
+    if let Some(code) = interrupted(req.dry_run, sys, journal_dir, term)? {
+        return Ok(code);
+    }
     let lang = term.lang;
     let id = req.check_id;
     let plan = match plan(id, snapshot, sys, &req.options) {
@@ -198,6 +202,91 @@ fn fix_flow(
     }
 }
 
+/// Before `fix` or `undo`: if a fix was interrupted (its last event is
+/// `pending`), judge it from the current state and, after a `y`, record the
+/// judgment. Returns the exit code when it handled the run (`None`: carry on).
+/// Nothing is executed here; only the journal can change.
+fn interrupted(
+    dry_run: bool,
+    sys: &System,
+    journal_dir: &Path,
+    term: &mut Terminal<'_>,
+) -> io::Result<Option<i32>> {
+    let lang = term.lang;
+    let journal = Journal::at(journal_dir);
+    let resolution = match plan_resolve(&journal, sys) {
+        Ok(None) => return Ok(None),
+        Ok(Some(r)) => r,
+        Err(err @ RemedyError::CorruptJournal { .. }) => {
+            let msg = format!("{err} (journal: {})", journal.path().display());
+            return failed(term, &msg).map(Some);
+        }
+        Err(err) => return failed(term, &err.to_string()).map(Some),
+    };
+    let (id, check) = (resolution.id, escape_control(&resolution.check_id));
+    let applied = resolution.record == EventKind::Applied;
+    let (state, record) = match (lang, applied) {
+        (Lang::En, false) => ("nothing it would change was changed", "failed"),
+        (Lang::En, true) => ("everything it would change is as it wrote it", "applied"),
+        (Lang::Ko, false) => ("바꾸려던 것이 하나도 바뀌지 않았습니다", "failed"),
+        (Lang::Ko, true) => ("바꾸려던 것이 모두 쓴 그대로입니다", "applied"),
+    };
+    let msg = match lang {
+        Lang::En => format!(
+            "Fix #{id} ({check}) was interrupted. Its current state shows {state}.\n  This records it as `{record}` in the journal; nothing else changes."
+        ),
+        Lang::Ko => format!(
+            "수정 #{id}({check})이(가) 중간에 끊겼습니다. 현재 상태를 보면 {state}.\n  저널에 `{record}`로 기록합니다. 그 밖에는 아무것도 바꾸지 않습니다."
+        ),
+    };
+    writeln!(term.out, "{msg}")?;
+    if dry_run {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Dry run: nothing was changed.",
+                "미리보기만 했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(Some(EXIT_OK));
+    }
+    if !term.interactive {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Not changing anything: confirmation needs a terminal (use --dry-run to preview).",
+                "아무것도 바꾸지 않았습니다: 확인을 받으려면 터미널이 필요합니다(미리보기는 --dry-run)."
+            )
+        )?;
+        return Ok(Some(EXIT_FAILED));
+    }
+    if !confirm(term, t(lang, "Record it? [y/N] ", "기록할까요? [y/N] "))? {
+        writeln!(
+            term.out,
+            "{}",
+            t(
+                lang,
+                "Cancelled: nothing was changed.",
+                "취소했습니다: 아무것도 바꾸지 않았습니다."
+            )
+        )?;
+        return Ok(Some(EXIT_DECLINED));
+    }
+    if let Err(err) = resolve(&resolution, &journal) {
+        return failed(term, &err.to_string()).map(Some);
+    }
+    let done = match lang {
+        Lang::En => format!("Recorded fix #{id} as {record}. Run the command again."),
+        Lang::Ko => format!("수정 #{id}를 {record}로 기록했습니다. 명령을 다시 실행하세요."),
+    };
+    writeln!(term.out, "{done}")?;
+    Ok(Some(EXIT_OK))
+}
+
 /// `--memory` only sets a limit while wslconfig-memory reports a problem;
 /// say so instead of ignoring it silently.
 fn memory_not_applied(
@@ -284,6 +373,9 @@ fn undo_flow(
     journal_dir: &Path,
     term: &mut Terminal<'_>,
 ) -> io::Result<i32> {
+    if let Some(code) = interrupted(dry_run, sys, journal_dir, term)? {
+        return Ok(code);
+    }
     let lang = term.lang;
     let journal = Journal::at(journal_dir);
     let undo_plan = match plan_undo(&journal) {
@@ -365,7 +457,6 @@ fn undo_flow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::{EventKind, Journal};
     use crate::testing::FakeExecutor;
     use probe::testing::{FakeFs, FakeRunner, fake_system};
     use probe::{
@@ -803,6 +894,149 @@ mod tests {
             "{:?}",
             r.out
         );
+    }
+
+    /// A journal in `dir` whose git-autocrlf fix #1 (true -> input) was interrupted.
+    fn interrupted_fix(dir: &Path) {
+        Journal::open(dir)
+            .unwrap()
+            .append(&crate::journal::Event {
+                id: 1,
+                event: EventKind::Pending,
+                time: 1,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![crate::plan::Step::SetGitConfig {
+                    scope: crate::plan::GitScope::Global,
+                    repo: None,
+                    key: "core.autocrlf".into(),
+                    from: Some("true".into()),
+                    to: "input".into(),
+                }],
+            })
+            .unwrap();
+    }
+
+    fn last_event(dir: &Path) -> Option<EventKind> {
+        Journal::at(dir).events().unwrap().last().map(|e| e.event)
+    }
+
+    #[test]
+    fn an_interrupted_fix_that_changed_nothing_is_recorded_as_failed_after_a_yes() {
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix(tmp.path());
+        let exec = FakeExecutor::new();
+
+        // The value is still `true`: the fix never ran.
+        let r = fix("git-autocrlf", false, "y\n", true, &exec, tmp.path(), None);
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert!(
+            r.out.contains("Fix #1 (git-autocrlf) was interrupted"),
+            "{}",
+            r.out
+        );
+        assert!(
+            r.out
+                .contains("Recorded fix #1 as failed. Run the command again."),
+            "{}",
+            r.out
+        );
+        assert!(
+            !r.out.contains("Fix git-autocrlf will:"),
+            "the fix itself does not run: {}",
+            r.out
+        );
+        assert!(exec.calls().is_empty());
+        assert_eq!(last_event(tmp.path()), Some(EventKind::Failed));
+    }
+
+    #[test]
+    fn an_interrupted_fix_that_was_applied_is_recorded_as_applied_by_undo() {
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix(tmp.path());
+        let exec = FakeExecutor::new();
+
+        let r = undo_run(false, "y\n", tmp.path(), &git_sys(Some("input")), &exec);
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert!(r.out.contains("Recorded fix #1 as applied."), "{}", r.out);
+        assert!(exec.calls().is_empty(), "undo itself does not run yet");
+        assert_eq!(last_event(tmp.path()), Some(EventKind::Applied));
+    }
+
+    #[test]
+    fn resolving_needs_a_terminal_and_a_yes_and_dry_run_records_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix(tmp.path());
+        let exec = FakeExecutor::new();
+
+        let preview = fix("git-autocrlf", true, "y\n", true, &exec, tmp.path(), None);
+        let piped = fix("git-autocrlf", false, "y\n", false, &exec, tmp.path(), None);
+        let declined = fix("git-autocrlf", false, "n\n", true, &exec, tmp.path(), None);
+        let undo_piped = undo_run_in(
+            false,
+            false,
+            "y\n",
+            tmp.path(),
+            &git_sys(Some("true")),
+            &exec,
+        );
+
+        assert_eq!(
+            (preview.code, piped.code, declined.code, undo_piped.code),
+            (EXIT_OK, EXIT_FAILED, EXIT_DECLINED, EXIT_FAILED)
+        );
+        assert!(
+            preview.out.contains("Dry run: nothing was changed."),
+            "{}",
+            preview.out
+        );
+        assert!(exec.calls().is_empty());
+        assert_eq!(last_event(tmp.path()), Some(EventKind::Pending));
+    }
+
+    #[test]
+    fn an_interrupted_fix_in_an_unknown_state_is_refused_with_the_journal_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        interrupted_fix(tmp.path());
+
+        let r = undo_run(
+            false,
+            "y\n",
+            tmp.path(),
+            &git_sys(Some("false")),
+            &FakeExecutor::new(),
+        );
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+        assert!(
+            r.out
+                .contains(&tmp.path().join("journal.jsonl").display().to_string()),
+            "{}",
+            r.out
+        );
+        assert_eq!(last_event(tmp.path()), Some(EventKind::Pending));
+    }
+
+    #[test]
+    fn an_unreadable_journal_is_reported_with_its_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        Journal::open(tmp.path()).unwrap();
+        std::fs::write(tmp.path().join("journal.jsonl"), "{\"id\":1,\"ev").unwrap();
+
+        let r = fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            None,
+        );
+
+        assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+        assert!(r.out.contains("journal.jsonl"), "{}", r.out);
     }
 
     #[test]

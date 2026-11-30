@@ -62,9 +62,9 @@ T1 doctor delta (Fix kinds, WindowsScript 삭제, 문구)
 ### Phase 3: 마무리
 - [x] Task 9: 남은 성공 기준, 실제 시스템 dry-run 테스트, README
 
-### Checkpoint C: remedy 완료
-- [ ] Success Criteria 1–11
-- [ ] Definition of Done → `/review`
+### Checkpoint C: remedy 완료 ✅ (2026-11-30)
+- [x] Success Criteria 1–12
+- [x] Definition of Done → `/review` (Required 4건 처리, Optional은 todo 후속)
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

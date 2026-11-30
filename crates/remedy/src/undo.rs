@@ -87,7 +87,7 @@ pub fn undo(
 }
 
 /// Refuses unless the current state is exactly what the fix wrote.
-fn check_still_ours(step: &Step, sys: &System) -> Result<(), RemedyError> {
+pub(crate) fn check_still_ours(step: &Step, sys: &System) -> Result<(), RemedyError> {
     match step {
         Step::SetGitConfig {
             scope,

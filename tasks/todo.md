@@ -259,8 +259,24 @@ Plan: tasks/plan.md
 **Estimated scope:** Small–Medium
 
 ### Checkpoint C: remedy 완료
-- [ ] Success Criteria 1–11
-- [ ] Definition of Done → `/review`
+- [x] Success Criteria 1–12 (12는 리뷰 R1로 추가)
+- [x] Definition of Done → `/review` (2026-11-30, 독립 리뷰어, HEAD 12a6380): Request changes — Critical 0, Required 4
+
+**Review 결과와 처리**
+- R1 끊긴(pending) 수정을 풀 방법이 없음 → 사용자 결정 "자동 판정 + 확인". spec 먼저(`587e0c3`), `plan_resolve`/`resolve` + CLI 흐름. 바꾸기 전 그대로 → `failed`, 쓴 그대로 → `applied`, 그 밖 → 거부 + 저널 경로. 터미널·`y`·`--dry-run` 규칙 동일, Executor 호출 없음. 깨진 저널도 경로를 보여줌. 변이 4개 모두 잡힘.
+- R2 reclaim만 고쳐도 "아직 문제 있음"(exit 2) → 고친 outcome이 사라졌는지로 판정, 남은 결과는 이름을 알림(`8faeeb1`). 재진단 Unknown은 성공으로 안 침(테스트 추가로 변이 잡힘).
+- R3 `undo`의 터미널 확인 테스트 없음 → 추가(`d8ded92`), 변이 M5 잡힘.
+- R4 실제 시스템 "터미널 없음" 테스트가 무의미하고 위험 → 테스트가 만든 임시 git 설정(`GIT_CONFIG_GLOBAL`)으로 교체, stdout 미캡처 버그도 수정(`32f5665`). 확인 제거 변이 잡힘(임시 파일만 바뀜).
+- 열린 질문(ok일 때 `--memory` 무시) → 리뷰어 판단대로 동작 유지, "적용하지 않았다 + 현재 값 + 직접 편집" 안내(`87e64d9`).
+- Nit: check_id 제어 문자 이스케이프(argv·저널 모두, 변이 3개 잡힘, `87e64d9`).
+
+**후속(이번 범위 밖, 사용자 결정)**
+- [ ] O1 undo 후 `undone` 기록 실패 시 이후 undo가 막힘 → 모든 step이 이미 before면 실행 없이 `undone` 기록, "되돌렸지만 기록 못 함"을 따로 보고
+- [ ] O2 apply 후 `applied`/`failed` 기록 실패 보고가 부정확 → 두 오류를 담는 전용 variant
+- [ ] O3 재진단 중 interop 멈춤 → "적용함, 재확인 못 함(이유)"로 안내
+- [ ] O4 원자적 쓰기(inode 바뀜) 테스트, `undo()` 자체의 pending 확인 테스트(cockpit이 직접 호출)
+- [ ] O5 git include·`~/.config/git/config`: `--show-origin`으로 원래 파일에 읽고 쓰기, include면 거부
+- [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌, `NotImplemented("an empty command")` 이름, wslconfig 판정을 다시 읽은 파일로
 
 ---
 

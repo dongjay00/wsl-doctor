@@ -11,6 +11,7 @@ mod fixes;
 mod journal;
 mod plan;
 mod render;
+mod resolve;
 mod undo;
 mod wslconfig_edit;
 
@@ -23,5 +24,6 @@ pub use exec::{Executor, RealExecutor};
 pub use journal::{Event, EventKind, Journal, state_dir};
 pub use plan::{FixOptions, GitScope, Plan, Refusal, Step, plan};
 pub use render::{render_plan, render_undo_plan};
+pub use resolve::{Resolution, plan_resolve, resolve};
 pub use undo::{UndoPlan, plan_undo, undo};
 pub use wslconfig_edit::set_value;
