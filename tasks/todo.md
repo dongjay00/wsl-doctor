@@ -270,6 +270,13 @@ Plan: tasks/plan.md
 - 열린 질문(ok일 때 `--memory` 무시) → 리뷰어 판단대로 동작 유지, "적용하지 않았다 + 현재 값 + 직접 편집" 안내(`87e64d9`).
 - Nit: check_id 제어 문자 이스케이프(argv·저널 모두, 변이 3개 잡힘, `87e64d9`).
 
+**재검토 (2026-11-30, 독립 리뷰어, HEAD 4cf27cc): Approve — Critical 0, Required 0.** 변이 26개 중 20개 잡힘. 선택 제안을 모두 반영:
+- [x] `y` 뒤 기록 직전 재판정: `resolve(resolution, sys, journal)`. 다르면 `JudgmentChanged`, 기록하지 않음(다른 터미널에서 같은 수정이 끝난 경우)
+- [x] 살아남은 변이 4개를 테스트로 잡음: M3(step 여러 개가 섞인 상태), M5(이전 수정이 있는 저널), M10(저널 쓰기 실패), M15(끊긴 수정 메시지의 check_id 이스케이프). 새 재판정을 지운 변이도 잡힘
+- [x] README·spec: `--dry-run`도 저널을 먼저 읽음(깨졌으면 경로와 함께 종료 코드 2)
+- [x] Nit: 저널 한 번만 파싱(`pending_in`), 문구 "it has not changed anything yet"
+- M22(동작이 같은 변이)는 그대로 둠. M26은 O4로 남김
+
 **후속(이번 범위 밖, 사용자 결정)**
 - [ ] O1 undo 후 `undone` 기록 실패 시 이후 undo가 막힘 → 모든 step이 이미 before면 실행 없이 `undone` 기록, "되돌렸지만 기록 못 함"을 따로 보고
 - [ ] O2 apply 후 `applied`/`failed` 기록 실패 보고가 부정확 → 두 오류를 담는 전용 variant

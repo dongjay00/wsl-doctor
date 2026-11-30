@@ -65,10 +65,11 @@ Apply? [y/N]
 
 Safety:
 - Nothing changes without a terminal and an explicit `y` (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
+- Every `fix` and `undo`, including `--dry-run`, reads the journal first; if it cannot be read, they stop and print its path instead of previewing.
 - Before changing anything, `fix` records the old state in a journal at `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/`; directory `0700`, file `0600`). If that write fails, nothing is changed.
 - Right before applying, and again before undoing, the current state is compared with what was planned (or what the fix wrote). If anything changed in between — you edited `.wslconfig`, or set the git value yourself — it stops and changes nothing.
 - Files are written to a temporary file in the same directory and renamed into place. Commands run as argument lists, never through a shell. `wsl-doctor` never runs `wsl --shutdown`, touches the VHD, or needs Windows administrator rights.
-- If a fix was interrupted (for example Ctrl-C at the `sudo` password prompt), the journal shows it as pending. The next `fix` or `undo` re-reads the state first: if nothing was changed it offers to record the fix as `failed`, if everything was written as planned it offers `applied` (so `undo` can revert it), and asks `[y/N]` as usual; nothing is executed. If the state is anything else (partly changed, or changed by someone else), it refuses and prints the journal path so you can check by hand. Then run your command again.
+- If a fix was interrupted (for example Ctrl-C at the `sudo` password prompt), the journal shows it as pending. The next `fix` or `undo` re-reads the state first: if nothing was changed it offers to record the fix as `failed`, if everything was written as planned it offers `applied` (so `undo` can revert it), and asks `[y/N]` as usual (judging again after your `y`, and recording nothing if the state changed meanwhile); nothing is executed. If the state is anything else (partly changed, or changed by someone else), it refuses and prints the journal path so you can check by hand. Then run your command again.
 
 `undo` reverts only the most recent fix that has not been undone yet, one at a time.
 
