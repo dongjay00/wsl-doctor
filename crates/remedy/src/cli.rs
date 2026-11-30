@@ -97,7 +97,14 @@ fn fix_flow(
     let id = req.check_id;
     let plan = match plan(id, snapshot, sys, &req.options) {
         Ok(plan) => plan,
-        Err(refusal) => return refused(term, id, &refusal),
+        Err(refusal) => {
+            // `id` comes from argv: escape it. It is only known-good after a plan.
+            let code = refused(term, &escape_control(id), &refusal)?;
+            if let (Refusal::NothingToFix, Some(memory)) = (&refusal, &req.options.memory) {
+                memory_not_applied(term, memory, snapshot)?;
+            }
+            return Ok(code);
+        }
     };
     write!(term.out, "{}", render_plan(&plan, lang))?;
     if req.dry_run {
@@ -191,6 +198,32 @@ fn fix_flow(
     }
 }
 
+/// `--memory` only sets a limit while wslconfig-memory reports a problem;
+/// say so instead of ignoring it silently.
+fn memory_not_applied(
+    term: &mut Terminal<'_>,
+    memory: &str,
+    snapshot: &StaticSnapshot,
+) -> io::Result<()> {
+    let memory = escape_control(memory);
+    let current = match &snapshot.wslconfig {
+        probe::Probed::Ok(Some(config)) => config
+            .get("wsl2", "memory")
+            .map(|v| format!(" (memory={})", escape_control(v))),
+        _ => None,
+    }
+    .unwrap_or_default();
+    let msg = match term.lang {
+        Lang::En => format!(
+            "--memory {memory} was not applied: a memory limit is already set{current}. To change it, edit .wslconfig yourself."
+        ),
+        Lang::Ko => format!(
+            "--memory {memory}는 적용하지 않았습니다: 메모리 상한이 이미 설정돼 있습니다{current}. 바꾸려면 .wslconfig를 직접 편집하세요."
+        ),
+    };
+    writeln!(term.out, "{msg}")
+}
+
 fn refused(term: &mut Terminal<'_>, id: &str, refusal: &Refusal) -> io::Result<i32> {
     let lang = term.lang;
     let esc = |s: &str| escape_control(s).into_owned();
@@ -266,6 +299,7 @@ fn undo_flow(
         Err(err) => return failed(term, &err.to_string()),
     };
     for (id, check) in &undo_plan.skipped {
+        let check = escape_control(check);
         let msg = match lang {
             Lang::En => format!("Skipping fix #{id} ({check}): it cannot be undone."),
             Lang::Ko => format!("수정 #{id}({check})는 되돌릴 수 없어 건너뜁니다."),
@@ -313,10 +347,15 @@ fn undo_flow(
         return failed(term, &err.to_string());
     }
     let msg = match lang {
-        Lang::En => format!("Undone: fix #{} ({}).", undo_plan.id, undo_plan.check_id),
+        Lang::En => format!(
+            "Undone: fix #{} ({}).",
+            undo_plan.id,
+            escape_control(&undo_plan.check_id)
+        ),
         Lang::Ko => format!(
             "되돌렸습니다: 수정 #{}({}).",
-            undo_plan.id, undo_plan.check_id
+            undo_plan.id,
+            escape_control(&undo_plan.check_id)
         ),
     };
     writeln!(term.out, "{msg}")?;
@@ -651,6 +690,119 @@ mod tests {
         let out = String::from_utf8(out).unwrap();
         assert_eq!(code, EXIT_FAILED, "{out}");
         assert!(!out.contains("is fixed"), "{out}");
+    }
+
+    /// Runs `fix` with the given options on a snapshot whose `.wslconfig` sets
+    /// `memory=12GB` (so wslconfig-memory is ok).
+    fn fix_with_memory(check_id: &str, memory: &str, lang: Lang) -> Run {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+        let mut input: &[u8] = b"";
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang,
+        };
+        let req = FixRequest {
+            check_id,
+            options: FixOptions {
+                memory: Some(memory.into()),
+            },
+            dry_run: true,
+        };
+        let mut snap = snapshot(None);
+        snap.wslconfig = Probed::Ok(Some(WslConfig::parse("[wsl2]\nmemory=12GB\n")));
+        let code = run_fix(
+            &req,
+            &snap,
+            &fake_system(FakeFs::new(), FakeRunner::new()),
+            &FakeExecutor::new(),
+            tmp.path(),
+            &|| snapshot(None),
+            &mut term,
+        );
+        Run {
+            code,
+            out: String::from_utf8(out).unwrap(),
+        }
+    }
+
+    #[test]
+    fn an_ignored_memory_value_is_said_to_be_ignored() {
+        let en = fix_with_memory("wslconfig-memory", "4GB", Lang::En);
+        let ko = fix_with_memory("wslconfig-memory", "4GB", Lang::Ko);
+
+        assert_eq!(en.code, EXIT_OK, "{}", en.out);
+        assert!(en.out.contains("Nothing to fix"), "{}", en.out);
+        assert!(
+            en.out.contains("--memory 4GB was not applied") && en.out.contains("memory=12GB"),
+            "{}",
+            en.out
+        );
+        assert!(
+            ko.out.contains("--memory 4GB") && ko.out.contains("적용하지 않았습니다"),
+            "{}",
+            ko.out
+        );
+    }
+
+    #[test]
+    fn control_characters_in_check_ids_are_escaped() {
+        let r = fix(
+            "x\u{1b}[31m",
+            false,
+            "",
+            true,
+            &FakeExecutor::new(),
+            tempfile::tempdir().unwrap().path(),
+            None,
+        );
+        assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
+
+        // An undoable fix #1 and a newer non-undoable #2, both with a hostile
+        // check id (a hand-edited journal): the skip line and the preview print them.
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let git_step = crate::plan::Step::SetGitConfig {
+            scope: crate::plan::GitScope::Global,
+            repo: None,
+            key: "core.autocrlf".into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        for (id, undoable, steps) in [(1, true, vec![git_step]), (2, false, vec![])] {
+            for event in [EventKind::Pending, EventKind::Applied] {
+                let pending = event == EventKind::Pending;
+                journal
+                    .append(&crate::journal::Event {
+                        id,
+                        event,
+                        time: 1,
+                        check_id: pending.then(|| "evil\u{1b}]0;x\u{7}".into()),
+                        undoable: pending.then_some(undoable),
+                        steps: if pending { steps.clone() } else { vec![] },
+                    })
+                    .unwrap();
+            }
+        }
+        let r = undo_run(
+            true,
+            "",
+            tmp.path(),
+            &git_sys(Some("input")),
+            &FakeExecutor::new(),
+        );
+        assert!(
+            r.out.contains("Skipping fix #2") && r.out.contains("Undo fix #1"),
+            "{:?}",
+            r.out
+        );
+        assert!(
+            !r.out.contains('\u{1b}') && !r.out.contains('\u{7}'),
+            "{:?}",
+            r.out
+        );
     }
 
     #[test]

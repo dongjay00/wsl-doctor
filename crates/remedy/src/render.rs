@@ -41,9 +41,10 @@ pub fn after_apply_note(check_id: &str, lang: Lang) -> Option<&'static str> {
 /// What `plan` would revert.
 pub fn render_undo_plan(plan: &UndoPlan, lang: Lang) -> String {
     let mut out = String::new();
+    let check_id = escape_control(&plan.check_id); // read from the journal
     out.push_str(&match lang {
-        Lang::En => format!("Undo fix #{} ({}) will:\n", plan.id, plan.check_id),
-        Lang::Ko => format!("수정 #{}({}) 되돌리기 내용:\n", plan.id, plan.check_id),
+        Lang::En => format!("Undo fix #{} ({check_id}) will:\n", plan.id),
+        Lang::Ko => format!("수정 #{}({check_id}) 되돌리기 내용:\n", plan.id),
     });
     for step in plan.steps.iter().rev() {
         out.push_str(&format!("  - {}\n", step_line(step, true, lang)));
