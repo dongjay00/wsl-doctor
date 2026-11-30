@@ -13,6 +13,7 @@ ratatui = "0.30"
 
 [dev-dependencies]
 insta = "1.49"
+probe = { path = "../probe", features = ["testing"] }
 
 [lints]
 workspace = true

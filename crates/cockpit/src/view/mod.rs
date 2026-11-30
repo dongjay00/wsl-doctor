@@ -1,6 +1,7 @@
 //! Drawing the [`App`](crate::app::App). Pure: reads the state, writes a frame.
 
 mod chrome;
+mod live;
 
 pub use chrome::draw;
 

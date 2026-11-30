@@ -29,3 +29,47 @@ pub(crate) fn too_small(lang: Lang) -> String {
         Lang::Ko => format!("터미널이 너무 작습니다 (최소 {w}x{h})."),
     }
 }
+
+pub(crate) fn collecting(lang: Lang) -> &'static str {
+    t(lang, "collecting…", "수집 중…")
+}
+
+pub(crate) fn memory(lang: Lang) -> &'static str {
+    t(lang, "Memory", "메모리")
+}
+
+pub(crate) fn cache(lang: Lang) -> &'static str {
+    t(lang, "Cache", "캐시")
+}
+
+pub(crate) fn swap(lang: Lang) -> &'static str {
+    t(lang, "Swap", "스왑")
+}
+
+pub(crate) fn cpu(_lang: Lang) -> &'static str {
+    "CPU"
+}
+
+pub(crate) fn disk(lang: Lang) -> &'static str {
+    t(lang, "Disk (/)", "디스크 (/)")
+}
+
+pub(crate) fn no_swap(lang: Lang) -> &'static str {
+    t(lang, "no swap", "스왑 없음")
+}
+
+pub(crate) fn unavailable(lang: Lang) -> &'static str {
+    t(lang, "unavailable", "확인 불가")
+}
+
+pub(crate) fn top_processes(lang: Lang) -> &'static str {
+    t(
+        lang,
+        "Processes using the most memory (RSS)",
+        "메모리를 많이 쓰는 프로세스 (RSS)",
+    )
+}
+
+pub(crate) fn name(lang: Lang) -> &'static str {
+    t(lang, "NAME", "이름")
+}

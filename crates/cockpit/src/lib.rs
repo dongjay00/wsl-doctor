@@ -5,6 +5,7 @@
 //! part that touches the terminal.
 
 pub mod app;
+pub mod live;
 pub mod runtime;
 mod text;
 pub mod view;
@@ -14,7 +15,7 @@ use std::io;
 use doctor::render::Lang;
 
 use app::App;
-use runtime::{Restore, TerminalEvents, TerminalScreen, run_loop};
+use runtime::{Restore, Services, TerminalEvents, TerminalScreen, run_loop};
 
 /// Runs the TUI until the user quits. The caller checks that stdin and stdout
 /// are terminals. Returns the exit code.
@@ -33,6 +34,20 @@ pub fn run(lang: Lang) -> io::Result<i32> {
     run_loop(
         &mut app,
         &mut |app: &App| terminal.draw(|frame| view::draw(frame, app)).map(|_| ()),
-        &mut TerminalEvents,
+        &mut TerminalEvents::new(),
+        &mut RealServices {
+            sys: probe::System::real(),
+        },
     )
+}
+
+/// The real system.
+struct RealServices {
+    sys: probe::System,
+}
+
+impl Services for RealServices {
+    fn live(&mut self, prev: Option<&probe::CpuSample>) -> live::LiveData {
+        live::collect(&self.sys, prev)
+    }
 }

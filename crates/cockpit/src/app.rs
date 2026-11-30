@@ -3,6 +3,8 @@
 
 use doctor::render::Lang;
 
+use crate::live::LiveData;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Live,
@@ -21,21 +23,29 @@ pub enum Key {
     CtrlC,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Key(Key),
+    /// A second has passed: time to refresh the Live tab.
+    Tick,
+    /// Fresh Live data, collected by the runtime.
+    Live(Box<LiveData>),
 }
 
 /// Something only the runtime can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
     Quit,
+    /// Collect Live data and send it back as [`Event::Live`].
+    RefreshLive,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct App {
     pub tab: Tab,
     pub lang: Lang,
+    /// The latest Live data; `None` until the first collection.
+    pub live: Option<LiveData>,
 }
 
 impl App {
@@ -43,13 +53,21 @@ impl App {
         Self {
             tab: Tab::Live,
             lang,
+            live: None,
         }
     }
 }
 
 /// Applies `event` to `app` and returns what the runtime must do next.
 pub fn update(app: &mut App, event: Event) -> Vec<Effect> {
-    let Event::Key(key) = event;
+    let key = match event {
+        Event::Key(key) => key,
+        Event::Tick => return vec![Effect::RefreshLive],
+        Event::Live(data) => {
+            app.live = Some(*data);
+            return Vec::new();
+        }
+    };
     match key {
         Key::Char('q') | Key::Esc | Key::CtrlC => return vec![Effect::Quit],
         Key::Char('1') => app.tab = Tab::Live,
@@ -119,5 +137,19 @@ mod tests {
             assert_eq!(press(&mut app, key), vec![]);
         }
         assert_eq!(app, App::new(Lang::En));
+    }
+
+    #[test]
+    fn a_tick_asks_for_live_data_and_the_data_is_kept() {
+        let mut app = App::new(Lang::En);
+
+        assert_eq!(update(&mut app, Event::Tick), vec![Effect::RefreshLive]);
+
+        let data = crate::live::tests_support::sample();
+        assert_eq!(
+            update(&mut app, Event::Live(Box::new(data.clone()))),
+            vec![]
+        );
+        assert_eq!(app.live, Some(data));
     }
 }

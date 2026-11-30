@@ -1,11 +1,11 @@
 ---
 source: crates/cockpit/src/view/chrome.rs
-assertion_line: 76
+assertion_line: 82
 expression: "render(&App::new(Lang::En), 80, 24).backend()"
 ---
 " wsl-doctor   [1 Live]  2 Doctor                                                "
 "┌ Live ────────────────────────────────────────────────────────────────────────┐"
-"│                                                                              │"
+"│collecting…                                                                   │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"

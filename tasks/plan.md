@@ -35,7 +35,7 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 
 ### Phase 1: 뜨고 닫히는 TUI
 - [x] Task 2: cockpit 골격과 터미널 복구
-- [ ] Task 3: Live 탭
+- [x] Task 3: Live 탭
 
 ### Checkpoint A: Live
 - [ ] 자동 테스트·clippy·fmt

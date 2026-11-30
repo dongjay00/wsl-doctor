@@ -61,7 +61,13 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
         Tab::Live => text::tab_live(app.lang),
         Tab::Doctor => text::tab_doctor(app.lang),
     };
-    frame.render_widget(Block::bordered().title(format!(" {title} ")), area);
+    let block = Block::bordered().title(format!(" {title} "));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    match app.tab {
+        Tab::Live => super::live::draw(frame, app, inner),
+        Tab::Doctor => {}
+    }
 }
 
 #[cfg(test)]

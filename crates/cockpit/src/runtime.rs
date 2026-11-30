@@ -2,14 +2,18 @@
 //! leaving the TUI screen, and restoring the terminal on every way out.
 
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{self, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::app::{App, Effect, Event, Key, update};
+use crate::live::LiveData;
 
 /// How long to wait for a key before drawing again.
 const POLL: Duration = Duration::from_millis(250);
+
+/// How often the Live tab refreshes.
+pub const TICK: Duration = Duration::from_secs(1);
 
 /// Hands the terminal over to the TUI and back.
 pub trait Screen {
@@ -17,6 +21,12 @@ pub trait Screen {
     fn suspend(&mut self) -> io::Result<()>;
     /// Takes the terminal for the TUI again.
     fn resume(&mut self) -> io::Result<()>;
+}
+
+/// What the runtime asks of the system. Real or fake.
+pub trait Services {
+    /// Collects Live data; `prev` is the last tick's CPU sample.
+    fn live(&mut self, prev: Option<&probe::CpuSample>) -> LiveData;
 }
 
 /// Where events come from: the terminal, or a script in tests.
@@ -44,20 +54,32 @@ impl Drop for Restore<'_> {
     }
 }
 
-/// Draws, waits for an event, applies it; until an effect says to quit.
+/// Draws, waits for an event, applies it and carries out its effects; until
+/// an effect says to quit. Live data is collected once before the first draw.
 /// Returns the exit code.
 pub fn run_loop(
     app: &mut App,
     draw: &mut dyn FnMut(&App) -> io::Result<()>,
     events: &mut dyn Events,
+    services: &mut dyn Services,
 ) -> io::Result<i32> {
+    let mut effects = vec![Effect::RefreshLive];
     loop {
+        while !effects.is_empty() {
+            for effect in std::mem::take(&mut effects) {
+                match effect {
+                    Effect::Quit => return Ok(0),
+                    Effect::RefreshLive => {
+                        let prev = app.live.as_ref().and_then(LiveData::cpu_sample);
+                        let data = services.live(prev);
+                        effects.extend(update(app, Event::Live(Box::new(data))));
+                    }
+                }
+            }
+        }
         draw(app)?;
-        let Some(event) = events.next(POLL)? else {
-            continue;
-        };
-        if update(app, event).contains(&Effect::Quit) {
-            return Ok(0);
+        if let Some(event) = events.next(POLL)? {
+            effects = update(app, event);
         }
     }
 }
@@ -81,12 +103,36 @@ pub(crate) fn key_from(event: KeyEvent) -> Option<Key> {
     })
 }
 
-/// The real terminal's events. Resizes need no event: every loop draws anew.
-pub struct TerminalEvents;
+/// The real terminal's events, plus a [`Event::Tick`] every [`TICK`].
+/// Resizes need no event: every loop draws anew.
+pub struct TerminalEvents {
+    next_tick: Instant,
+}
+
+impl TerminalEvents {
+    /// The first tick is one [`TICK`] away (the loop collects once at start).
+    pub fn new() -> Self {
+        Self {
+            next_tick: Instant::now() + TICK,
+        }
+    }
+}
+
+impl Default for TerminalEvents {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Events for TerminalEvents {
     fn next(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
-        if !event::poll(timeout)? {
+        let now = Instant::now();
+        let Some(wait) = key_wait(now, self.next_tick, timeout) else {
+            // Skip missed ticks instead of firing them in a burst.
+            self.next_tick = now + TICK;
+            return Ok(Some(Event::Tick));
+        };
+        if !event::poll(wait)? {
             return Ok(None);
         }
         Ok(match event::read()? {
@@ -94,6 +140,12 @@ impl Events for TerminalEvents {
             _ => None,
         })
     }
+}
+
+/// How long to wait for a key: `None` when the tick is due now, otherwise
+/// `timeout` cut short so the tick is not late.
+fn key_wait(now: Instant, next_tick: Instant, timeout: Duration) -> Option<Duration> {
+    (now < next_tick).then(|| timeout.min(next_tick - now))
 }
 
 /// The real terminal.
@@ -151,6 +203,19 @@ mod tests {
         Script(events.iter().map(|k| k.map(Event::Key)).collect())
     }
 
+    /// Hands out sample Live data and records each `prev` it was given.
+    #[derive(Default)]
+    struct FakeServices {
+        prevs: Vec<Option<probe::CpuSample>>,
+    }
+
+    impl Services for FakeServices {
+        fn live(&mut self, prev: Option<&probe::CpuSample>) -> LiveData {
+            self.prevs.push(prev.cloned());
+            crate::live::tests_support::sample()
+        }
+    }
+
     #[test]
     fn the_loop_draws_handles_keys_and_quits_with_zero() {
         let mut app = App::new(Lang::En);
@@ -164,6 +229,7 @@ mod tests {
                 Ok(())
             },
             &mut events,
+            &mut FakeServices::default(),
         )
         .unwrap();
 
@@ -180,6 +246,7 @@ mod tests {
             &mut app,
             &mut |_: &App| Err(io::Error::other("gone")),
             &mut events,
+            &mut FakeServices::default(),
         );
 
         assert_eq!(r.unwrap_err().to_string(), "gone");
@@ -238,5 +305,65 @@ mod tests {
         let mut release = press(KeyCode::Char('q'), none);
         release.kind = KeyEventKind::Release;
         assert_eq!(key_from(release), None);
+    }
+
+    #[test]
+    fn live_data_is_collected_before_the_first_draw_and_on_each_tick() {
+        let mut app = App::new(Lang::En);
+        let mut services = FakeServices::default();
+        let mut events = Script(
+            [
+                Some(Event::Tick),
+                None,
+                Some(Event::Tick),
+                Some(Event::Key(Key::Esc)),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let mut first_draw_had_data = None;
+
+        run_loop(
+            &mut app,
+            &mut |app: &App| {
+                first_draw_had_data.get_or_insert(app.live.is_some());
+                Ok(())
+            },
+            &mut events,
+            &mut services,
+        )
+        .unwrap();
+
+        assert_eq!(first_draw_had_data, Some(true));
+        let sample = crate::live::tests_support::sample();
+        let cpu = sample.cpu_sample().cloned();
+        assert_eq!(
+            services.prevs,
+            vec![None, cpu, cpu],
+            "each tick passes the last sample on"
+        );
+    }
+
+    #[test]
+    fn the_key_wait_ends_when_the_tick_is_due() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+
+        assert_eq!(key_wait(t0, t0 + ms(1000), ms(250)), Some(ms(250)));
+        assert_eq!(
+            key_wait(t0, t0 + ms(100), ms(250)),
+            Some(ms(100)),
+            "never past the tick"
+        );
+        assert_eq!(
+            key_wait(t0 + ms(1000), t0 + ms(1000), ms(250)),
+            None,
+            "due exactly now"
+        );
+        assert_eq!(
+            key_wait(t0 + ms(1500), t0 + ms(1000), ms(250)),
+            None,
+            "overdue"
+        );
     }
 }

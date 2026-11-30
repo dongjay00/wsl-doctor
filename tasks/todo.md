@@ -72,14 +72,21 @@ Plan: tasks/plan.md
 **Description:** 1초 tick마다 `live_snapshot(&sys, prev, 10)` + `root_disk(&sys)`를 모아 Live 탭에 메모리·캐시·스왑 게이지, CPU, 디스크, Top 10을 그린다.
 
 **Acceptance criteria:**
-- [ ] 정의대로 계산: 사용 = total − available, 캐시 = cached + buffers + sreclaimable(≥30% 표시), 스왑(0이면 "no swap"), CPU 첫 tick `—`, 게이지 70/90% 색 경계 (단위 테스트, 경계값 바로 아래·정확히·위)
-- [ ] `Unavailable` 항목은 그 자리에 이유, 나머지는 정상 표시 (스냅샷)
-- [ ] 프로세스 이름의 제어 문자 이스케이프 (스냅샷, SC 8 일부)
-- [ ] Live 갱신은 FakeRunner 호출 0회 (SC 2)
-- [ ] 높이가 모자라면 Top 목록이 들어가는 만큼만
+- [x] 정의대로 계산: 사용 = total − available, 캐시 = cached + buffers + sreclaimable(≥30% 표시), 스왑(0이면 "no swap"), CPU 첫 tick `—`, 게이지 70/90% 색 경계 (단위 테스트, 경계값 바로 아래·정확히·위)
+- [x] `Unavailable` 항목은 그 자리에 이유, 나머지는 정상 표시 (스냅샷)
+- [x] 프로세스 이름의 제어 문자 이스케이프 (스냅샷, SC 8 일부)
+- [x] Live 갱신은 FakeRunner 호출 0회 (SC 2)
+- [x] 높이가 모자라면 Top 목록이 들어가는 만큼만
 
 **Verification:**
-- [ ] 공통 Verification, Live 스냅샷 en/ko(정상, 일부 Unavailable, 첫 tick, swap 없음)
+- [x] 공통 Verification, Live 스냅샷 en/ko(정상, 일부 Unavailable, 첫 tick, swap 없음)
+
+**Status:** ✅ done
+- 흐름: `TerminalEvents`가 1초마다 `Tick` → `update`가 `RefreshLive` → runtime이 `Services::live(prev)` → `Event::Live`. 시작할 때 첫 그리기 전에 한 번 수집. 밀린 tick은 몰아서 내지 않음(`key_wait`).
+- 수집은 `cockpit::live::collect`(`live_snapshot` + `root_disk`), 계산(`memory_used`, `cache`, `swap_used`, `ratio`, `level`)은 순수 함수.
+- 프로세스 목록은 ratatui `Table` — 한국어 머리글(`이름`, 폭 2)도 열이 맞는다. RSS는 MiB(GiB로는 작은 프로세스가 0.0).
+- 테스트 +18 (cockpit 32): 수집 시 FakeRunner 0회(SC 2), 경계값(70/90%, 캐시 30%), prev 전달, 첫 그리기 전 수집, tick 대기, 스냅샷 en/ko·Unavailable, 첫 tick·스왑 없음, 이스케이프, 작은 화면.
+- 변이 9개 모두 잡힘. 실제: pty에서 3.5초 실행 → 실제 GiB/MiB 값과 바뀌는 CPU %, `q` → 0.
 
 **Dependencies:** Task 2
 
