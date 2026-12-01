@@ -95,8 +95,8 @@ Plan: tasks/plan.md
 **Estimated scope:** Medium
 
 ### Checkpoint A: Live
-- [ ] 자동 테스트·clippy·fmt
-- [ ] 사람: 이 PC에서 `wsl-doctor` → Live 갱신, 탭 전환, 창 크기 변경, `q`/Ctrl-C 후 터미널 정상
+- [x] 자동 테스트·clippy·fmt
+- [x] 사람: 이 PC에서 `wsl-doctor` → Live 갱신, 탭 전환, 창 크기 변경, `q`/Ctrl-C 후 터미널 정상
 
 ---
 
