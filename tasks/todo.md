@@ -13,14 +13,22 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Description:** 저널에서 읽은 step이 V1 수정이 만들 수 있는 것인지 `plan_undo`·`plan_resolve`에서 확인한다. 아니면 이유와 저널 경로로 거부(종료 코드 2), Executor 호출 없음.
 
 **Acceptance criteria:**
-- [ ] `SetGitConfig`: key `core.autocrlf`, to `input`, from 대소문자 무시 `true`, local이면 `repo` 절대 경로 — 아니면 거부
-- [ ] `EditFile`: path == 지금 계산한 `<프로필>/.wslconfig`, 프로필 모르면 거부
-- [ ] 0.1.0이 실제로 쓰는 세 모양은 그대로 통과(픽스처), `undo`·`undo --dry-run`·끊긴 수정 판정 모두 적용 (SC 1)
-- [ ] 미리보기의 저널 값 이스케이프를 테스트로 고정
+- [x] `SetGitConfig`: key `core.autocrlf`, to `input`, from 대소문자 무시 `true`, local이면 `repo` 절대 경로 — 아니면 거부
+- [x] `EditFile`: path == 지금 계산한 `<프로필>/.wslconfig`, 프로필 모르면 거부
+- [x] 0.1.0이 실제로 쓰는 세 모양은 그대로 통과(픽스처), `undo`·`undo --dry-run`·끊긴 수정 판정 모두 적용 (SC 1)
+- [x] 미리보기의 저널 값 이스케이프를 테스트로 고정
 
 **Files:** `crates/remedy/src/{undo.rs,resolve.rs,error.rs}`, 새 `crates/remedy/src/validate.rs`(또는 fixes 옆), `cli.rs` 테스트
 
 **Estimated scope:** Medium
+
+**Notes (구현):**
+- `validate.rs`의 `check_steps`를 `plan_undo`(선택된 수정)와 `plan_resolve`(끊긴 수정)에서 부름. `plan_undo`에 `sys` 인자 추가. 파일 step이 있을 때만 Windows 프로필을 물음(git만이면 interop 호출 없음 — 테스트).
+- 오류 `UntrustedJournal { id, reason, journal }`: 이유와 저널 경로, "nothing was run".
+- 0.1.0이 디스크에 쓰는 JSON 그대로(git 3범위·대소문자, 파일 새로 만듦·편집)를 픽스처로 고정.
+- 기존 테스트 둘이 V1이 안 쓰는 모양(`from: None`, `core.other`)이라 바꿈: unset은 `undo()`에 직접 계획을 넘겨 시험, 일부만 되돌아간 경우는 git+파일 두 step으로.
+- 테스트용 `FakeRunner::with_windows_profile`(probe testing) — `PROFILE_QUERY` 상수를 공유해 Task 5의 `cmd.exe /d` 변경 때 한 곳만 바뀜.
+- 변이 9개 모두 잡힘(키, to, from, 상대 repo, local 아닌 repo, 경로, 프로필 모름, 두 호출 지점). 실제 바이너리 `undo --dry-run` + 조작된 저널(임시 상태 폴더) → 거부, 종료 2, 저널 그대로.
 
 ## Task 2: 상태 폴더·저널 파일 보강
 

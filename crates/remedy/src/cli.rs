@@ -403,7 +403,7 @@ fn undo_flow(
     }
     let lang = term.lang;
     let journal = Journal::at(journal_dir);
-    let undo_plan = match plan_undo(&journal) {
+    let undo_plan = match plan_undo(&journal, sys) {
         Ok(p) => p,
         Err(RemedyError::NothingToUndo) => {
             writeln!(
@@ -1361,6 +1361,33 @@ mod tests {
         assert_eq!(r.code, EXIT_OK, "{}", r.out);
         assert!(r.out.contains("was already undone"), "{}", r.out);
         assert!(exec.calls().is_empty());
+    }
+
+    /// A forged journal is refused before the preview, even for --dry-run.
+    #[test]
+    fn undo_refuses_a_forged_journal_even_as_a_dry_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        std::fs::write(
+            journal.path(),
+            concat!(
+                r#"{"id":1,"event":"pending","time":1,"check_id":"wslconfig-memory","undoable":true,"steps":[{"kind":"edit_file","path":"/home/user/.bashrc","before":"evil","after":""}]}"#,
+                "\n",
+                r#"{"id":1,"event":"applied","time":2}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        for dry_run in [true, false] {
+            let exec = FakeExecutor::new();
+
+            let r = undo_run(dry_run, "y\n", tmp.path(), &git_sys(Some("input")), &exec);
+
+            assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+            assert!(!r.out.contains("Undo fix"), "no preview: {}", r.out);
+            assert!(r.out.contains("journal.jsonl"), "{}", r.out);
+            assert!(exec.calls().is_empty());
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::error::RemedyError;
 use crate::journal::{Event, EventKind, Journal, now, pending_in};
 use crate::plan::Step;
 use crate::undo::check_still_ours;
+use crate::validate::check_steps;
 
 /// What to record for an interrupted fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
     else {
         return Ok(None); // `pending()` found it, so this does not happen
     };
+    // Only a fix wsl-doctor writes is read back and judged.
+    check_steps(id, &fix.steps, sys, journal)?;
     // A cache drop leaves no state to compare; the other steps decide.
     let judged: Vec<&Step> = fix
         .steps
@@ -108,11 +111,12 @@ mod tests {
             None => FakeRunner::new()
                 .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
         };
+        let runner = runner.with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user");
         let fs = match file {
             Some(text) => FakeFs::new().with_file(PATH, text),
             None => FakeFs::new(),
         };
-        fake_system(fs, runner)
+        fake_system(fs.with_dir("/mnt/c/Users/user"), runner)
     }
 
     /// A journal whose fix #1 (`check_id`, `steps`) stopped after `pending`.
@@ -134,6 +138,29 @@ mod tests {
             })
             .unwrap();
         (tmp, journal)
+    }
+
+    /// An interrupted fix is judged only if it is something wsl-doctor
+    /// writes; a forged one is not even read back.
+    #[test]
+    fn a_forged_interrupted_fix_is_refused_without_reading_its_target() {
+        let forged = Step::SetGitConfig {
+            scope: GitScope::System,
+            repo: None,
+            key: "core.fsmonitor".into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![forged]);
+        let runner = FakeRunner::new();
+
+        let err = plan_resolve(&journal, &fake_system(FakeFs::new(), runner.clone())).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+        assert!(runner.calls().is_empty(), "{:?}", runner.calls());
     }
 
     #[test]
@@ -159,7 +186,7 @@ mod tests {
         );
         assert_eq!(journal.pending().unwrap(), None);
         assert!(matches!(
-            plan_undo(&journal),
+            plan_undo(&journal, &sys(None, None)),
             Err(RemedyError::NothingToUndo)
         ));
     }
@@ -173,7 +200,7 @@ mod tests {
         resolve(&r, &now, &journal).unwrap();
 
         assert_eq!(r.record, EventKind::Applied);
-        assert_eq!(plan_undo(&journal).unwrap().id, 1);
+        assert_eq!(plan_undo(&journal, &sys(None, None)).unwrap().id, 1);
     }
 
     #[test]
@@ -333,6 +360,10 @@ mod tests {
             "{r2:?}"
         );
         assert_eq!(journal.events().unwrap().len(), 2);
-        assert_eq!(plan_undo(&journal).unwrap().id, 1, "still undoable");
+        assert_eq!(
+            plan_undo(&journal, &sys(None, None)).unwrap().id,
+            1,
+            "still undoable"
+        );
     }
 }

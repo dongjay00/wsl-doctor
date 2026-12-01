@@ -13,6 +13,7 @@ mod plan;
 mod render;
 mod resolve;
 mod undo;
+mod validate;
 mod wslconfig_edit;
 
 #[cfg(any(test, feature = "testing"))]

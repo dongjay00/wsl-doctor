@@ -20,13 +20,12 @@ pub fn windows_profile(sys: &System) -> Probed<PathBuf> {
     profile(sys).into()
 }
 
+/// `%USERPROFILE%` through cmd.exe: program, then arguments.
+pub(crate) const PROFILE_QUERY: [&str; 4] = ["cmd.exe", "/v:on", "/c", "echo !USERPROFILE!"];
+
 fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
-    let win_path = run_ok(
-        sys,
-        "cmd.exe",
-        &["/v:on", "/c", "echo !USERPROFILE!"],
-        STEP_TIMEOUT,
-    )?;
+    let [program, args @ ..] = PROFILE_QUERY;
+    let win_path = run_ok(sys, program, &args, STEP_TIMEOUT)?;
     let looks_wrong = win_path.is_empty()
         || win_path == "!USERPROFILE!"
         || win_path.contains('\u{FFFD}')

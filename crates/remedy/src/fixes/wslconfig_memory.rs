@@ -151,7 +151,8 @@ mod tests {
             Some(c) => FakeFs::new().with_file(PATH, c),
             None => FakeFs::new(),
         };
-        fake_system(fs, FakeRunner::new())
+        let runner = FakeRunner::new().with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user");
+        fake_system(fs.with_dir("/mnt/c/Users/user"), runner)
     }
 
     fn with_memory(memory: &str) -> FixOptions {
@@ -310,7 +311,7 @@ mod tests {
 
         let exec = FakeExecutor::new();
         undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(&after)),
             &exec,
             &journal,
@@ -335,7 +336,7 @@ mod tests {
 
         let exec = FakeExecutor::new();
         undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(&after)),
             &exec,
             &journal,
@@ -365,7 +366,7 @@ mod tests {
         apply(&p, &sys(Some(DISABLED)), &FakeExecutor::new(), &journal).unwrap();
         let exec = FakeExecutor::new();
         let err = undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(edited_by_user)),
             &exec,
             &journal,

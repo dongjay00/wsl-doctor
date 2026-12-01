@@ -34,6 +34,17 @@ pub enum RemedyError {
         "fix #{id} changed while you were being asked; nothing was recorded. Run the command again"
     )]
     JudgmentChanged { id: u64 },
+    /// A fix in the journal that wsl-doctor never writes (edited by hand or
+    /// by someone else). Nothing was run or judged.
+    #[error(
+        "fix #{id} in the journal is not one wsl-doctor writes: {reason}; nothing was run. Check the journal: {}",
+        journal.display()
+    )]
+    UntrustedJournal {
+        id: u64,
+        reason: String,
+        journal: PathBuf,
+    },
     #[error("journal line {line} cannot be read: {reason}")]
     CorruptJournal { line: usize, reason: String },
     #[error("cannot write the journal at {path}: {source}")]
