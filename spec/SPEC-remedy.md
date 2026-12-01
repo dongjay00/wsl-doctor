@@ -31,6 +31,11 @@ doctor가 찾은 문제 중 **WSL 안에서 안전하게 고칠 수 있는 것**
 | `vhdx-bloat` | — | **고치지 않는다.** 문서화된 축소 방법이 없다는 안내만(`SPEC-doctor-fix-kinds.md`) | — | — |
 | `mnt-c-repo` | — | 고치지 않는다(저장소 이동은 사용자 결정) | — | — |
 
+`git-autocrlf`는 값이 있는 파일이 그 범위에서 git이 쓰는 파일일 때만 고친다(`/review` O5, 2026-12-01 사용자 결정: 거부). 아니면 그 파일 경로와 함께 거부한다(`NotSupported`, 종료 코드 2):
+- 값이 `[include]`로 불러온 파일에서 온다 — `--show-scope --show-origin --get`과 같은 질의에 `--no-includes`를 붙인 결과가 다르다.
+- `global`인데 `~/.gitconfig`가 있고 값은 다른 파일(예: `~/.config/git/config`)에 있다 — `git config --global`은 `~/.gitconfig`에 쓴다. `GIT_CONFIG_GLOBAL`이 있으면 git은 그 파일만 읽고 쓰므로 이 검사를 하지 않는다. `HOME`이 없으면 거부한다.
+그렇지 않으면 `undo`가 원래 없던 값을 `~/.gitconfig`에 남기거나, include가 이겨 수정이 먹지 않는다.
+
 - `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 양의 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`), 쓸 때는 단위를 대문자로 맞춘다(`8gb` → `8GB`). 0이나 그 밖의 값은 거부한다.
 - `.wslconfig`를 바꾼 뒤에는 "Windows에서 `wsl --shutdown`을 실행해야 적용된다"고 안내한다. **직접 실행하지 않는다.**
 - `page-cache`를 비운 뒤에는 "reclaim이 꺼져 있는 한 캐시는 다시 늘어난다 — `wsl-doctor fix wslconfig-memory`"를 안내한다.

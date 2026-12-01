@@ -9,34 +9,27 @@ use crate::plan::{GitScope, Plan, Refusal, Step};
 const KEY: &str = "core.autocrlf";
 const GIT_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Plans the fix for an `autocrlf-true` finding: asks git which scope holds the
-/// value (read-only), and plans to set it to `input` there.
+/// Plans the fix for an `autocrlf-true` finding: asks git which scope and file
+/// hold the value (read-only), and plans to set it to `input` there. Refuses
+/// when that file is not the one `git config --<scope>` writes.
 pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refusal> {
     let loc = &snapshot.work_location;
     let cwd = loc.cwd.to_string_lossy();
-    let out = sys
-        .runner
-        .run(
-            "git",
-            &["-C", &cwd, "config", "--show-scope", "--get", KEY],
-            GIT_TIMEOUT,
-        )
-        .map_err(|err| Refusal::Unknown(err.to_string()))?;
-    if !out.success() {
-        return Err(Refusal::Unknown(format!(
-            "`git config --show-scope` exited with {:?}: {}",
-            out.status,
-            out.stderr.trim()
-        )));
-    }
-    // `<scope>\t<value>`
-    let line = out.stdout.trim_end_matches(['\r', '\n']);
-    let (scope, value) = line.split_once('\t').unwrap_or((line, ""));
+    // `<scope>\t<origin>\t<value>`
+    // Unset since the snapshot: nothing to do now.
+    let found = query(sys, &cwd, false)?.ok_or(Refusal::NothingToFix)?;
+    let mut parts = found.splitn(3, '\t');
+    let (scope, origin, value) = (
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+    );
     if !value.eq_ignore_ascii_case("true") {
         // Changed since the snapshot; nothing to do now.
         return Err(Refusal::NothingToFix);
     }
-    let (scope, repo) = match scope {
+    let file = origin.strip_prefix("file:").unwrap_or(origin);
+    let (git_scope, repo) = match scope {
         "system" => (GitScope::System, None),
         "global" => (GitScope::Global, None),
         "local" => (
@@ -49,11 +42,21 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
             )));
         }
     };
+    // Without includes, the same answer means the value is set directly in a
+    // file of that scope, not pulled in through an [include].
+    if query(sys, &cwd, true)?.as_deref() != Some(found.as_str()) {
+        return Err(Refusal::NotSupported(format!(
+            "`{KEY}` is set in {file} through an [include]; change it there yourself (wsl-doctor changes only the file `git config --{scope}` writes)"
+        )));
+    }
+    if git_scope == GitScope::Global {
+        check_global_file(sys, file)?;
+    }
     Ok(Plan {
         check_id: "git-autocrlf",
-        needs_sudo: scope == GitScope::System,
+        needs_sudo: git_scope == GitScope::System,
         steps: vec![Step::SetGitConfig {
-            scope,
+            scope: git_scope,
             repo,
             key: KEY.to_owned(),
             from: Some(value.to_owned()),
@@ -62,4 +65,47 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
         needs_wsl_restart: false,
         undoable: true,
     })
+}
+
+/// `git -C <cwd> config --show-scope --show-origin [--no-includes] --get`;
+/// `None` when the key is not set.
+fn query(sys: &System, cwd: &str, no_includes: bool) -> Result<Option<String>, Refusal> {
+    let mut args = vec!["-C", cwd, "config", "--show-scope", "--show-origin"];
+    if no_includes {
+        args.push("--no-includes");
+    }
+    args.extend(["--get", KEY]);
+    let out = sys
+        .runner
+        .run("git", &args, GIT_TIMEOUT)
+        .map_err(|err| Refusal::Unknown(err.to_string()))?;
+    match out.status {
+        Some(0) => Ok(Some(out.stdout.trim_end_matches(['\r', '\n']).to_owned())),
+        Some(1) => Ok(None),
+        status => Err(Refusal::Unknown(format!(
+            "`git config --show-scope` exited with {status:?}: {}",
+            out.stderr.trim()
+        ))),
+    }
+}
+
+/// `git config --global` writes `~/.gitconfig` when it exists (otherwise the
+/// XDG file), unless `GIT_CONFIG_GLOBAL` names the only global file.
+fn check_global_file(sys: &System, file: &str) -> Result<(), Refusal> {
+    if sys.env.var("GIT_CONFIG_GLOBAL").is_some() {
+        return Ok(());
+    }
+    let Some(home) = sys.env.var("HOME") else {
+        return Err(Refusal::NotSupported(
+            "HOME is not set, so the global git config file is unknown".into(),
+        ));
+    };
+    let gitconfig = std::path::Path::new(&home).join(".gitconfig");
+    if sys.fs.exists(&gitconfig) && std::path::Path::new(file) != gitconfig {
+        return Err(Refusal::NotSupported(format!(
+            "`{KEY}` is set in {file}, but `git config --global` writes {}; change it in {file} yourself",
+            gitconfig.display()
+        )));
+    }
+    Ok(())
 }

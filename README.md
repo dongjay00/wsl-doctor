@@ -78,7 +78,7 @@ Apply? [y/N]
 
 | Check | What `fix` does | Undo |
 |---|---|---|
-| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`) | Restores the old value |
+| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`). Refused, naming the file, when the value comes from an `[include]`d file or from `~/.config/git/config` while `~/.gitconfig` exists — `git config` would write a different file, so change it there yourself. | Restores the old value |
 | `wslconfig-memory` | Edits `.wslconfig` from inside WSL: `[experimental] autoMemoryReclaim=gradual`, and/or `[wsl2] memory=<--memory>` (required when no limit is set; a positive whole number with `MB` or `GB`). Only the target lines change; BOM and CRLF are kept. You run `wsl --shutdown` from Windows yourself. | Restores the file byte for byte, or removes it if the fix created it |
 | `page-cache` | `sync`, then `sudo sysctl vm.drop_caches=1`. The cache grows back while reclaim is disabled; the lasting fix is `wslconfig-memory`. | Cannot be undone (nothing to restore); `undo` skips it and says so |
 

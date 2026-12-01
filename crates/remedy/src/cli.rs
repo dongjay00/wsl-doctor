@@ -490,7 +490,10 @@ mod tests {
     };
 
     const GIB: u64 = 1 << 30;
-    const SCOPE_QUERY: &str = "git -C /home/user/proj config --show-scope --get core.autocrlf";
+    const SCOPE_QUERY: &str =
+        "git -C /home/user/proj config --show-scope --show-origin --get core.autocrlf";
+    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin --no-includes --get core.autocrlf";
+    const SCOPE_LINE: &str = "global\tfile:/home/user/.gitconfig\ttrue\n";
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
 
     fn snapshot(autocrlf: Option<&str>) -> StaticSnapshot {
@@ -537,12 +540,17 @@ mod tests {
 
     /// Global core.autocrlf currently reads `value`.
     fn git_sys(value: Option<&str>) -> System {
-        let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, "global\ttrue\n");
+        let runner = FakeRunner::new()
+            .with_stdout(SCOPE_QUERY, SCOPE_LINE)
+            .with_stdout(DIRECT_QUERY, SCOPE_LINE);
         let runner = match value {
             Some(v) => runner.with_stdout(GLOBAL_GET, &format!("{v}\n")),
             None => runner.with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
         };
-        fake_system(FakeFs::new(), runner)
+        System {
+            env: Box::new(probe::testing::FakeEnv::new().with_var("HOME", "/home/user")),
+            ..fake_system(FakeFs::new().with_file("/home/user/.gitconfig", ""), runner)
+        }
     }
 
     struct Run {

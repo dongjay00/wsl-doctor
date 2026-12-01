@@ -125,7 +125,8 @@ pub(crate) fn finding(check_id: &str, snapshot: &StaticSnapshot) -> Option<Findi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::System;
+    use probe::testing::{FakeEnv, FakeFs, FakeRunner, fake_system};
     use probe::{
         CommandOutput, DiskUsage, GitSettings, MemInfo, Probed, VhdxInfo, WorkLocation, WslConfig,
         WslEnv,
@@ -176,19 +177,141 @@ mod tests {
         }
     }
 
-    const SCOPE_QUERY: &str = "git -C /home/user/proj config --show-scope --get core.autocrlf";
+    const SCOPE_QUERY: &str =
+        "git -C /home/user/proj config --show-scope --show-origin --get core.autocrlf";
+    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin --no-includes --get core.autocrlf";
+    const GITCONFIG: &str = "/home/user/.gitconfig";
 
+    /// `scope_line` is `<scope>\t<value>`, set directly in the scope's usual file.
     fn runner_with_scope(scope_line: &str) -> FakeRunner {
-        FakeRunner::new().with_stdout(SCOPE_QUERY, scope_line)
+        let (scope, value) = scope_line.split_once('\t').unwrap();
+        let origin = match scope {
+            "global" => "file:/home/user/.gitconfig",
+            "system" => "file:/etc/gitconfig",
+            _ => "file:.git/config",
+        };
+        let line = format!("{scope}\t{origin}\t{value}");
+        runner_with_origins(&line, Some(&line))
+    }
+
+    /// The answers with and without includes (`None`: not set without them).
+    fn runner_with_origins(line: &str, direct: Option<&str>) -> FakeRunner {
+        let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, line);
+        match direct {
+            Some(direct) => runner.with_stdout(DIRECT_QUERY, direct),
+            None => runner.with_output(DIRECT_QUERY, CommandOutput::from_bytes(Some(1), b"", b"")),
+        }
+    }
+
+    /// HOME is /home/user, and ~/.gitconfig exists.
+    fn git_system(runner: FakeRunner) -> System {
+        git_system_with(runner, true, FakeEnv::new().with_var("HOME", "/home/user"))
+    }
+
+    fn git_system_with(runner: FakeRunner, gitconfig: bool, env: FakeEnv) -> System {
+        let fs = if gitconfig {
+            FakeFs::new().with_file(GITCONFIG, "")
+        } else {
+            FakeFs::new()
+        };
+        System {
+            env: Box::new(env),
+            ..fake_system(fs, runner)
+        }
     }
 
     fn plan_for(id: &str, snap: &StaticSnapshot, runner: FakeRunner) -> Result<Plan, Refusal> {
-        plan(
-            id,
-            snap,
-            &fake_system(FakeFs::new(), runner),
-            &FixOptions::default(),
-        )
+        plan_on(id, snap, &git_system(runner))
+    }
+
+    fn plan_on(id: &str, snap: &StaticSnapshot, sys: &System) -> Result<Plan, Refusal> {
+        plan(id, snap, sys, &FixOptions::default())
+    }
+
+    fn refusal_text(r: Result<Plan, Refusal>) -> String {
+        match r {
+            Err(Refusal::NotSupported(reason)) => reason,
+            other => panic!("expected NotSupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_value_from_an_included_file_is_refused_with_that_file() {
+        let runner = runner_with_origins(
+            "global\tfile:/home/user/dotfiles/git.inc\ttrue\n",
+            Some("global\tfile:/home/user/.gitconfig\tfalse\n"),
+        );
+
+        let reason = refusal_text(plan_for("git-autocrlf", &snapshot(Some("true")), runner));
+
+        assert!(reason.contains("/home/user/dotfiles/git.inc"), "{reason}");
+        assert!(reason.contains("[include]"), "{reason}");
+    }
+
+    #[test]
+    fn a_value_set_only_through_an_include_is_refused() {
+        let runner = runner_with_origins("local\tfile:/srv/shared.inc\ttrue\n", None);
+
+        let reason = refusal_text(plan_for("git-autocrlf", &snapshot(Some("true")), runner));
+
+        assert!(reason.contains("/srv/shared.inc"), "{reason}");
+    }
+
+    #[test]
+    fn a_global_value_outside_an_existing_gitconfig_is_refused() {
+        let line = "global\tfile:/home/user/.config/git/config\ttrue\n";
+
+        let reason = refusal_text(plan_for(
+            "git-autocrlf",
+            &snapshot(Some("true")),
+            runner_with_origins(line, Some(line)),
+        ));
+
+        assert!(reason.contains("/home/user/.config/git/config"), "{reason}");
+        assert!(reason.contains(GITCONFIG), "{reason}");
+    }
+
+    #[test]
+    fn a_global_value_in_the_xdg_file_is_fixed_when_there_is_no_gitconfig() {
+        let line = "global\tfile:/home/user/.config/git/config\ttrue\n";
+        let sys = git_system_with(
+            runner_with_origins(line, Some(line)),
+            false,
+            FakeEnv::new().with_var("HOME", "/home/user"),
+        );
+
+        let p = plan_on("git-autocrlf", &snapshot(Some("true")), &sys).unwrap();
+
+        assert!(matches!(
+            p.steps[0],
+            Step::SetGitConfig {
+                scope: GitScope::Global,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn with_git_config_global_set_git_uses_only_that_file() {
+        let line = "global\tfile:/home/user/test.gitconfig\ttrue\n";
+        let sys = git_system_with(
+            runner_with_origins(line, Some(line)),
+            true,
+            FakeEnv::new()
+                .with_var("HOME", "/home/user")
+                .with_var("GIT_CONFIG_GLOBAL", "/home/user/test.gitconfig"),
+        );
+
+        assert!(plan_on("git-autocrlf", &snapshot(Some("true")), &sys).is_ok());
+    }
+
+    #[test]
+    fn a_global_value_without_home_is_refused() {
+        let sys = git_system_with(runner_with_scope("global\ttrue\n"), true, FakeEnv::new());
+
+        let reason = refusal_text(plan_on("git-autocrlf", &snapshot(Some("true")), &sys));
+
+        assert!(reason.contains("HOME"), "{reason}");
     }
 
     #[test]
@@ -301,7 +424,7 @@ mod tests {
 
         plan_for("git-autocrlf", &snapshot(Some("true")), runner.clone()).unwrap();
 
-        assert_eq!(runner.calls(), vec![SCOPE_QUERY]);
+        assert_eq!(runner.calls(), vec![SCOPE_QUERY, DIRECT_QUERY]);
     }
 
     #[test]
