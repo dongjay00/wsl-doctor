@@ -94,7 +94,7 @@ Safety:
 
 `undo` reverts only the most recent fix that has not been undone yet, one at a time.
 
-`fix`/`undo` exit codes: `0` done (or nothing to fix/undo), `1` you declined, `2` refused or failed.
+`fix`/`undo` exit codes: `0` done (or nothing to fix/undo), `1` you declined, `2` refused or failed. After applying, `fix` checks again; if that check cannot tell (for example during an interop stall) it says it applied the change but could not confirm it, and still exits `0` — run `wsl-doctor check` later.
 
 ### Language
 

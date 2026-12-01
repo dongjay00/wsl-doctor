@@ -161,9 +161,34 @@ fn fix_flow(
     // check may remain (e.g. reclaim is fixed but no memory limit is set).
     let fixed_outcome = finding(id, snapshot).map(|f| f.outcome);
     let after = finding(id, &recheck());
+    if let Some(unknown) = after.as_ref().filter(|f| f.severity == Severity::Unknown) {
+        // Applied; only the check afterwards failed (e.g. an interop stall).
+        let reason = escape_control(unknown.unknown_reason.as_deref().unwrap_or("unknown"));
+        let undo = plan.undoable;
+        let msg = match lang {
+            Lang::En => format!(
+                "Applied, but could not check {id} again ({reason}); see `wsl-doctor check`.{}",
+                if undo {
+                    " Undo with `wsl-doctor undo`."
+                } else {
+                    ""
+                }
+            ),
+            Lang::Ko => format!(
+                "적용했지만 {id}를 다시 확인하지 못했습니다({reason}). `wsl-doctor check`로 확인하세요.{}",
+                if undo {
+                    " 되돌리려면 `wsl-doctor undo`."
+                } else {
+                    ""
+                }
+            ),
+        };
+        writeln!(term.out, "{msg}")?;
+        return Ok(EXIT_OK);
+    }
     let fixed = after
         .as_ref()
-        .is_some_and(|f| f.severity != Severity::Unknown && Some(f.outcome) != fixed_outcome);
+        .is_some_and(|f| Some(f.outcome) != fixed_outcome);
     if fixed {
         let done = if plan.undoable {
             match lang {
@@ -743,8 +768,10 @@ mod tests {
         );
     }
 
+    /// The change was made; only the check afterwards failed (e.g. an interop
+    /// stall). That is not "still a problem" and not a failure.
     #[test]
-    fn a_recheck_that_cannot_judge_is_not_called_fixed() {
+    fn a_recheck_that_cannot_judge_says_so_and_exits_zero() {
         let tmp = tempfile::tempdir().unwrap();
         let exec = FakeExecutor::new();
         let mut out = Vec::new();
@@ -763,7 +790,7 @@ mod tests {
         let unknown = || {
             let mut snap = snapshot(None);
             snap.git = Probed::Unavailable {
-                reason: "timeout".into(),
+                reason: "time\x1b[2Jout".into(),
             };
             snap
         };
@@ -779,8 +806,18 @@ mod tests {
         );
 
         let out = String::from_utf8(out).unwrap();
-        assert_eq!(code, EXIT_FAILED, "{out}");
+        assert_eq!(code, EXIT_OK, "{out}");
         assert!(!out.contains("is fixed"), "{out}");
+        assert!(!out.contains("still reports"), "{out}");
+        assert!(
+            out.contains("Applied, but could not check git-autocrlf again"),
+            "{out}"
+        );
+        assert!(
+            out.contains("time\\x1b[2Jout"),
+            "the reason, escaped: {out}"
+        );
+        assert!(out.contains("wsl-doctor undo"), "{out}");
     }
 
     /// Runs `fix` with the given options on a snapshot whose `.wslconfig` sets

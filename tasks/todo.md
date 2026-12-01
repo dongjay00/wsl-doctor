@@ -217,7 +217,7 @@ Plan: tasks/plan.md
 ## Carried over (from remedy review — 사용자가 후속으로 미룸, `tasks/archive/remedy-todo.md` Checkpoint C)
 - [ ] O1 undo 후 `undone` 기록 실패 시 이후 undo가 막힘 → 모든 step이 이미 before면 실행 없이 `undone` 기록, "되돌렸지만 기록 못 함"을 따로 보고
 - [ ] O2 apply 후 `applied`/`failed` 기록 실패 보고가 부정확 → 두 오류를 담는 전용 variant
-- [ ] O3 재진단 중 interop 멈춤 → "적용함, 재확인 못 함(이유)"로 안내
+- [x] O3 재진단 중 interop 멈춤 → "적용함, 재확인 못 함(이유)"로 안내, 종료 코드 0(사용자 결정, 2026-12-01). 변이 3개 잡힘
 - [ ] O4 원자적 쓰기(inode 바뀜) 테스트, `undo()` 자체의 pending 확인 테스트
 - [ ] O5 git include·`~/.config/git/config`: `--show-origin`으로 원래 파일에 읽고 쓰기, include면 거부
 - [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌, `NotImplemented("an empty command")` 이름, wslconfig 판정을 다시 읽은 파일로
