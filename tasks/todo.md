@@ -238,3 +238,19 @@ Plan: tasks/plan.md
 
 ## 실제 시스템 테스트 (2026-12-01)
 - [x] `cargo test --workspace -- --ignored --test-threads=1` — 사용자가 interop 회복 후 직접 실행, 모두 통과(HEAD `e498d7f`)
+
+## Ship review (2026-12-01, `/ship`: code-reviewer · security-auditor · test-engineer, HEAD `80f3dde`) — GO after 2 fixes
+- [x] (code-reviewer Required) undo 미리보기에서 삭제된 `[section]` 헤더가 맥락이 안 됨 → 추가·삭제 모두 맥락
+- [x] (security Low) 미리보기의 git key 미이스케이프 → `escape_control`
+- [x] (test-engineer) 살아남은 변이 A(진단 스레드 대체), B·H(stderr 수집) → 테스트 추가, 변이 잡힘
+
+## V0.2 후보 (ship 리뷰에서 미룸)
+- [ ] (security Low) 저널 step 검증: V1 수정이 만들 수 있는 것만(`core.autocrlf`·`input`/`true`, 현재 `.wslconfig` 경로) — 조작된 저널이 undo로 임의 경로·sudo 임의 키를 바꾸는 것을 막기
+- [ ] (security Low) 상태 폴더: 상대 `XDG_STATE_HOME` 무시, 기존 폴더 소유자·권한 확인, 저널을 `O_NOFOLLOW`로 열기
+- [ ] (security Low) 원자적 쓰기 임시 파일: `create_new` + 임의 이름(+ `O_NOFOLLOW`)
+- [ ] (security Info) `sudo git -C / config --system`, `[y/N]` 전 tty 입력 비우기, `cmd.exe /d`, Cf(bidi) 문자 이스케이프, `wslpath`에 `-`로 시작하는 값 거부, `--memory` 상한, stdout이 터미널 아닐 때 확인 요구
+- [ ] (code-reviewer Optional) 같은 파일에 `core.autocrlf`가 여러 번 → 계획 단계에서 `--get-all`로 거부(지금은 `y` 뒤 git이 거부해 failed)
+- [ ] (code-reviewer Optional) system scope undo 시점에도 `GIT_CONFIG_SYSTEM` 확인(또는 `--file /etc/gitconfig`로 읽기)
+- [ ] (code-reviewer Nit) LCS 표를 평평한 Vec 하나로; `--memory` 안내의 현재 한도를 다시 읽은 파일에서
+- [ ] (test-engineer) 남은 변이 N(죽은 스레드), C4(메모리 입력 읽기 실패) 테스트, resume 실패, 한국어 진단 탭·결과 줄 스냅샷, `TerminalEvents` tick 건너뛰기, probe 빈 입력 파서
+- [ ] (test-engineer) 불안정 요인: pty 테스트 1초 고정 간격, `pgrep -f "sleep 7.317"`, root에서 권한 기반 테스트
