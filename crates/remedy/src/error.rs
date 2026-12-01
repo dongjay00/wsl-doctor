@@ -58,6 +58,28 @@ pub enum RemedyError {
         #[source]
         source: io::Error,
     },
+    /// The change was made, but `applied` could not be recorded; the fix is
+    /// still pending in the journal and is judged again by the next run.
+    #[error(
+        "fix #{id} was applied, but the journal could not record it ({reason}); the next fix or undo will check it again (journal: {})",
+        journal.display()
+    )]
+    AppliedNotRecorded {
+        id: u64,
+        reason: String,
+        journal: PathBuf,
+    },
+    /// The change failed, and `failed` could not be recorded either.
+    #[error(
+        "fix #{id} failed ({error}), and the journal could not record it ({reason}); the next fix or undo will check it again (journal: {})",
+        journal.display()
+    )]
+    FailedNotRecorded {
+        id: u64,
+        error: String,
+        reason: String,
+        journal: PathBuf,
+    },
     /// The fix was reverted, but `undone` could not be recorded.
     #[error(
         "fix #{id} was undone, but the journal could not record it ({reason}); the next undo will record it (journal: {})",

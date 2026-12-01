@@ -95,6 +95,7 @@ pub trait Executor {
 ## Journal (기록과 되돌리기)
 - 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`). 디렉터리는 0700, `journal.jsonl`은 0600(steps에 `.wslconfig` 내용이 들어갈 수 있어서 — Checkpoint A 후 결정, 기존 파일도 다음 기록 때 0600으로 바꾼다).
   - `journal.jsonl` — 추가만 하는 이벤트 로그. 한 줄에 이벤트 하나: `pending`(steps 포함) → `applied` / `failed` → `undone`. 한 수정의 현재 상태는 그 id의 마지막 이벤트다.
+  - 변경 뒤 `applied`/`failed` 기록에 실패하면 두 사실을 함께 알린다: "적용했지만 기록하지 못함" 또는 "변경 실패(이유) + 기록하지 못함"(종료 코드 `2`). 저널에는 `pending`이 남으므로 다음 `fix`/`undo`가 그 수정의 상태를 다시 판정한다(`/review` O2, 2026-12-01).
   - **백업은 `pending` 이벤트 안의 steps다.** 각 Step이 바꾸기 전 상태(`from`, `before`)와 쓸 내용(`to`, `after`)을 들고 있으므로 별도 백업 파일을 두지 않는다(Task 3 결정: 저장 위치가 하나라 백업과 기록이 어긋날 수 없다).
 - **`pending` 이벤트가 디스크에 저장된 뒤에만 적용한다.** 저장이 실패하면 아무것도 바꾸지 않는다.
 - 마지막 이벤트가 `pending`인 수정이 있으면(적용 도중 끊김 — 예: sudo 비밀번호 프롬프트에서 Ctrl-C) 새 수정과 되돌리기를 하지 않는다. 대신 `fix`/`undo`는 먼저 그 수정의 현재 상태를 다시 읽어 판정한다(`/review` R1, 2026-11-30 결정):

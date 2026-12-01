@@ -46,15 +46,31 @@ pub fn apply(
     } else {
         EventKind::Failed
     };
-    journal.append(&Event {
+    let recorded = journal.append(&Event {
         id,
         event,
         time: now(),
         check_id: None,
         undoable: None,
         steps: Vec::new(),
-    })?;
-    outcome.map(|()| Applied { id })
+    });
+    // Report both facts when the record fails: what the change did, and that
+    // the journal still says `pending` (the next run judges it again).
+    match (outcome, recorded) {
+        (Ok(()), Ok(())) => Ok(Applied { id }),
+        (Err(err), Ok(())) => Err(err),
+        (Ok(()), Err(not_recorded)) => Err(RemedyError::AppliedNotRecorded {
+            id,
+            reason: not_recorded.to_string(),
+            journal: journal.path(),
+        }),
+        (Err(err), Err(not_recorded)) => Err(RemedyError::FailedNotRecorded {
+            id,
+            error: err.to_string(),
+            reason: not_recorded.to_string(),
+            journal: journal.path(),
+        }),
+    }
 }
 
 /// Refuses if the current state is not what the step expects to change.
@@ -382,6 +398,84 @@ mod tests {
             "{err}"
         );
         assert!(exec.calls().is_empty());
+    }
+
+    /// Runs commands with `code`, and makes the journal read-only first, so
+    /// the record after the change fails.
+    struct LocksJournal {
+        journal: std::path::PathBuf,
+        code: i32,
+    }
+
+    impl Executor for LocksJournal {
+        fn write_file_atomic(&self, _: &Path, _: &str) -> std::io::Result<()> {
+            unreachable!("git steps only")
+        }
+        fn remove_file(&self, _: &Path) -> std::io::Result<()> {
+            unreachable!("git steps only")
+        }
+        fn run_interactive(
+            &self,
+            _: &str,
+            _: &[&str],
+        ) -> std::io::Result<std::process::ExitStatus> {
+            use std::os::unix::fs::PermissionsExt;
+            use std::os::unix::process::ExitStatusExt;
+            let read_only = std::fs::Permissions::from_mode(0o400);
+            std::fs::set_permissions(&self.journal, read_only)?;
+            Ok(std::process::ExitStatus::from_raw(self.code << 8))
+        }
+    }
+
+    fn apply_then_lose_the_record(code: i32) -> (RemedyError, Journal, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let exec = LocksJournal {
+            journal: journal.path(),
+            code,
+        };
+        let runner = FakeRunner::new().with_stdout(GLOBAL_GET, "true\n");
+
+        let err = apply(
+            &git_plan(GitScope::Global, None),
+            &sys(runner),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+        (err, journal, tmp)
+    }
+
+    #[test]
+    fn an_applied_fix_whose_record_fails_says_it_was_applied() {
+        let (err, journal, _tmp) = apply_then_lose_the_record(0);
+
+        assert!(
+            matches!(err, RemedyError::AppliedNotRecorded { id: 1, .. }),
+            "{err}"
+        );
+        assert!(err.to_string().contains("was applied"), "{err}");
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Pending), "left for the next run");
+    }
+
+    #[test]
+    fn a_failed_change_whose_record_fails_keeps_both_reasons() {
+        let (err, _journal, _tmp) = apply_then_lose_the_record(1);
+
+        assert!(
+            matches!(err, RemedyError::FailedNotRecorded { id: 1, .. }),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(
+            text.contains("exit code Some(1)"),
+            "the change error: {text}"
+        );
+        assert!(
+            text.contains("could not record"),
+            "the journal error: {text}"
+        );
     }
 
     #[test]
