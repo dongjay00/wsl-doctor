@@ -2,7 +2,7 @@
 
 use doctor::render::Lang;
 
-use crate::app::{Action, NoFix, Notice, Outcome};
+use crate::app::{Action, NoFix, Notice, Outcome, Tab};
 
 /// Picks the English or Korean text.
 pub(crate) fn t<'a>(lang: Lang, en: &'a str, ko: &'a str) -> &'a str {
@@ -20,12 +20,20 @@ pub(crate) fn tab_doctor(lang: Lang) -> &'static str {
     t(lang, "Doctor", "진단")
 }
 
-pub(crate) fn key_hints(lang: Lang) -> &'static str {
-    t(
-        lang,
-        "1/2/Tab tabs  ↑↓ select  f fix  u undo  r recheck  q quit",
-        "1/2 탭  ↑↓ 선택  f 고치기  u 되돌리기  r 재진단  q 종료",
-    )
+/// The keys that do something on `tab`.
+pub(crate) fn key_hints(lang: Lang, tab: Tab) -> &'static str {
+    match tab {
+        Tab::Live => t(
+            lang,
+            "1/2/Tab tabs  u undo  r recheck  q quit",
+            "1/2 탭  u 되돌리기  r 재진단  q 종료",
+        ),
+        Tab::Doctor => t(
+            lang,
+            "1/2/Tab tabs  ↑↓ select  f fix  u undo  r recheck  q quit",
+            "1/2 탭  ↑↓ 선택  f 고치기  u 되돌리기  r 재진단  q 종료",
+        ),
+    }
 }
 
 pub(crate) fn too_small(lang: Lang) -> String {

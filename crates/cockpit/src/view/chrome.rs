@@ -42,7 +42,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             format!(" {}", text::notice(app.lang, notice)),
             Style::default().add_modifier(Modifier::BOLD),
         ),
-        None => Line::from(format!(" {}", text::key_hints(app.lang))),
+        None => Line::from(format!(" {}", text::key_hints(app.lang, app.tab))),
     };
     frame.render_widget(bottom_line, bottom);
 }
@@ -118,6 +118,28 @@ mod tests {
         app.tab = Tab::Doctor;
 
         insta::assert_snapshot!(render(&app, 80, 24).backend());
+    }
+
+    #[test]
+    fn the_key_hints_list_only_the_keys_of_the_current_tab() {
+        for lang in Lang::ALL {
+            let hints = |tab| {
+                let mut app = App::new(lang);
+                app.tab = tab;
+                let shown = render(&app, 80, 24).backend().to_string();
+                shown.lines().last().unwrap_or_default().to_owned()
+            };
+            let (live, doctor) = (hints(Tab::Live), hints(Tab::Doctor));
+
+            for key in ["↑↓", "f "] {
+                assert!(!live.contains(key), "{lang:?} Live: {live}");
+                assert!(doctor.contains(key), "{lang:?} Doctor: {doctor}");
+            }
+            for key in ["1/2", "u ", "r ", "q "] {
+                assert!(live.contains(key), "{lang:?} Live: {live}");
+                assert!(doctor.contains(key), "{lang:?} Doctor: {doctor}");
+            }
+        }
     }
 
     #[test]

@@ -29,7 +29,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
  1/2/Tab 탭  ↑↓ 선택  f 고치기  u 되돌리기  r 다시 진단  q 종료
 ```
 - 맨 윗줄: 이름, 탭, 오른쪽에 Doctor 진단 상태(`checking…` / 마지막 진단 시각 `checked 14:02:31` / 실패 이유).
-- 맨 아랫줄: 현재 탭에서 쓸 수 있는 키, 또는 마지막 동작의 한 줄 결과(예: `f: vhdx-bloat has no fix — see the action text`). 결과 줄은 다음 키 입력까지 보인다.
+- 맨 아랫줄: 현재 탭에서 쓸 수 있는 키(Live: `1/2/Tab`·`u`·`r`·`q`, Doctor: 여기에 `↑↓`·`f`), 또는 마지막 동작의 한 줄 결과(예: `f: vhdx-bloat has no fix — see the action text`). 결과 줄은 다음 키 입력까지 보인다.
 - 언어: `check`와 같은 규칙(`LC_ALL` → `LC_MESSAGES` → `LANG`, `ko`로 시작하면 한국어). 모든 화면 문구에 en/ko.
 - 색: 심각도별(Warn 노랑, Info 파랑, Unknown 회색, Ok 초록), 게이지는 70% 이상 노랑·90% 이상 빨강. 색이 없어도 라벨(`WARN` 등)과 숫자로 읽을 수 있어야 한다.
 - 터미널이 **60×16보다 작으면** 내용 대신 "터미널이 너무 작습니다 (최소 60×16)"만 표시한다. 크기 변경에 바로 따라간다.
@@ -80,7 +80,8 @@ f (또는 u) → TUI 내려놓기(대체 화면 나가기, raw 모드 해제)
 ## Architecture
 ```
 crates/cockpit/src/
-  lib.rs       → pub fn run(env: RunEnv) -> io::Result<i32>
+  lib.rs       → pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32>
+                 (Request::Fix { check_id, memory } | Request::Undo — flow는 바이너리의 fix/undo 명령, dry_run 없음)
   app.rs       → App 상태 + update(&mut App, Event) -> Vec<Effect>   (순수, I/O 없음)
   view/        → fn draw(frame, &App)  (live.rs, doctor.rs, chrome.rs)   (순수, TestBackend로 테스트)
   text.rs      → 화면 문구 en/ko
@@ -88,7 +89,7 @@ crates/cockpit/src/
 ```
 - **상태와 그리기는 순수하게.** `update`는 키·tick·진단 완료 이벤트를 받아 상태를 바꾸고 할 일(`Effect`)을 돌려준다.
 - **`Effect`:** `RefreshLive`, `StartDoctor`, `Suspend(Action::Fix { check_id, needs_memory } | Action::Undo)`, `Quit`. `runtime`만 이것을 실행한다.
-- **진단 스레드:** `StartDoctor`마다 스레드 하나가 `static_snapshot` → `doctor::run_all`을 돌리고 채널로 `(generation, Report)`를 보낸다. 세대 번호가 지금 것이 아니면 버린다. 동시에 두 개를 돌리지 않는다.
+- **진단 스레드:** `StartDoctor`마다 스레드 하나가 `static_snapshot` → `doctor::run_all`을 돌리고 채널로 `(generation, Report)`를 보낸다. 세대 번호가 지금 것이 아니면 버린다. 진단 중에는 새 진단을 시작하지 않는다(`r`, `f`는 기다림). 예외: `f`/`u` 흐름에서 돌아오면 진행 중이던 진단을 버리고 새로 시작한다 — 버린 스레드는 뒤에서 끝까지 돌 수 있지만(읽기 전용, probe 명령은 타임아웃 있음) 결과는 쓰이지 않는다.
 - **일시 정지 경계:** `trait Screen { fn suspend(&mut self) -> io::Result<()>; fn resume(&mut self) -> io::Result<()>; }`. 실제 구현은 crossterm, 테스트는 호출 기록 fake. 수정 흐름 자체(`run_fix`/`run_undo`)는 클로저로 주입해 테스트에서 가짜로 바꾼다.
 
 ### doctor에 필요한 것 (cockpit Task 1)

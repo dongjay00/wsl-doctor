@@ -16,7 +16,7 @@ WSL2 리소스를 실시간으로 보여주고, 흔한 WSL 문제를 진단하�
 
 Build order: `probe` → `doctor` → `remedy` → `cockpit`
 
-Progress (2026-12-01): `probe`, `doctor`, `remedy` 구현·리뷰 완료. `cockpit` 구현 완료, `/review` 대기.
+Progress (2026-12-01): `probe`, `doctor`, `remedy` 구현·리뷰 완료. `cockpit` 구현·리뷰 완료.
 
 - `doctor`까지 끝나면 `wsl-doctor check --json`으로 진단 결과를 출시할 수 있다.
 - 모듈 경계의 계약(타입, trait)은 제공하는 쪽 모듈의 spec에 정의한다.

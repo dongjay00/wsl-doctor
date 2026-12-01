@@ -299,6 +299,25 @@ mod tests {
     }
 
     #[test]
+    fn control_characters_in_unavailable_reasons_are_escaped() {
+        let mut data = sample();
+        data.snapshot.memory = Probed::Unavailable {
+            reason: "mem\x1b[2J\n".into(),
+        };
+        data.snapshot.top_processes = Probed::Unavailable {
+            reason: "procs\x07".into(),
+        };
+
+        let shown = render(&app_with(Lang::En, data), 80, 24)
+            .backend()
+            .to_string();
+
+        assert!(!shown.contains(['\x1b', '\x07']), "{shown:?}");
+        assert!(shown.contains(r"mem\x1b[2J\n"), "{shown}");
+        assert!(shown.contains(r"procs\x07"), "{shown}");
+    }
+
+    #[test]
     fn a_short_terminal_shows_as_many_processes_as_fit() {
         let mut data = sample();
         data.snapshot.top_processes = Probed::Ok(

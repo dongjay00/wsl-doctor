@@ -53,8 +53,8 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 - [x] Task 6: 남은 성공 기준, README, doctor spec 반영
 
 ### Checkpoint C: cockpit 완료
-- [ ] Success Criteria 1–11
-- [ ] Definition of Done → `/review`
+- [x] Success Criteria 1–11
+- [x] Definition of Done → `/review` (리뷰 지적 R1·O1·O2·N1–N3 반영)
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

@@ -267,8 +267,10 @@ fn key_wait(now: Instant, next_tick: Instant, timeout: Duration) -> Option<Durat
 /// Builds a [`probe::System`] inside the check thread (`System` is not `Send`).
 pub type MakeSystem = Arc<dyn Fn() -> probe::System + Send + Sync>;
 
-/// Runs checks on their own thread, one run at a time (the app does not
-/// start another while one is in progress).
+/// Runs checks on their own thread. Only the latest run is answered: `start`
+/// drops the previous run's channel. The app starts a run while another is in
+/// progress only after a fix or undo; the superseded thread may still finish
+/// in the background (read-only), and its result goes nowhere.
 pub struct DoctorThread {
     make_system: MakeSystem,
     /// Where `mnt-c-repo` looks; `Err` if the current directory is unknown.
@@ -405,7 +407,11 @@ pub struct TerminalScreen;
 
 impl Screen for TerminalScreen {
     fn suspend(&mut self) -> io::Result<()> {
-        ratatui::try_restore()
+        use ratatui::crossterm::{cursor, execute};
+        ratatui::try_restore()?;
+        // ratatui hides the cursor while it draws; the prompts need it. The
+        // first draw after `resume` hides it again.
+        execute!(io::stdout(), cursor::Show)
     }
 
     fn resume(&mut self) -> io::Result<()> {

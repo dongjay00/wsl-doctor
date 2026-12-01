@@ -24,7 +24,7 @@ struct Cli {
     command: Option<Command>,
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Debug, PartialEq, Eq)]
 enum Command {
     /// Check for common WSL2 problems. Exits 1 if any warning is found.
     Check {
@@ -55,13 +55,33 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         None => tui(),
-        Some(Command::Check { json }) => check(json),
-        Some(Command::Fix {
+        Some(command) => exit(run_command(command)),
+    }
+}
+
+/// Runs one command and returns its exit code.
+fn run_command(command: Command) -> i32 {
+    match command {
+        Command::Check { json } => check(json),
+        Command::Fix {
             check_id,
             dry_run,
             memory,
-        }) => fix(&check_id, dry_run, memory),
-        Some(Command::Undo { dry_run }) => undo(dry_run),
+        } => run_fix_command(&check_id, dry_run, memory),
+        Command::Undo { dry_run } => run_undo_command(dry_run),
+    }
+}
+
+/// The command the TUI's `f` or `u` runs: `fix` or `undo` exactly as typed
+/// by hand, never as a dry run, so they preview and ask `[y/N]` as usual.
+fn tui_command(request: cockpit::Request) -> Command {
+    match request {
+        cockpit::Request::Fix { check_id, memory } => Command::Fix {
+            check_id,
+            dry_run: false,
+            memory,
+        },
+        cockpit::Request::Undo => Command::Undo { dry_run: false },
     }
 }
 
@@ -72,22 +92,18 @@ fn tui() -> ExitCode {
         let _ = writeln!(std::io::stderr(), "{help}");
         return ExitCode::from(EXIT_FAILURE);
     }
-    // The TUI steps aside for these; they are the same flows as the
-    // commands, never with --dry-run, and confirm with [y/N] as usual.
-    let mut flow = |request| match request {
-        cockpit::Request::Fix { check_id, memory } => run_fix_command(&check_id, false, memory),
-        cockpit::Request::Undo => run_undo_command(false),
-    };
+    // The TUI steps aside while these run on the plain terminal.
+    let mut flow = |request| run_command(tui_command(request));
     match cockpit::run(lang(), &mut flow) {
         Ok(code) => exit(code),
         Err(err) => fail(&format!("the terminal UI failed: {err}")),
     }
 }
 
-fn check(json: bool) -> ExitCode {
+fn check(json: bool) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
-        Err(err) => return fail(&format!("cannot read the current directory: {err}")),
+        Err(err) => return fail_code(&format!("cannot read the current directory: {err}")),
     };
     let snapshot = probe::static_snapshot(&probe::System::real(), &cwd);
     let report = doctor::run_all(&snapshot);
@@ -97,7 +113,7 @@ fn check(json: bool) -> ExitCode {
                 text.push('\n');
                 text
             }
-            Err(err) => return fail(&format!("cannot serialize the report: {err}")),
+            Err(err) => return fail_code(&format!("cannot serialize the report: {err}")),
         }
     } else {
         render_text(&report, lang())
@@ -108,17 +124,9 @@ fn check(json: bool) -> ExitCode {
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush())
     {
-        return fail(&format!("cannot write the report: {err}"));
+        return fail_code(&format!("cannot write the report: {err}"));
     }
-    ExitCode::from(u8::try_from(report.exit_code()).unwrap_or(EXIT_FAILURE))
-}
-
-fn fix(check_id: &str, dry_run: bool, memory: Option<String>) -> ExitCode {
-    exit(run_fix_command(check_id, dry_run, memory))
-}
-
-fn undo(dry_run: bool) -> ExitCode {
-    exit(run_undo_command(dry_run))
+    report.exit_code()
 }
 
 /// `wsl-doctor fix`; returns its exit code. Also run from the TUI.
@@ -208,4 +216,28 @@ fn fail_code(message: &str) -> i32 {
     // Ignore a failure to write to stderr: there is nowhere left to report it.
     let _ = writeln!(std::io::stderr(), "wsl-doctor: {message}");
     i32::from(EXIT_FAILURE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, tui_command};
+
+    #[test]
+    fn the_tui_runs_fix_and_undo_for_real_never_as_a_dry_run() {
+        let fix = tui_command(cockpit::Request::Fix {
+            check_id: "wslconfig-memory".into(),
+            memory: Some("8GB".into()),
+        });
+        let undo = tui_command(cockpit::Request::Undo);
+
+        assert_eq!(
+            fix,
+            Command::Fix {
+                check_id: "wslconfig-memory".into(),
+                dry_run: false,
+                memory: Some("8GB".into()),
+            }
+        );
+        assert_eq!(undo, Command::Undo { dry_run: false });
+    }
 }

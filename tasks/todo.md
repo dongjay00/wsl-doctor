@@ -200,8 +200,17 @@ Plan: tasks/plan.md
 **Estimated scope:** Small–Medium
 
 ### Checkpoint C: cockpit 완료
-- [ ] Success Criteria 1–11
-- [ ] Definition of Done → `/review`
+- [x] Success Criteria 1–11
+- [x] Definition of Done → `/review`
+
+## Review (2026-12-01, 독립 리뷰어, `c77fe14..421f1f4`): Approve with one required change
+- [x] R1 `f`/`u` 흐름 동안 커서가 숨겨져 있음(ratatui가 그릴 때 숨기고 `try_restore`는 안 켬) → `suspend`에서 `cursor::Show`. pty 테스트가 "TUI 나감 → 커서 보임 → 프롬프트" 순서 확인(수정 전 실패 확인)
+- [x] O1 TUI 흐름이 `--dry-run`으로 바뀌어도 잡는 테스트 없음 → `tui_command(Request) -> Command`로 빼고 CLI와 같은 `run_command`로 실행, 단위 테스트(변이 2개 잡힘)
+- [x] O2 `f`/`u` 복귀 시 버린 진단 스레드가 뒤에서 계속 돎 → 문서만: spec 진단 스레드 규칙, `DoctorThread` 주석(사용자 결정)
+- [x] N1 Live의 "unavailable: 이유" 이스케이프 테스트 없음 → 게이지·프로세스 두 곳 테스트(변이 2개 잡힘)
+- [x] N2 Live 탭에도 `↑↓`·`f` 안내 → 탭별 키 안내(사용자 결정), Live 스냅샷 4개는 안내 줄만 바뀜
+- [x] N3 spec의 `run(env: RunEnv)` → `run(lang, flow)`
+- FYI(조치 안 함): 오래된 `needs_memory`면 remedy가 거부(안전), `f`/`u` 직후 1ms 미만 타이핑이 프롬프트로 감(CLI와 같음), 프로세스 전체 panic hook
 
 ---
 

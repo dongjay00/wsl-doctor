@@ -119,4 +119,10 @@ fn u_hands_the_terminal_to_undo_and_comes_back() {
         "entered the alternate screen twice"
     );
     assert_eq!(count(b"\x1b[?1049l"), 2, "and left it twice");
+    // ratatui hides the cursor; it must be back for remedy's prompts.
+    let find = |seq: &[u8]| log.windows(seq.len()).position(|w| w == seq).unwrap();
+    let left = find(b"\x1b[?1049l");
+    let prompt = find(b"Nothing to undo.");
+    let shown = log[left..prompt].windows(6).any(|w| w == b"\x1b[?25h");
+    assert!(shown, "cursor shown between leaving the TUI and the prompt");
 }
