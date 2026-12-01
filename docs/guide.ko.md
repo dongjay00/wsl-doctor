@@ -194,7 +194,7 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 
 `y`로 답한 뒤 원래 명령을 다시 실행하세요.
 
-**"cannot write the journal" / "could not record it"(기록하지 못함).** 상태 폴더에 쓸 수 없습니다. 메시지에 시스템에 실제로 무슨 일이 있었는지가 나옵니다(예: "적용했지만 기록하지 못함"). 다음 `fix`나 `undo`가 그 수정을 다시 판정합니다.
+**"cannot write the journal" / "could not record it"(기록하지 못함).** 상태 폴더에 쓸 수 없습니다. 메시지에 시스템에 실제로 무슨 일이 있었는지가 나옵니다(예: "fix #1 was applied, but the journal could not record it" — 이런 오류 메시지는 영어로만 나옵니다). 다음 `fix`나 `undo`가 그 수정을 다시 판정합니다.
 
 **"Cannot fix git-autocrlf: … change it in <파일> yourself".** 값이 `git config`가 쓰지 않는 파일에 있습니다([문제 고치기](#문제-고치기) 참고). 알려 준 파일에서 `autocrlf = true`를 `autocrlf = input`으로 직접 바꾸세요.
 

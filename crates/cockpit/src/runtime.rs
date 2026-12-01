@@ -787,6 +787,44 @@ mod tests {
         Arc::new(|| fake_system(FakeFs::new(), FakeRunner::new()))
     }
 
+    /// After a fix or undo the app starts a new run while the old one is
+    /// stuck (an interop stall). The new run must be the one answered, or the
+    /// tab shows "checking…" for good.
+    #[test]
+    fn a_new_run_supersedes_one_still_in_progress() {
+        use probe::testing::{FakeFs, FakeRunner, fake_system};
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&calls);
+        let make: MakeSystem = Arc::new(move || {
+            if seen.fetch_add(1, SeqCst) == 0 {
+                let _ = gate.lock().unwrap().recv(); // the first run stalls
+            }
+            fake_system(FakeFs::new(), FakeRunner::new())
+        });
+        let mut checks = DoctorThread::new(make, Ok("/home/u".into()), || None);
+
+        checks.start(1);
+        let until = Instant::now() + Duration::from_secs(5);
+        while calls.load(SeqCst) == 0 {
+            assert!(Instant::now() < until, "the first run never started");
+            thread::sleep(Duration::from_millis(1));
+        }
+        checks.start(2);
+        let done = wait(&mut checks);
+        release.send(()).unwrap();
+        thread::sleep(Duration::from_millis(50));
+
+        assert_eq!(done.generation, 2);
+        assert!(
+            checks.poll().is_none(),
+            "the stalled run's answer goes nowhere"
+        );
+    }
+
     #[test]
     fn the_check_thread_runs_every_check_and_answers_once() {
         let mut checks = DoctorThread::new(fake_system(), Ok("/home/u".into()), || {

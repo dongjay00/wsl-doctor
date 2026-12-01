@@ -266,6 +266,28 @@ mod tests {
         assert!(matches!(err, ProbeError::Spawn { .. }), "{err}");
     }
 
+    /// More than a pipe buffer on both streams: both are read while the child
+    /// runs (or it would block), and stderr is kept, not dropped.
+    #[test]
+    fn a_chatty_child_on_both_pipes_is_read_in_full() {
+        let out = RealRunner
+            .run(
+                "sh",
+                &[
+                    "-c",
+                    "head -c 200000 /dev/zero | tr '\\0' e >&2; head -c 100000 /dev/zero | tr '\\0' o",
+                ],
+                Duration::from_secs(5),
+            )
+            .unwrap();
+
+        assert_eq!(out.status, Some(0));
+        assert_eq!(out.stdout.len(), 100_000);
+        assert!(out.stdout.bytes().all(|b| b == b'o'));
+        assert_eq!(out.stderr.len(), 200_000);
+        assert!(out.stderr.bytes().all(|b| b == b'e'));
+    }
+
     /// The child exited right at the deadline: its pipes are closed, but the
     /// reader thread has not handed over the bytes yet. That is not a timeout.
     #[test]
