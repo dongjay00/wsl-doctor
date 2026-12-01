@@ -72,7 +72,13 @@ fn tui() -> ExitCode {
         let _ = writeln!(std::io::stderr(), "{help}");
         return ExitCode::from(EXIT_FAILURE);
     }
-    match cockpit::run(lang()) {
+    // The TUI steps aside for these; they are the same flows as the
+    // commands, never with --dry-run, and confirm with [y/N] as usual.
+    let mut flow = |request| match request {
+        cockpit::Request::Fix { check_id, memory } => run_fix_command(&check_id, false, memory),
+        cockpit::Request::Undo => run_undo_command(false),
+    };
+    match cockpit::run(lang(), &mut flow) {
         Ok(code) => exit(code),
         Err(err) => fail(&format!("the terminal UI failed: {err}")),
     }
@@ -108,12 +114,21 @@ fn check(json: bool) -> ExitCode {
 }
 
 fn fix(check_id: &str, dry_run: bool, memory: Option<String>) -> ExitCode {
+    exit(run_fix_command(check_id, dry_run, memory))
+}
+
+fn undo(dry_run: bool) -> ExitCode {
+    exit(run_undo_command(dry_run))
+}
+
+/// `wsl-doctor fix`; returns its exit code. Also run from the TUI.
+fn run_fix_command(check_id: &str, dry_run: bool, memory: Option<String>) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
-        Err(err) => return fail(&format!("cannot read the current directory: {err}")),
+        Err(err) => return fail_code(&format!("cannot read the current directory: {err}")),
     };
     let Some(journal_dir) = journal_dir() else {
-        return fail("cannot find the state directory (neither XDG_STATE_HOME nor HOME is set)");
+        return fail_code(NO_STATE_DIR);
     };
     let sys = probe::System::real();
     let snapshot = probe::static_snapshot(&sys, &cwd);
@@ -123,7 +138,7 @@ fn fix(check_id: &str, dry_run: bool, memory: Option<String>) -> ExitCode {
         options: FixOptions { memory },
         dry_run,
     };
-    let code = with_terminal(|term| {
+    with_terminal(|term| {
         run_fix(
             &req,
             &snapshot,
@@ -133,18 +148,20 @@ fn fix(check_id: &str, dry_run: bool, memory: Option<String>) -> ExitCode {
             &recheck,
             term,
         )
-    });
-    exit(code)
+    })
 }
 
-fn undo(dry_run: bool) -> ExitCode {
+/// `wsl-doctor undo`; returns its exit code. Also run from the TUI.
+fn run_undo_command(dry_run: bool) -> i32 {
     let Some(journal_dir) = journal_dir() else {
-        return fail("cannot find the state directory (neither XDG_STATE_HOME nor HOME is set)");
+        return fail_code(NO_STATE_DIR);
     };
     let sys = probe::System::real();
-    let code = with_terminal(|term| run_undo(dry_run, &sys, &RealExecutor, &journal_dir, term));
-    exit(code)
+    with_terminal(|term| run_undo(dry_run, &sys, &RealExecutor, &journal_dir, term))
 }
+
+const NO_STATE_DIR: &str =
+    "cannot find the state directory (neither XDG_STATE_HOME nor HOME is set)";
 
 /// Runs `f` with the real stdout, stdin, and whether stdin is a terminal.
 fn with_terminal(f: impl FnOnce(&mut Terminal<'_>) -> i32) -> i32 {
@@ -183,7 +200,12 @@ fn exit(code: i32) -> ExitCode {
 }
 
 fn fail(message: &str) -> ExitCode {
+    exit(fail_code(message))
+}
+
+/// Reports `message` on stderr and returns the failure exit code.
+fn fail_code(message: &str) -> i32 {
     // Ignore a failure to write to stderr: there is nowhere left to report it.
     let _ = writeln!(std::io::stderr(), "wsl-doctor: {message}");
-    ExitCode::from(EXIT_FAILURE)
+    i32::from(EXIT_FAILURE)
 }

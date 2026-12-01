@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{self, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::app::{self, App, DoctorDone, Effect, Event, Key, update};
+use crate::app::{self, Action, App, DoctorDone, Effect, Event, Key, Outcome, update};
 use crate::live::LiveData;
+use crate::text;
 
 /// How long to wait for a key before drawing again.
 const POLL: Duration = Duration::from_millis(250);
@@ -23,7 +24,7 @@ pub const TICK: Duration = Duration::from_secs(1);
 pub trait Screen {
     /// Gives the terminal back: raw mode off, alternate screen left.
     fn suspend(&mut self) -> io::Result<()>;
-    /// Takes the terminal for the TUI again.
+    /// Takes the terminal for the TUI again, on a blank screen.
     fn resume(&mut self) -> io::Result<()>;
 }
 
@@ -41,6 +42,37 @@ pub trait Services {
 pub trait Events {
     /// The next event, or `None` if nothing arrived within `timeout`.
     fn next(&mut self, timeout: Duration) -> io::Result<Option<Event>>;
+    /// Drops input that arrived while the TUI was away (e.g. the Enter that
+    /// brought it back), so it is not taken as keys.
+    fn drain(&mut self) -> io::Result<()>;
+}
+
+/// The plain terminal while the TUI is away.
+pub trait Console {
+    /// Prints one line.
+    fn say(&mut self, line: &str);
+    /// Prints `prompt` and reads one line.
+    fn ask(&mut self, prompt: &str) -> io::Result<String>;
+}
+
+/// What remedy is asked to run, with the user's answers filled in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// `wsl-doctor fix <check_id> [--memory <memory>]`, never `--dry-run`.
+    Fix {
+        check_id: String,
+        memory: Option<String>,
+    },
+    /// `wsl-doctor undo`.
+    Undo,
+}
+
+/// Everything needed to step aside for remedy's flow. `flow` runs the
+/// request on the plain terminal and returns remedy's exit code.
+pub struct Handover<'a> {
+    pub screen: &'a mut dyn Screen,
+    pub console: &'a mut dyn Console,
+    pub flow: &'a mut dyn FnMut(Request) -> i32,
 }
 
 /// Suspends `screen` when dropped, so the terminal is restored on every exit
@@ -52,6 +84,11 @@ pub struct Restore<'a> {
 impl<'a> Restore<'a> {
     pub fn new(screen: &'a mut dyn Screen) -> Self {
         Self { screen }
+    }
+
+    /// The guarded screen, for suspending and resuming in between.
+    pub fn screen(&mut self) -> &mut dyn Screen {
+        &mut *self.screen
     }
 }
 
@@ -65,14 +102,17 @@ impl Drop for Restore<'_> {
 /// Draws, waits for an event, applies it and carries out its effects; until
 /// an effect says to quit. Live data is collected once before the first draw,
 /// and the first check run starts. Check results are picked up every loop,
-/// so keys are handled while a run is in progress. Returns the exit code.
+/// so keys are handled while a run is in progress. `draw`'s flag asks for a
+/// full redraw (after the TUI was away). Returns the exit code.
 pub fn run_loop(
     app: &mut App,
-    draw: &mut dyn FnMut(&App) -> io::Result<()>,
+    draw: &mut dyn FnMut(&App, bool) -> io::Result<()>,
     events: &mut dyn Events,
     services: &mut dyn Services,
+    handover: &mut Handover<'_>,
 ) -> io::Result<i32> {
     let mut effects = app::start(app);
+    let mut full = false;
     loop {
         if let Some(done) = services.doctor_done() {
             effects.extend(update(app, Event::Doctor(Box::new(done))));
@@ -87,14 +127,69 @@ pub fn run_loop(
                         effects.extend(update(app, Event::Live(Box::new(data))));
                     }
                     Effect::StartDoctor(generation) => services.start_doctor(generation),
+                    Effect::Suspend(action) => {
+                        let outcome = hand_over(&action, app.lang, handover);
+                        handover.screen.resume()?;
+                        events.drain()?;
+                        full = true;
+                        effects.extend(update(app, Event::Resumed { action, outcome }));
+                    }
                 }
             }
         }
-        draw(app)?;
+        draw(app, std::mem::take(&mut full))?;
         if let Some(event) = events.next(POLL)? {
             effects = update(app, event);
         }
     }
+}
+
+/// Steps aside for remedy: suspend the TUI, ask for a memory limit if the
+/// fix needs one, run the flow, and wait for Enter. Nothing runs unless the
+/// terminal was handed over. The caller resumes in every case.
+fn hand_over(action: &Action, lang: doctor::render::Lang, h: &mut Handover<'_>) -> Outcome {
+    if h.screen.suspend().is_err() {
+        return Outcome::NotRun;
+    }
+    let outcome = match request(action, lang, h.console) {
+        Some(request) => Outcome::from_code((h.flow)(request)),
+        None => Outcome::Cancelled,
+    };
+    // A failed read (stdin closed) still returns to the TUI.
+    let _ = h.console.ask(text::press_enter(lang));
+    outcome
+}
+
+/// The request for `action`; `None` if the user gave no memory limit.
+fn request(
+    action: &Action,
+    lang: doctor::render::Lang,
+    console: &mut dyn Console,
+) -> Option<Request> {
+    let Action::Fix {
+        check_id,
+        needs_memory,
+    } = action
+    else {
+        return Some(Request::Undo);
+    };
+    let memory = if *needs_memory {
+        let answer = console.ask(text::memory_prompt(lang)).unwrap_or_default();
+        let answer = answer.trim();
+        if answer.is_empty() {
+            console.say(text::cancelled(lang));
+            return None;
+        }
+        Some(answer.to_owned())
+    } else {
+        None
+    };
+    // remedy collects a fresh snapshot first, which can take seconds.
+    console.say(text::checking_now(lang));
+    Some(Request::Fix {
+        check_id: check_id.clone(),
+        memory,
+    })
 }
 
 /// Decodes a terminal key press; `None` for releases and keys we do not use.
@@ -152,6 +247,13 @@ impl Events for TerminalEvents {
             event::Event::Key(key) => key_from(key).map(Event::Key),
             _ => None,
         })
+    }
+
+    fn drain(&mut self) -> io::Result<()> {
+        while event::poll(Duration::ZERO)? {
+            event::read()?;
+        }
+        Ok(())
     }
 }
 
@@ -272,7 +374,11 @@ impl Screen for TerminalScreen {
     fn resume(&mut self) -> io::Result<()> {
         use ratatui::crossterm::{execute, terminal};
         terminal::enable_raw_mode()?;
-        execute!(io::stdout(), terminal::EnterAlternateScreen)
+        execute!(
+            io::stdout(),
+            terminal::EnterAlternateScreen,
+            terminal::Clear(terminal::ClearType::All)
+        )
     }
 }
 
@@ -285,35 +391,112 @@ mod tests {
     use doctor::render::Lang;
 
     use super::*;
-    use crate::app::Tab;
+    use crate::app::{Notice, Tab};
 
-    /// Records each call, in order.
-    struct FakeScreen(Rc<RefCell<Vec<&'static str>>>);
+    /// Everything the fakes did, in order.
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    fn note(log: &Log, entry: impl Into<String>) {
+        log.borrow_mut().push(entry.into());
+    }
+
+    /// Records each call; `suspend` fails if `fail_suspend`.
+    struct FakeScreen {
+        log: Log,
+        fail_suspend: bool,
+    }
+
+    impl FakeScreen {
+        fn new(log: &Log) -> Self {
+            Self {
+                log: Rc::clone(log),
+                fail_suspend: false,
+            }
+        }
+    }
 
     impl Screen for FakeScreen {
         fn suspend(&mut self) -> io::Result<()> {
-            self.0.borrow_mut().push("suspend");
+            note(&self.log, "suspend");
+            if self.fail_suspend {
+                return Err(io::Error::other("no terminal"));
+            }
             Ok(())
         }
         fn resume(&mut self) -> io::Result<()> {
-            self.0.borrow_mut().push("resume");
+            note(&self.log, "resume");
             Ok(())
         }
     }
 
-    /// Plays back a script; `None` entries are quiet polls. Fails when it runs out.
-    struct Script(VecDeque<Option<Event>>);
+    /// Records what it printed; answers each question from `answers`, then
+    /// with an empty line.
+    struct FakeConsole {
+        log: Log,
+        answers: VecDeque<String>,
+    }
+
+    impl Console for FakeConsole {
+        fn say(&mut self, line: &str) {
+            note(&self.log, format!("say {line}"));
+        }
+        fn ask(&mut self, prompt: &str) -> io::Result<String> {
+            note(&self.log, format!("ask {prompt}"));
+            Ok(self.answers.pop_front().unwrap_or_else(|| "\n".into()))
+        }
+    }
+
+    /// Plays back a script; `None` entries are quiet polls. Fails when it
+    /// runs out. Records drains in `log`.
+    struct Script {
+        events: VecDeque<Option<Event>>,
+        log: Log,
+    }
 
     impl Events for Script {
         fn next(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
-            self.0
+            self.events
                 .pop_front()
                 .ok_or_else(|| io::Error::other("script ran out"))
+        }
+        fn drain(&mut self) -> io::Result<()> {
+            note(&self.log, "drain");
+            Ok(())
         }
     }
 
     fn script(events: &[Option<Key>]) -> Script {
-        Script(events.iter().map(|k| k.map(Event::Key)).collect())
+        Script {
+            events: events.iter().map(|k| k.map(Event::Key)).collect(),
+            log: Log::default(),
+        }
+    }
+
+    /// `run_loop` with fakes that are never asked to hand over.
+    fn run_plain(
+        app: &mut App,
+        draw: &mut dyn FnMut(&App) -> io::Result<()>,
+        events: &mut dyn Events,
+        services: &mut dyn Services,
+    ) -> io::Result<i32> {
+        let log = Log::default();
+        let mut screen = FakeScreen::new(&log);
+        let mut console = FakeConsole {
+            log: Rc::clone(&log),
+            answers: VecDeque::new(),
+        };
+        let mut handover = Handover {
+            screen: &mut screen,
+            console: &mut console,
+            flow: &mut |_| panic!("no flow expected"),
+        };
+        run_loop(
+            app,
+            &mut |app, _| draw(app),
+            events,
+            services,
+            &mut handover,
+        )
     }
 
     /// Hands out sample Live data and records each `prev` it was given.
@@ -344,7 +527,7 @@ mod tests {
         let mut draws = Vec::new();
         let mut events = script(&[None, Some(Key::Tab), Some(Key::Char('q'))]);
 
-        let code = run_loop(
+        let code = run_plain(
             &mut app,
             &mut |app: &App| {
                 draws.push(app.tab);
@@ -364,7 +547,7 @@ mod tests {
         let mut app = App::new(Lang::En);
         let mut events = script(&[]);
 
-        let r = run_loop(
+        let r = run_plain(
             &mut app,
             &mut |_: &App| Err(io::Error::other("gone")),
             &mut events,
@@ -376,11 +559,11 @@ mod tests {
 
     #[test]
     fn the_terminal_is_restored_on_return_error_and_panic() {
-        let log = Rc::new(RefCell::new(Vec::new()));
+        let log = Log::default();
 
         // Normal return and error return.
         for fail in [false, true] {
-            let mut screen = FakeScreen(Rc::clone(&log));
+            let mut screen = FakeScreen::new(&log);
             let r: io::Result<()> = (|| {
                 let _restore = Restore::new(&mut screen);
                 if fail {
@@ -391,14 +574,14 @@ mod tests {
             assert_eq!(r.is_err(), fail);
         }
         // Panic.
-        let mut screen = FakeScreen(Rc::clone(&log));
+        let mut screen = FakeScreen::new(&log);
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _restore = Restore::new(&mut screen);
             panic!("boom");
         }));
 
         assert!(caught.is_err());
-        assert_eq!(*log.borrow(), vec!["suspend", "suspend", "suspend"]);
+        assert_eq!(*log.borrow(), vec!["suspend"; 3]);
     }
 
     #[test]
@@ -433,8 +616,8 @@ mod tests {
     fn live_data_is_collected_before_the_first_draw_and_on_each_tick() {
         let mut app = App::new(Lang::En);
         let mut services = FakeServices::default();
-        let mut events = Script(
-            [
+        let mut events = Script {
+            events: [
                 Some(Event::Tick),
                 None,
                 Some(Event::Tick),
@@ -442,10 +625,11 @@ mod tests {
             ]
             .into_iter()
             .collect(),
-        );
+            log: Log::default(),
+        };
         let mut first_draw_had_data = None;
 
-        run_loop(
+        run_plain(
             &mut app,
             &mut |app: &App| {
                 first_draw_had_data.get_or_insert(app.live.is_some());
@@ -496,7 +680,7 @@ mod tests {
         let mut tabs = Vec::new();
         let mut events = script(&[Some(Key::Tab), Some(Key::Down), Some(Key::Char('q'))]);
 
-        let code = run_loop(
+        let code = run_plain(
             &mut app,
             &mut |app: &App| {
                 tabs.push(app.tab);
@@ -527,7 +711,7 @@ mod tests {
         let mut seen = Vec::new();
         let mut events = script(&[None, Some(Key::Char('r')), Some(Key::Esc)]);
 
-        run_loop(
+        run_plain(
             &mut app,
             &mut |app: &App| {
                 seen.push(app.doctor.report.is_some());
@@ -607,5 +791,222 @@ mod tests {
         for odd in ["", "14:02", "14:02:31 ", "14-02-31", "\x1b[2J0:00"] {
             assert!(!is_clock_time(odd), "{odd:?}");
         }
+    }
+
+    // --- Handing over to remedy ---
+
+    /// What one run of the loop did.
+    struct Run {
+        /// The fakes' calls, then `start <generation>` for each check run.
+        log: Vec<String>,
+        /// For each draw: full redraw, and the notice shown.
+        draws: Vec<(bool, Option<Notice>)>,
+    }
+
+    /// Runs the loop on the Doctor tab, with `report` as the first check's
+    /// result, presses `keys`, then `q`. The flow logs its request and
+    /// returns `code`; the console answers with `answers`.
+    fn hand_over_with(
+        report: doctor::Report,
+        keys: &[Key],
+        answers: &[&str],
+        code: i32,
+        fail_suspend: bool,
+    ) -> Run {
+        let log = Log::default();
+        let mut app = App::new(Lang::En);
+        app.tab = Tab::Doctor;
+        let mut services = FakeServices {
+            finish: Some(DoctorDone {
+                generation: 1,
+                result: Ok(report),
+                finished_at: None,
+            }),
+            ..FakeServices::default()
+        };
+        let mut screen = FakeScreen {
+            log: Rc::clone(&log),
+            fail_suspend,
+        };
+        let mut console = FakeConsole {
+            log: Rc::clone(&log),
+            answers: answers.iter().map(|a| a.to_string()).collect(),
+        };
+        let flow_log = Rc::clone(&log);
+        let mut flow = |request: Request| {
+            note(&flow_log, format!("flow {request:?}"));
+            code
+        };
+        let mut handover = Handover {
+            screen: &mut screen,
+            console: &mut console,
+            flow: &mut flow,
+        };
+        let mut events = Script {
+            events: keys
+                .iter()
+                .chain([&Key::Char('q')])
+                .map(|k| Some(Event::Key(*k)))
+                .collect(),
+            log: Rc::clone(&log),
+        };
+        let mut draws = Vec::new();
+
+        run_loop(
+            &mut app,
+            &mut |app, full| {
+                draws.push((full, app.notice.clone()));
+                Ok(())
+            },
+            &mut events,
+            &mut services,
+            &mut handover,
+        )
+        .unwrap();
+
+        let mut log = log.borrow().clone();
+        log.extend(services.started.iter().map(|g| format!("start {g}")));
+        Run { log, draws }
+    }
+
+    fn fix_request(check_id: &str, memory: Option<&str>) -> String {
+        format!(
+            "flow {:?}",
+            Request::Fix {
+                check_id: check_id.into(),
+                memory: memory.map(Into::into),
+            }
+        )
+    }
+
+    const ENTER: &str = "ask Press Enter to return to wsl-doctor…";
+
+    /// `report()` with wslconfig-memory reporting no memory limit (Info).
+    fn no_memory_limit() -> doctor::Report {
+        use doctor::{Finding, Fix, Severity};
+        let mut report = crate::testing::report();
+        report.findings[2] = Finding::new("wslconfig-memory", Severity::Warn)
+            .outcome("no-memory-limit")
+            .fix(Fix::InWsl);
+        report
+    }
+
+    #[test]
+    fn f_steps_aside_runs_the_fix_and_checks_again() {
+        let run = hand_over_with(crate::testing::report(), &[Key::Char('f')], &[], 0, false);
+
+        assert_eq!(
+            run.log,
+            [
+                "suspend".to_string(),
+                "say Checking…".into(),
+                fix_request("wslconfig-memory", None),
+                ENTER.into(),
+                "resume".into(),
+                "drain".into(),
+                "start 1".into(),
+                "start 2".into(),
+            ]
+        );
+        let done = Notice::Flow {
+            action: Action::Fix {
+                check_id: "wslconfig-memory".into(),
+                needs_memory: false,
+            },
+            outcome: Outcome::Done,
+        };
+        assert_eq!(
+            run.draws,
+            [(false, None), (true, Some(done))],
+            "a full redraw with the outcome after coming back"
+        );
+    }
+
+    #[test]
+    fn the_exit_code_becomes_the_outcome() {
+        for (code, outcome) in [(1, Outcome::Declined), (2, Outcome::Failed)] {
+            let run = hand_over_with(
+                crate::testing::report(),
+                &[Key::Char('u')],
+                &[],
+                code,
+                false,
+            );
+
+            assert_eq!(
+                run.draws[1].1,
+                Some(Notice::Flow {
+                    action: Action::Undo,
+                    outcome
+                })
+            );
+            assert!(run.log.contains(&"resume".to_string()), "{:?}", run.log);
+        }
+    }
+
+    #[test]
+    fn undo_runs_without_checking_first() {
+        let run = hand_over_with(crate::testing::report(), &[Key::Char('u')], &[], 0, false);
+
+        assert_eq!(run.log[..3], ["suspend", "flow Undo", ENTER]);
+    }
+
+    #[test]
+    fn a_missing_memory_limit_is_asked_for_and_passed_on() {
+        let run = hand_over_with(no_memory_limit(), &[Key::Char('f')], &[" 8GB \n"], 0, false);
+
+        assert_eq!(
+            run.log[..5],
+            [
+                "suspend".to_string(),
+                "ask Memory limit for WSL (e.g. 8GB; empty to cancel): ".into(),
+                "say Checking…".into(),
+                fix_request("wslconfig-memory", Some("8GB")),
+                ENTER.into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_memory_limit_runs_nothing() {
+        let run = hand_over_with(no_memory_limit(), &[Key::Char('f')], &["\n"], 0, false);
+
+        assert_eq!(
+            run.log[..6],
+            [
+                "suspend",
+                "ask Memory limit for WSL (e.g. 8GB; empty to cancel): ",
+                "say Cancelled; nothing was changed.",
+                ENTER,
+                "resume",
+                "drain",
+            ]
+        );
+        assert!(matches!(
+            run.draws[1].1,
+            Some(Notice::Flow {
+                outcome: Outcome::Cancelled,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn without_the_terminal_nothing_runs() {
+        let run = hand_over_with(crate::testing::report(), &[Key::Char('u')], &[], 0, true);
+
+        assert_eq!(run.log[..3], ["suspend", "resume", "drain"]);
+        assert!(
+            !run.log.iter().any(|l| l.starts_with("flow")),
+            "{:?}",
+            run.log
+        );
+        assert!(matches!(
+            run.draws[1].1,
+            Some(Notice::Flow {
+                outcome: Outcome::NotRun,
+                ..
+            })
+        ));
     }
 }

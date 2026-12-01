@@ -55,8 +55,8 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 ## Fix / Undo (일시 정지 흐름)
 ```
 f (또는 u) → TUI 내려놓기(대체 화면 나가기, raw 모드 해제)
-  → "Checking…" → static_snapshot 새로 수집 (fix만; 미리보기는 지금 상태 기준)
-  → [wslconfig-memory의 no-memory-limit이면] "Memory limit (e.g. 8GB, empty to cancel): " 입력
+  → [wslconfig-memory의 no-memory-limit이면] "Memory limit for WSL (e.g. 8GB; empty to cancel): " 입력
+  → "Checking…" → static_snapshot 새로 수집 (fix만; 미리보기는 지금 상태 기준. 입력을 먼저 받아 기다린 뒤 묻지 않게)
   → remedy::cli::run_fix / run_undo (실제 터미널: stdin·stdout, interactive = true)
   → "Press Enter to return to wsl-doctor…" 대기
   → TUI 복구 → 결과 줄에 종료 코드 요약(done / declined / failed) → Doctor 재진단 시작

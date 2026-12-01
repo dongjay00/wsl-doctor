@@ -12,16 +12,21 @@ mod testing;
 mod text;
 pub mod view;
 
-use std::io;
+use std::io::{self, BufRead, Write};
 
 use doctor::render::Lang;
 
 use app::App;
-use runtime::{DoctorThread, Restore, Services, TerminalEvents, TerminalScreen, run_loop};
+pub use runtime::Request;
+use runtime::{
+    Console, DoctorThread, Handover, Restore, Services, TerminalEvents, TerminalScreen, run_loop,
+};
 
 /// Runs the TUI until the user quits. The caller checks that stdin and stdout
-/// are terminals. Returns the exit code.
-pub fn run(lang: Lang) -> io::Result<i32> {
+/// are terminals. For `f` and `u` the TUI steps aside and calls `flow` on the
+/// plain terminal; it runs remedy's own fix or undo flow and returns its exit
+/// code. Returns the exit code.
+pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32> {
     // Raw mode, alternate screen, and a panic hook that restores both.
     let mut terminal = match ratatui::try_init() {
         Ok(terminal) => terminal,
@@ -31,11 +36,26 @@ pub fn run(lang: Lang) -> io::Result<i32> {
         }
     };
     let mut screen = TerminalScreen;
-    let _restore = Restore::new(&mut screen);
+    let mut restore = Restore::new(&mut screen);
     let mut app = App::new(lang);
+    let mut handover = Handover {
+        screen: restore.screen(),
+        console: &mut PlainConsole,
+        flow,
+    };
     run_loop(
         &mut app,
-        &mut |app: &App| terminal.draw(|frame| view::draw(frame, app)).map(|_| ()),
+        &mut |app: &App, full| {
+            if full {
+                // The screen was left and cleared on resume, so ratatui's copy
+                // of it is stale. A new Terminal starts from a blank copy;
+                // `Terminal::clear` would ask the terminal for the cursor
+                // position, which not every terminal answers.
+                terminal =
+                    ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(io::stdout()))?;
+            }
+            terminal.draw(|frame| view::draw(frame, app)).map(|_| ())
+        },
         &mut TerminalEvents::new(),
         &mut RealServices {
             sys: probe::System::real(),
@@ -46,7 +66,28 @@ pub fn run(lang: Lang) -> io::Result<i32> {
                 runtime::local_time,
             ),
         },
+        &mut handover,
     )
+}
+
+/// stdin and stdout while the TUI is away.
+struct PlainConsole;
+
+impl Console for PlainConsole {
+    fn say(&mut self, line: &str) {
+        let mut out = io::stdout().lock();
+        // Nowhere to report a failed write to the terminal itself.
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    }
+
+    fn ask(&mut self, prompt: &str) -> io::Result<String> {
+        let mut out = io::stdout().lock();
+        write!(out, "{prompt}")?;
+        out.flush()?;
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line)?;
+        Ok(line)
+    }
 }
 
 /// The real system.

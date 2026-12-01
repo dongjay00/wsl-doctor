@@ -43,7 +43,7 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 
 ### Phase 2: Doctor와 수정
 - [x] Task 4: Doctor 탭
-- [ ] Task 5: `f` / `u` 일시 정지 흐름
+- [x] Task 5: `f` / `u` 일시 정지 흐름
 
 ### Checkpoint B: 수정 흐름
 - [ ] Success Criteria 1–7

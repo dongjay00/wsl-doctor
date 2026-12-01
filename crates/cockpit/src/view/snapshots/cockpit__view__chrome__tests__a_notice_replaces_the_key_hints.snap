@@ -1,0 +1,25 @@
+---
+source: crates/cockpit/src/view/chrome.rs
+assertion_line: 187
+expression: shown
+---
+" f: vhdx-bloat has no fix here; see the action text                             "
+" f: git-autocrlf is already fine                                                "
+" f: page-cache could not be checked; press r to check again                     "
+" f: wait for the check to finish                                                "
+" f: no results yet; press r to check                                            "
+" fix wslconfig-memory: finished                                                 "
+" undo: not applied (you said no)                                                "
+" undo: refused or failed                                                        "
+" undo: cancelled                                                                "
+" undo: not run (could not leave the TUI)                                        "
+" f: vhdx-bloat은(는) 여기서 고칠 수 없습니다. 조치 문구를 보세요                " Hidden by multi-width symbols: [(15, " "), (18, " "), (22, " "), (24, " "), (26, " "), (29, " "), (31, " "), (34, " "), (37, " "), (39, " "), (41, " "), (43, " "), (47, " "), (49, " "), (52, " "), (54, " "), (56, " "), (59, " "), (61, " "), (63, " ")]
+" f: git-autocrlf은(는) 이미 괜찮습니다                                          " Hidden by multi-width symbols: [(17, " "), (20, " "), (24, " "), (26, " "), (29, " "), (31, " "), (33, " "), (35, " "), (37, " ")]
+" f: page-cache은(는) 확인하지 못했습니다. r로 다시 진단하세요                   " Hidden by multi-width symbols: [(15, " "), (18, " "), (22, " "), (24, " "), (26, " "), (28, " "), (31, " "), (33, " "), (35, " "), (37, " "), (39, " "), (44, " "), (47, " "), (49, " "), (52, " "), (54, " "), (56, " "), (58, " "), (60, " ")]
+" f: 진단이 끝날 때까지 기다려 주세요                                            " Hidden by multi-width symbols: [(5, " "), (7, " "), (9, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (24, " "), (26, " "), (28, " "), (31, " "), (33, " "), (35, " ")]
+" f: 아직 결과가 없습니다. r로 진단하세요                                        " Hidden by multi-width symbols: [(5, " "), (7, " "), (10, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (23, " "), (28, " "), (31, " "), (33, " "), (35, " "), (37, " "), (39, " ")]
+" fix wslconfig-memory: 끝남                                                     " Hidden by multi-width symbols: [(24, " "), (26, " ")]
+" undo: 적용 안 함 (거절)                                                        " Hidden by multi-width symbols: [(8, " "), (10, " "), (13, " "), (16, " "), (20, " "), (22, " ")]
+" undo: 거부되었거나 실패                                                        " Hidden by multi-width symbols: [(8, " "), (10, " "), (12, " "), (14, " "), (16, " "), (18, " "), (21, " "), (23, " ")]
+" undo: 취소                                                                     " Hidden by multi-width symbols: [(8, " "), (10, " ")]
+" undo: 실행 안 함 (TUI에서 나가지 못함)                                         " Hidden by multi-width symbols: [(8, " "), (10, " "), (13, " "), (16, " "), (23, " "), (25, " "), (28, " "), (30, " "), (32, " "), (35, " "), (37, " ")]

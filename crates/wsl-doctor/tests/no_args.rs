@@ -12,6 +12,9 @@ use std::time::Duration;
 
 const BIN: &str = env!("CARGO_BIN_EXE_wsl-doctor");
 
+/// A new pseudo-terminal has no size; the TUI would draw nothing.
+const SIZE: &str = "stty cols 100 rows 30";
+
 #[test]
 fn without_a_terminal_it_prints_the_help_and_exits_two() {
     // Piped stdin and stdout: neither is a terminal.
@@ -31,8 +34,9 @@ fn without_a_terminal_it_prints_the_help_and_exits_two() {
 
 /// Runs `command` (a shell line) in a pseudo-terminal made by util-linux
 /// `script`, killed after 10 s so a TUI that wrongly starts cannot hang the test.
-/// `keys` are typed after a second. Returns the exit status and the terminal log.
-fn in_pty(command: &str, keys: &[u8]) -> (Option<i32>, Vec<u8>) {
+/// Each of `steps` is typed one second after the last. Returns the exit status
+/// and the terminal log.
+fn in_pty(command: &str, steps: &[&[u8]]) -> (Option<i32>, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("typescript");
     let mut child = Command::new("timeout")
@@ -43,9 +47,11 @@ fn in_pty(command: &str, keys: &[u8]) -> (Option<i32>, Vec<u8>) {
         .spawn()
         .expect("run script (util-linux)");
     let mut stdin = child.stdin.take().unwrap();
-    std::thread::sleep(Duration::from_secs(1));
-    // The command may already have exited (e.g. it printed the help): ignore EPIPE.
-    let _ = stdin.write_all(keys).and_then(|()| stdin.flush());
+    for keys in steps {
+        std::thread::sleep(Duration::from_secs(1));
+        // The command may already have exited (e.g. it printed the help): ignore EPIPE.
+        let _ = stdin.write_all(keys).and_then(|()| stdin.flush());
+    }
     std::thread::sleep(Duration::from_secs(1));
     drop(stdin);
     let status = child.wait().unwrap();
@@ -60,7 +66,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
     // stdin is the pseudo-terminal; stdout goes to a file.
     let (code, _) = in_pty(
         &format!("'{BIN}' > '{}' 2> '{}'", out.display(), err.display()),
-        b"q",
+        &[b"q"],
     );
 
     assert_eq!(code, Some(2), "help, not the TUI (124 would mean it hung)");
@@ -74,7 +80,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
 #[test]
 #[ignore = "starts the real TUI in a pseudo-terminal"]
 fn on_a_terminal_the_tui_starts_and_q_restores_the_screen() {
-    let (code, log) = in_pty(&format!("'{BIN}'"), b"q");
+    let (code, log) = in_pty(&format!("{SIZE}; '{BIN}'"), &[b"q"]);
 
     assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&log));
     let count = |seq: &[u8]| log.windows(seq.len()).filter(|w| *w == seq).count();
@@ -84,5 +90,33 @@ fn on_a_terminal_the_tui_starts_and_q_restores_the_screen() {
         "entered the alternate screen once"
     );
     assert_eq!(count(b"\x1b[?1049l"), 1, "and left it once");
-    assert!(count(b"wsl-doctor") > 0, "drew the title");
+    assert!(count(b"1 Live") > 0, "drew the tabs");
+}
+
+#[test]
+#[ignore = "starts the real TUI in a pseudo-terminal"]
+fn u_hands_the_terminal_to_undo_and_comes_back() {
+    // An empty state directory: there is nothing to undo, so nothing changes.
+    let state = tempfile::tempdir().unwrap();
+
+    let (code, log) = in_pty(
+        &format!(
+            "{SIZE}; XDG_STATE_HOME='{}' '{BIN}'",
+            state.path().display()
+        ),
+        &[b"u", b"\r", b"q"],
+    );
+
+    let text = String::from_utf8_lossy(&log);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Nothing to undo."), "{text}");
+    assert!(text.contains("Press Enter to return"), "{text}");
+    assert!(text.contains("undo: finished"), "back in the TUI: {text}");
+    let count = |seq: &[u8]| log.windows(seq.len()).filter(|w| *w == seq).count();
+    assert_eq!(
+        count(b"\x1b[?1049h"),
+        2,
+        "entered the alternate screen twice"
+    );
+    assert_eq!(count(b"\x1b[?1049l"), 2, "and left it twice");
 }

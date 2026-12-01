@@ -40,10 +40,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(tabs_line(app), tabs);
     frame.render_widget(status, status_area);
     draw_body(frame, app, body);
-    frame.render_widget(
-        Line::from(format!(" {}", text::key_hints(app.lang))),
-        bottom,
-    );
+    let bottom_line = match &app.notice {
+        Some(notice) => Line::styled(
+            format!(" {}", text::notice(app.lang, notice)),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        None => Line::from(format!(" {}", text::key_hints(app.lang))),
+    };
+    frame.render_widget(bottom_line, bottom);
 }
 
 fn tabs_line(app: &App) -> Line<'static> {
@@ -150,5 +154,66 @@ mod tests {
             render(&App::new(Lang::En), 40, 10).backend(),
             render(&App::new(Lang::Ko), 40, 10).backend()
         ));
+    }
+
+    #[test]
+    fn a_notice_replaces_the_key_hints() {
+        use crate::app::{Action, NoFix, Notice, Outcome};
+        let notices = [
+            Notice::NoFix {
+                check_id: Some("vhdx-bloat"),
+                why: NoFix::NotFixable,
+            },
+            Notice::NoFix {
+                check_id: Some("git-autocrlf"),
+                why: NoFix::AlreadyOk,
+            },
+            Notice::NoFix {
+                check_id: Some("page-cache"),
+                why: NoFix::Unknown,
+            },
+            Notice::NoFix {
+                check_id: Some("x"),
+                why: NoFix::Checking,
+            },
+            Notice::NoFix {
+                check_id: None,
+                why: NoFix::NoResults,
+            },
+            Notice::Flow {
+                action: Action::Fix {
+                    check_id: "wslconfig-memory".into(),
+                    needs_memory: true,
+                },
+                outcome: Outcome::Done,
+            },
+            Notice::Flow {
+                action: Action::Undo,
+                outcome: Outcome::Declined,
+            },
+            Notice::Flow {
+                action: Action::Undo,
+                outcome: Outcome::Failed,
+            },
+            Notice::Flow {
+                action: Action::Undo,
+                outcome: Outcome::Cancelled,
+            },
+            Notice::Flow {
+                action: Action::Undo,
+                outcome: Outcome::NotRun,
+            },
+        ];
+        let mut shown = String::new();
+        for lang in Lang::ALL {
+            for notice in &notices {
+                let mut app = App::new(lang);
+                app.notice = Some(notice.clone());
+                let screen = render(&app, 80, 16).backend().to_string();
+                shown.push_str(screen.lines().last().unwrap_or_default());
+                shown.push('\n');
+            }
+        }
+        insta::assert_snapshot!(shown);
     }
 }

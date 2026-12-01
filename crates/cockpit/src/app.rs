@@ -2,7 +2,7 @@
 //! in and carries out the returned [`Effect`]s.
 
 use doctor::render::Lang;
-use doctor::{Finding, Report, Severity};
+use doctor::{Finding, Fix, Report, Severity};
 
 use crate::live::LiveData;
 
@@ -33,6 +33,74 @@ pub enum Event {
     Live(Box<LiveData>),
     /// A check run started by [`Effect::StartDoctor`] finished.
     Doctor(Box<DoctorDone>),
+    /// The TUI is back after [`Effect::Suspend`].
+    Resumed {
+        action: Action,
+        outcome: Outcome,
+    },
+}
+
+/// What the TUI steps aside for: remedy's own fix or undo flow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Fix {
+        check_id: String,
+        /// Ask for a memory limit first (`wslconfig-memory` without one).
+        needs_memory: bool,
+    },
+    Undo,
+}
+
+/// How a suspended flow ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Exit code 0: done, or nothing to do.
+    Done,
+    /// Exit code 1: the user said no.
+    Declined,
+    /// Any other exit code: refused or failed.
+    Failed,
+    /// The user gave no memory limit; remedy was not run.
+    Cancelled,
+    /// The terminal could not be handed over; remedy was not run.
+    NotRun,
+}
+
+impl Outcome {
+    /// remedy's exit code (0 done, 1 declined, else failed).
+    pub fn from_code(code: i32) -> Self {
+        match code {
+            0 => Outcome::Done,
+            1 => Outcome::Declined,
+            _ => Outcome::Failed,
+        }
+    }
+}
+
+/// Why `f` did nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoFix {
+    /// A check run is in progress.
+    Checking,
+    /// There are no results to pick from.
+    NoResults,
+    Unknown,
+    AlreadyOk,
+    /// The check has no fix wsl-doctor can apply.
+    NotFixable,
+}
+
+/// The one-line result shown instead of the key hints until the next key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    NoFix {
+        check_id: Option<&'static str>,
+        why: NoFix,
+    },
+    Flow {
+        action: Action,
+        outcome: Outcome,
+    },
 }
 
 /// The end of one check run.
@@ -47,7 +115,7 @@ pub struct DoctorDone {
 }
 
 /// Something only the runtime can do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     Quit,
     /// Collect Live data and send it back as [`Event::Live`].
@@ -55,6 +123,9 @@ pub enum Effect {
     /// Run the checks off the UI thread and send back [`Event::Doctor`] with
     /// this generation.
     StartDoctor(u64),
+    /// Hand the terminal to remedy's flow for `Action`, then come back with
+    /// [`Event::Resumed`].
+    Suspend(Action),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +135,8 @@ pub struct App {
     /// The latest Live data; `None` until the first collection.
     pub live: Option<LiveData>,
     pub doctor: DoctorState,
+    /// The last action's result, shown until the next key.
+    pub notice: Option<Notice>,
 }
 
 /// The Doctor tab: the last report and the run in progress.
@@ -107,6 +180,7 @@ impl App {
             lang,
             live: None,
             doctor: DoctorState::default(),
+            notice: None,
         }
     }
 }
@@ -150,6 +224,45 @@ fn doctor_done(app: &mut App, done: DoctorDone) {
     }
 }
 
+/// `f`: the selected finding's fix, if it has one that can run now.
+fn fix_selected(app: &mut App) -> Vec<Effect> {
+    let finding = app.doctor.selected_finding();
+    let why = match finding {
+        _ if app.doctor.running => Some(NoFix::Checking),
+        None => Some(NoFix::NoResults),
+        Some(f) => match f.severity {
+            Severity::Unknown => Some(NoFix::Unknown),
+            Severity::Ok => Some(NoFix::AlreadyOk),
+            Severity::Warn | Severity::Info if f.fix == Fix::InWsl => None,
+            Severity::Warn | Severity::Info => Some(NoFix::NotFixable),
+        },
+    };
+    let check_id = finding.map(|f| f.check_id);
+    let needs_memory =
+        finding.is_some_and(|f| f.check_id == "wslconfig-memory" && f.outcome == "no-memory-limit");
+    match (why, check_id) {
+        (None, Some(check_id)) => vec![Effect::Suspend(Action::Fix {
+            check_id: check_id.to_owned(),
+            needs_memory,
+        })],
+        (why, check_id) => {
+            app.notice = Some(Notice::NoFix {
+                check_id,
+                why: why.unwrap_or(NoFix::NoResults),
+            });
+            Vec::new()
+        }
+    }
+}
+
+/// Back from a flow: show how it ended and check again. A run that was in
+/// progress is superseded (it saw the state before the flow).
+fn resumed(app: &mut App, action: Action, outcome: Outcome) -> Vec<Effect> {
+    app.notice = Some(Notice::Flow { action, outcome });
+    app.doctor.running = false;
+    start_doctor(app)
+}
+
 /// Moves the Doctor selection by one, stopping at either end.
 fn move_selection(app: &mut App, down: bool) {
     let doctor = &mut app.doctor;
@@ -177,10 +290,14 @@ pub fn update(app: &mut App, event: Event) -> Vec<Effect> {
             doctor_done(app, *done);
             return Vec::new();
         }
+        Event::Resumed { action, outcome } => return resumed(app, action, outcome),
     };
+    app.notice = None;
     match key {
         Key::Char('q') | Key::Esc | Key::CtrlC => return vec![Effect::Quit],
         Key::Char('r') => return start_doctor(app),
+        Key::Char('f') if app.tab == Tab::Doctor => return fix_selected(app),
+        Key::Char('u') => return vec![Effect::Suspend(Action::Undo)],
         Key::Up | Key::Char('k') if app.tab == Tab::Doctor => move_selection(app, false),
         Key::Down | Key::Char('j') if app.tab == Tab::Doctor => move_selection(app, true),
         Key::Char('1') => app.tab = Tab::Live,
@@ -448,5 +565,197 @@ mod tests {
         press(&mut app, Key::Char('r'));
         update(&mut app, done(3, Ok(report())));
         assert_eq!(app.doctor.error, None, "the next report clears it");
+    }
+
+    // --- f / u ---
+
+    fn fix_of(check_id: &str, needs_memory: bool) -> Vec<Effect> {
+        vec![Effect::Suspend(Action::Fix {
+            check_id: check_id.into(),
+            needs_memory,
+        })]
+    }
+
+    /// `checked()` with `id` selected.
+    fn on(id: &str) -> App {
+        let mut app = checked();
+        app.doctor.selected = SHOWN.iter().position(|s| *s == id).unwrap();
+        app
+    }
+
+    #[test]
+    fn f_on_a_fixable_warning_suspends_for_its_fix() {
+        let mut app = on("wslconfig-memory");
+
+        assert_eq!(
+            press(&mut app, Key::Char('f')),
+            fix_of("wslconfig-memory", false)
+        );
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn f_on_an_info_with_a_fix_suspends_too() {
+        let mut app = on("mnt-c-repo");
+        let report = app.doctor.report.as_mut().unwrap();
+        report.findings[4] = report.findings[4].clone().fix(Fix::InWsl);
+
+        assert_eq!(press(&mut app, Key::Char('f')), fix_of("mnt-c-repo", false));
+    }
+
+    #[test]
+    fn only_a_missing_memory_limit_asks_for_one() {
+        let mut app = on("wslconfig-memory");
+        let report = app.doctor.report.as_mut().unwrap();
+        report.findings[2] = Finding::new("wslconfig-memory", Severity::Info)
+            .outcome("no-memory-limit")
+            .fix(Fix::InWsl);
+        app.doctor.selected = 1; // Info is shown after the remaining Warn
+
+        assert_eq!(
+            press(&mut app, Key::Char('f')),
+            fix_of("wslconfig-memory", true)
+        );
+    }
+
+    #[test]
+    fn f_says_why_when_there_is_nothing_it_can_run() {
+        let cases = [
+            ("vhdx-bloat", NoFix::NotFixable),
+            ("git-autocrlf", NoFix::AlreadyOk),
+            ("page-cache", NoFix::Unknown),
+        ];
+        for (id, why) in cases {
+            let mut app = on(id);
+
+            assert_eq!(press(&mut app, Key::Char('f')), vec![], "{id}");
+            assert_eq!(
+                app.notice,
+                Some(Notice::NoFix {
+                    check_id: Some(id),
+                    why
+                }),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn f_waits_for_a_run_in_progress() {
+        let mut app = on("wslconfig-memory");
+        press(&mut app, Key::Char('r'));
+
+        assert_eq!(press(&mut app, Key::Char('f')), vec![]);
+        assert_eq!(
+            app.notice,
+            Some(Notice::NoFix {
+                check_id: Some("wslconfig-memory"),
+                why: NoFix::Checking
+            })
+        );
+    }
+
+    #[test]
+    fn f_without_results_says_so() {
+        let mut app = App::new(Lang::En);
+        app.tab = Tab::Doctor;
+
+        assert_eq!(press(&mut app, Key::Char('f')), vec![]);
+        assert_eq!(
+            app.notice,
+            Some(Notice::NoFix {
+                check_id: None,
+                why: NoFix::NoResults
+            })
+        );
+    }
+
+    #[test]
+    fn f_does_nothing_on_the_live_tab() {
+        let mut app = on("wslconfig-memory");
+        app.tab = Tab::Live;
+
+        assert_eq!(press(&mut app, Key::Char('f')), vec![]);
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn u_suspends_for_undo_from_either_tab_even_while_checking() {
+        for tab in [Tab::Live, Tab::Doctor] {
+            let mut app = App::new(Lang::En);
+            app.tab = tab;
+            start(&mut app);
+
+            assert_eq!(
+                press(&mut app, Key::Char('u')),
+                vec![Effect::Suspend(Action::Undo)]
+            );
+        }
+    }
+
+    #[test]
+    fn after_a_flow_its_result_shows_and_the_checks_run_again() {
+        let mut app = checked();
+
+        let effects = update(
+            &mut app,
+            Event::Resumed {
+                action: Action::Undo,
+                outcome: Outcome::Declined,
+            },
+        );
+
+        assert_eq!(effects, vec![Effect::StartDoctor(2)]);
+        assert_eq!(
+            app.notice,
+            Some(Notice::Flow {
+                action: Action::Undo,
+                outcome: Outcome::Declined
+            })
+        );
+    }
+
+    #[test]
+    fn a_run_from_before_the_flow_is_superseded() {
+        let mut app = checked();
+        press(&mut app, Key::Char('r')); // generation 2, still running
+        press(&mut app, Key::Char('u'));
+
+        let effects = update(
+            &mut app,
+            Event::Resumed {
+                action: Action::Undo,
+                outcome: Outcome::Done,
+            },
+        );
+        update(&mut app, done(2, Ok(Report { findings: vec![] })));
+
+        assert_eq!(effects, vec![Effect::StartDoctor(3)]);
+        assert_eq!(
+            app.doctor.report,
+            Some(report()),
+            "generation 2 was dropped"
+        );
+        assert!(app.doctor.running);
+    }
+
+    #[test]
+    fn the_notice_lasts_until_the_next_key() {
+        let mut app = on("vhdx-bloat");
+        press(&mut app, Key::Char('f'));
+        assert!(app.notice.is_some());
+
+        update(&mut app, Event::Tick);
+        assert!(app.notice.is_some(), "a tick is not a key");
+        press(&mut app, Key::Char('x'));
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn exit_codes_map_to_outcomes() {
+        assert_eq!(Outcome::from_code(0), Outcome::Done);
+        assert_eq!(Outcome::from_code(1), Outcome::Declined);
+        assert_eq!(Outcome::from_code(2), Outcome::Failed);
+        assert_eq!(Outcome::from_code(-1), Outcome::Failed);
     }
 }

@@ -132,15 +132,21 @@ Plan: tasks/plan.md
 **Description:** `f`(조건 충족 시)와 `u`가 `Suspend(Action)`을 내고, runtime이 suspend → (fix면 새 `static_snapshot`, `no-memory-limit`이면 메모리 값 입력) → remedy `run_fix`/`run_undo`(실제 터미널) → "Press Enter to return…" → resume → 결과 줄(done/declined/failed) → 재진단을 한다.
 
 **Acceptance criteria:**
-- [ ] `f` 조건: InWsl + Warn/Info + 진단 중 아님 → `Suspend(Fix)`, 그 밖 각 경우(고칠 수 없음/이미 괜찮음/확인 불가/진단 중)는 이유가 든 결과 줄만 (SC 4)
-- [ ] 순서: suspend → 흐름 → Enter 대기 → resume → `StartDoctor`, 흐름이 오류여도 resume (fake `Screen` + 가짜 흐름, SC 5)
-- [ ] 메모리 입력은 `no-memory-limit`에서만, 빈 값이면 remedy를 부르지 않음 (SC 5)
-- [ ] 일시 정지 중 도착한 진단 결과는 버림. 복귀 전 남은 터미널 이벤트를 비움
-- [ ] 흐름은 `run_fix`/`run_undo`만 부른다(`dry_run=false`, interactive는 실제 stdin 기준) — 우회 경로 없음
+- [x] `f` 조건: InWsl + Warn/Info + 진단 중 아님 → `Suspend(Fix)`, 그 밖 각 경우(고칠 수 없음/이미 괜찮음/확인 불가/진단 중)는 이유가 든 결과 줄만 (SC 4)
+- [x] 순서: suspend → 흐름 → Enter 대기 → resume → `StartDoctor`, 흐름이 오류여도 resume (fake `Screen` + 가짜 흐름, SC 5)
+- [x] 메모리 입력은 `no-memory-limit`에서만, 빈 값이면 remedy를 부르지 않음 (SC 5)
+- [x] 일시 정지 중 도착한 진단 결과는 버림. 복귀 전 남은 터미널 이벤트를 비움
+- [x] 흐름은 `run_fix`/`run_undo`만 부른다(`dry_run=false`, interactive는 실제 stdin 기준) — 우회 경로 없음
 
 **Verification:**
-- [ ] 공통 Verification
+- [x] 공통 Verification
 - [ ] 수동(Checkpoint B에서): `f` → 미리보기 → `N`, `u` → 되돌릴 것 없음
+
+**Notes (구현):**
+- 흐름은 `cockpit::run(lang, flow)`로 주입: 바이너리의 `run_fix_command`/`run_undo_command`(= `fix`/`undo` 명령과 같은 코드, `dry_run=false`).
+- 메모리 입력을 "Checking…"(스냅샷 수집)보다 먼저 받음 — spec 순서 갱신.
+- 복귀 후 전체 다시 그리기는 `Terminal::clear` 대신 새 `Terminal`(+ resume에서 화면 지움). `clear`는 커서 위치를 터미널에 물어서, 응답 없는 터미널(pty)에서 TUI가 오류로 끝났음 — 실제 실행에서 발견, `u_hands_the_terminal_to_undo_and_comes_back`(ignored pty 테스트)가 잡음.
+- pty 테스트에 크기(`stty cols 100 rows 30`)를 줌. 크기 0이면 아무것도 안 그려져 "drew the title" 확인이 명령줄 글자로 통과하던 약한 검사였음.
 
 **Dependencies:** Task 4
 

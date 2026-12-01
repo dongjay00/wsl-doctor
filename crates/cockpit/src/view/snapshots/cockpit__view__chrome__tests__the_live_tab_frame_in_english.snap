@@ -1,6 +1,6 @@
 ---
 source: crates/cockpit/src/view/chrome.rs
-assertion_line: 107
+assertion_line: 115
 expression: "render(&App::new(Lang::En), 80, 24).backend()"
 ---
 " wsl-doctor   [1 Live]  2 Doctor                                                "
@@ -26,4 +26,4 @@ expression: "render(&App::new(Lang::En), 80, 24).backend()"
 "│                                                                              │"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" 1/2/Tab tabs  ↑↓ select  r check again  q quit                                 "
+" 1/2/Tab tabs  ↑↓ select  f fix  u undo  r recheck  q quit                      "
