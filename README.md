@@ -1,5 +1,7 @@
 # wsl-doctor
 
+[![CI](https://github.com/dongjay00/wsl-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/dongjay00/wsl-doctor/actions/workflows/ci.yml)
+
 Diagnose common WSL2 problems from inside WSL, and fix some of them safely.
 
 **User guide:** [English](docs/guide.en.md) · [한국어](docs/guide.ko.md)
@@ -32,6 +34,8 @@ cargo install --path crates/wsl-doctor
 ```
 
 Or run without installing: `cargo run -p wsl-doctor -- check`.
+
+Prebuilt static binaries (x86_64) are attached to each [release](https://github.com/dongjay00/wsl-doctor/releases): unpack, check the `.sha256`, and put `wsl-doctor` on your `PATH`.
 
 ## Usage
 
@@ -176,6 +180,8 @@ cargo test --workspace -- --ignored --test-threads=1        # tests against this
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
+
+CI (`.github/workflows/ci.yml`) runs fmt, clippy, the tests, the terminal UI tests, `cargo audit` and a static release build on every pull request and push to `main`. Tests that need Windows interop stay `#[ignore]`d and are run by hand. Pushing a `v*` tag attaches a static `x86_64-unknown-linux-musl` binary and its SHA-256 to the release (`.github/workflows/release.yml`).
 
 The ignored tests also start the terminal UI in a pseudo-terminal (util-linux `script`) and press `q`, or `u` with an empty state directory (nothing to undo). They include `crates/remedy/tests/drvfs.rs`, which writes and removes a file in a new folder under the Windows `%TEMP%` (never `.wslconfig`).
 

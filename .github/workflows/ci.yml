@@ -1,0 +1,90 @@
+# Quality gates for every pull request and every push to main.
+# The tests that need a real WSL2 machine with Windows interop are
+# `#[ignore]`d and run by hand (see README, Development).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Same as local development and `rust-version` in Cargo.toml.
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Unit and integration tests
+        run: cargo test --workspace --locked
+      # The terminal UI in a pseudo-terminal (util-linux `script`). It needs no
+      # Windows: the checks just report Unknown there.
+      - name: Terminal UI tests
+        run: cargo test -p wsl-doctor --test no_args --locked -- --ignored --test-threads=1
+
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  # The same static build the release workflow publishes, so a broken release
+  # build shows up in the pull request, not at tag time.
+  release-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p wsl-doctor --target x86_64-unknown-linux-musl
+      - name: Smoke test
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release/wsl-doctor
+          "$bin" --version
+          # Rust's musl binaries are static PIE: `file` says "static-pie linked".
+          file "$bin"
+          file "$bin" | grep -Eq 'static(-pie)? linked'
