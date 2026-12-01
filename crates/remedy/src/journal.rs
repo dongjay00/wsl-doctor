@@ -214,17 +214,9 @@ fn check_dir(dir: &Path, euid: u32) -> Result<(), RemedyError> {
     Ok(())
 }
 
-/// `O_NOFOLLOW` for `custom_flags`. The flag is a small positive bit, so the
-/// conversion is exact; the assertion makes the compiler check that.
-const NO_FOLLOW: i32 = {
-    let bits = rustix::fs::OFlags::NOFOLLOW.bits();
-    assert!(bits > 0 && bits <= i32::MAX as u32);
-    bits as i32
-};
-
 /// Opens without following a symbolic link at the last path component.
 fn no_follow(options: &mut OpenOptions) -> &mut OpenOptions {
-    options.custom_flags(NO_FOLLOW)
+    options.custom_flags(crate::no_follow::NO_FOLLOW)
 }
 
 /// A journal file error; a link (refused by `no_follow`) is reported as such.

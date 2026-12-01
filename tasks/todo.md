@@ -56,12 +56,17 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Description:** 임시 파일을 `create_new` + `O_NOFOLLOW`로, 이름 `.<name>.wsl-doctor-<pid>-<n>.tmp`, 이미 있으면 몇 번 다른 이름으로 재시도.
 
 **Acceptance criteria:**
-- [ ] 임시 이름 자리에 링크·파일을 미리 둬도 그 대상은 안 바뀜, 쓰기는 다른 이름으로 성공 (SC 3)
-- [ ] 실패 시 임시 파일 남지 않음, 기존 inode 교체 테스트 그대로 통과
+- [x] 임시 이름 자리에 링크·파일을 미리 둬도 그 대상은 안 바뀜, 쓰기는 다른 이름으로 성공 (SC 3)
+- [x] 실패 시 임시 파일 남지 않음, 기존 inode 교체 테스트 그대로 통과
 
 **Files:** `crates/remedy/src/exec.rs`
 
 **Estimated scope:** Small
+
+**Notes (구현):**
+- `create_temp`: `.<name>.wsl-doctor-<pid>-<n>.tmp`를 `create_new` + `O_NOFOLLOW`로, 이미 있으면 다음 이름(최대 8번), 다 차 있으면 `AlreadyExists`로 아무것도 안 바꿈. `NO_FOLLOW` 상수는 `no_follow.rs`로 옮겨 저널과 공유.
+- 변이: create(따라감)·첫 충돌에서 멈춤 → 잡힘. `O_NOFOLLOW`만 뺀 변이는 살아남음 — `create_new`(`O_CREAT|O_EXCL`)가 POSIX상 이미 링크를 따라가지 않으므로 예상대로(이중 방어, spec대로 유지).
+- 실제 drvfs(Windows `%TEMP%`의 새 폴더) 원자적 쓰기 테스트 통과.
 
 ## Task 4: 확인 입력
 

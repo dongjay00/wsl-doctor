@@ -1,7 +1,9 @@
 //! Every change remedy makes to the system goes through [`Executor`].
 
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
 /// Changes the system. Real or fake.
@@ -20,15 +22,9 @@ pub struct RealExecutor;
 
 impl Executor for RealExecutor {
     fn write_file_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
-        let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tmp = dir.join(format!(".{name}.wsl-doctor-tmp"));
+        let (tmp, mut file) = create_temp(path)?;
         // Flush the data before the rename so a crash cannot leave the new name
         // pointing at an empty file.
-        let mut file = std::fs::File::create(&tmp)?;
         file.write_all(contents.as_bytes())
             .and_then(|()| file.sync_all())
             .inspect_err(|_| {
@@ -46,6 +42,41 @@ impl Executor for RealExecutor {
     fn run_interactive(&self, program: &str, args: &[&str]) -> io::Result<ExitStatus> {
         Command::new(program).args(args).status()
     }
+}
+
+/// How many temporary names `write_file_atomic` tries.
+const TEMP_ATTEMPTS: u32 = 8;
+
+/// The `n`th temporary name for `path`: hidden, in the same directory (so the
+/// rename stays on one filesystem), and specific to this process.
+fn temp_path(path: &Path, n: u32) -> PathBuf {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    dir.join(format!(".{name}.wsl-doctor-{}-{n}.tmp", std::process::id()))
+}
+
+/// Creates a new temporary file next to `path`. Never opens anything already
+/// there (a file, or a link someone planted): `create_new` with `O_NOFOLLOW`,
+/// moving on to the next name when one is taken.
+fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
+    let mut taken = None;
+    for n in 0..TEMP_ATTEMPTS {
+        let tmp = temp_path(path, n);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(crate::no_follow::NO_FOLLOW)
+            .open(&tmp)
+        {
+            Ok(file) => return Ok((tmp, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => taken = Some(err),
+            Err(err) => return Err(err),
+        }
+    }
+    Err(taken.unwrap_or_else(|| io::Error::from(io::ErrorKind::AlreadyExists)))
 }
 
 #[cfg(test)]
@@ -119,6 +150,74 @@ mod tests {
             "keep"
         );
         assert_eq!(entries(tmp.path()), vec!["taken"]);
+    }
+
+    /// Something already at a temporary name, a link above all, is never
+    /// opened: the write moves on to the next name.
+    #[test]
+    fn a_link_or_file_planted_at_a_temporary_name_is_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+        let outside = tmp.path().join("outside");
+        std::fs::write(&outside, "precious").unwrap();
+        std::os::unix::fs::symlink(&outside, temp_path(&path, 0)).unwrap();
+        std::fs::write(temp_path(&path, 1), "planted").unwrap();
+
+        RealExecutor.write_file_atomic(&path, "[wsl2]\n").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[wsl2]\n");
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "precious");
+        assert_eq!(
+            std::fs::read_to_string(temp_path(&path, 1)).unwrap(),
+            "planted"
+        );
+        assert!(
+            std::fs::symlink_metadata(temp_path(&path, 0))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            !temp_path(&path, 2).exists(),
+            "the used temporary name is gone"
+        );
+    }
+
+    /// With every temporary name taken, nothing is written anywhere.
+    #[test]
+    fn with_every_temporary_name_taken_nothing_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+        std::fs::write(&path, "old").unwrap();
+        for n in 0..TEMP_ATTEMPTS {
+            std::fs::write(temp_path(&path, n), "planted").unwrap();
+        }
+
+        let err = RealExecutor.write_file_atomic(&path, "new").unwrap_err();
+
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        for n in 0..TEMP_ATTEMPTS {
+            assert_eq!(
+                std::fs::read_to_string(temp_path(&path, n)).unwrap(),
+                "planted"
+            );
+        }
+    }
+
+    #[test]
+    fn temporary_names_are_hidden_next_to_the_file_and_differ() {
+        let path = Path::new("/mnt/c/Users/u/.wslconfig");
+        let first = temp_path(path, 0);
+
+        assert_eq!(first.parent(), path.parent());
+        let name = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("..wslconfig.wsl-doctor-") && name.ends_with(".tmp"),
+            "{name}"
+        );
+        assert!(name.contains(&std::process::id().to_string()), "{name}");
+        assert_ne!(first, temp_path(path, 1));
     }
 
     #[test]

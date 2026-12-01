@@ -9,6 +9,7 @@ mod error;
 mod exec;
 mod fixes;
 mod journal;
+mod no_follow;
 mod plan;
 mod render;
 mod resolve;
