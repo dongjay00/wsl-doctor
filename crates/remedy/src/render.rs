@@ -122,8 +122,9 @@ fn step_line(step: &Step, reverse: bool, lang: Lang) -> String {
     }
 }
 
-/// For a file edit, the removed (`-`) and added (`+`) lines; empty otherwise.
-/// Line endings are dropped and the text is escaped for the terminal.
+/// For a file edit, the removed (`-`) and added (`+`) lines in file order,
+/// each change under the `[section]` it belongs to; empty otherwise. Line
+/// endings are dropped and the text is escaped for the terminal.
 fn file_diff(step: &Step, reverse: bool) -> String {
     let Step::EditFile { before, after, .. } = step else {
         return String::new();
@@ -135,13 +136,77 @@ fn file_diff(step: &Step, reverse: bool) -> String {
     };
     let (old, new) = (lines_of(old), lines_of(new));
     let mut out = String::new();
-    for line in old.iter().filter(|l| !new.contains(l)) {
-        out.push_str(&format!("      - {}\n", escape_control(line)));
-    }
-    for line in new.iter().filter(|l| !old.contains(l)) {
-        out.push_str(&format!("      + {}\n", escape_control(line)));
+    // The section the next line is in, and the last one printed as context.
+    let (mut section, mut shown) = (None, None);
+    for change in diff_lines(&old, &new) {
+        let (mark, line) = match change {
+            Line::Same(line) => {
+                if is_section(line) {
+                    section = Some(line);
+                }
+                continue;
+            }
+            Line::Removed(line) => ('-', line),
+            Line::Added(line) => ('+', line),
+        };
+        if is_section(line) {
+            if mark == '+' {
+                // Lines added after it are in it; it is shown already.
+                (section, shown) = (Some(line), Some(line));
+            }
+        } else if section.is_some() && shown != section {
+            out.push_str(&format!(
+                "        {}\n",
+                escape_control(section.unwrap_or(""))
+            ));
+            shown = section;
+        }
+        out.push_str(&format!("      {mark} {}\n", escape_control(line)));
     }
     out
+}
+
+fn is_section(line: &str) -> bool {
+    line.trim_start().starts_with('[')
+}
+
+enum Line<'a> {
+    Same(&'a str),
+    Removed(&'a str),
+    Added(&'a str),
+}
+
+/// A shortest edit from `old` to `new` (longest common subsequence). The
+/// files are small (`.wslconfig`), so the quadratic table is fine.
+fn diff_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
+    let (n, m) = (old.len(), new.len());
+    // common[i][j]: length of the LCS of old[i..] and new[j..].
+    let mut common = vec![vec![0_usize; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            common[i][j] = if old[i] == new[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut lines) = (0, 0, Vec::new());
+    while i < n && j < m {
+        if old[i] == new[j] {
+            lines.push(Line::Same(old[i]));
+            (i, j) = (i + 1, j + 1);
+        } else if common[i + 1][j] >= common[i][j + 1] {
+            lines.push(Line::Removed(old[i]));
+            i += 1;
+        } else {
+            lines.push(Line::Added(new[j]));
+            j += 1;
+        }
+    }
+    lines.extend(old[i..].iter().map(|l| Line::Removed(l)));
+    lines.extend(new[j..].iter().map(|l| Line::Added(l)));
+    lines
 }
 
 fn lines_of(text: Option<&str>) -> Vec<&str> {
@@ -306,6 +371,40 @@ mod tests {
         );
 
         insta::assert_snapshot!(render_plan(&plan, Lang::En));
+    }
+
+    /// The same line in two sections: only the one that changes is shown,
+    /// under its section, and it is not hidden by its twin.
+    #[test]
+    fn a_repeated_line_is_shown_where_it_changes_under_its_section() {
+        let plan = wslconfig_plan(Some("[a]\nx=1\n[b]\nx=1\n"), "[a]\nx=1\n[b]\nx=2\n");
+
+        let text = render_plan(&plan, Lang::En);
+
+        assert!(
+            text.contains("        [b]\n      - x=1\n      + x=2\n"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("[a]"),
+            "unchanged sections are left out: {text}"
+        );
+    }
+
+    #[test]
+    fn a_new_section_is_added_once_with_its_lines() {
+        let plan = wslconfig_plan(
+            Some("[wsl2]\nmemory=8GB\n"),
+            "[wsl2]\nmemory=8GB\n[experimental]\nautoMemoryReclaim=gradual\n",
+        );
+
+        let text = render_plan(&plan, Lang::En);
+
+        assert!(
+            text.contains("      + [experimental]\n      + autoMemoryReclaim=gradual\n"),
+            "{text}"
+        );
+        assert!(!text.contains("[wsl2]"), "{text}");
     }
 
     #[test]

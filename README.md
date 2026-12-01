@@ -69,6 +69,7 @@ The terminal needs at least 60×16; a smaller one shows only a notice until it i
 $ wsl-doctor fix wslconfig-memory
 Fix wslconfig-memory will:
   - edit /mnt/c/Users/you/.wslconfig
+        [experimental]
       - autoMemoryReclaim=disabled
       + autoMemoryReclaim=gradual
   It takes effect after `wsl --shutdown` is run from Windows.

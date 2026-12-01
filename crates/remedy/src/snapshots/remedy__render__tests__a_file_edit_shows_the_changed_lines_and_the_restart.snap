@@ -1,9 +1,11 @@
 ---
 source: crates/remedy/src/render.rs
+assertion_line: 373
 expression: "render_plan(&plan, Lang::En)"
 ---
 Fix wslconfig-memory will:
   - edit /mnt/c/Users/user/.wslconfig
+        [experimental]
       - autoMemoryReclaim=disabled
       + autoMemoryReclaim=gradual
   It takes effect after `wsl --shutdown` is run from Windows.
