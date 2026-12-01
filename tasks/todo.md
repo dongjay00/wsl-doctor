@@ -235,3 +235,6 @@ Plan: tasks/plan.md
 - [x] Nit BOM 뒤 `[wsl2]`도 섹션으로 인식, BOM은 출력 안 함
 - [x] FYI probe 출력 대기 최소 50ms 여유(기한 직전 종료)
 - [x] (이전부터 있던 문제) system scope: `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 있거나 값이 `/etc/gitconfig` 밖이면 거부(2026-12-01 사용자 결정 A). 변이 3개 잡힘, 실제 git `GIT_CONFIG_SYSTEM`+`--dry-run` 거부 확인. 알려진 한계: sudo가 다른 git(소스 설치)을 쓰는 경우는 못 잡음(README)
+
+## 실제 시스템 테스트 (2026-12-01)
+- [x] `cargo test --workspace -- --ignored --test-threads=1` — 사용자가 interop 회복 후 직접 실행, 모두 통과(HEAD `e498d7f`)
