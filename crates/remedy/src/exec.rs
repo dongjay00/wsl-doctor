@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
@@ -23,9 +23,14 @@ pub struct RealExecutor;
 impl Executor for RealExecutor {
     fn write_file_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
         let (tmp, mut file) = create_temp(path)?;
+        // The new file is private, unless it replaces one: that keeps its mode.
+        let keep = std::fs::metadata(path)
+            .ok()
+            .map(|m| std::fs::Permissions::from_mode(m.permissions().mode() & 0o777));
         // Flush the data before the rename so a crash cannot leave the new name
         // pointing at an empty file.
-        file.write_all(contents.as_bytes())
+        keep.map_or(Ok(()), |mode| file.set_permissions(mode))
+            .and_then(|()| file.write_all(contents.as_bytes()))
             .and_then(|()| file.sync_all())
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&tmp);
@@ -58,7 +63,7 @@ fn temp_path(path: &Path, n: u32) -> PathBuf {
     dir.join(format!(".{name}.wsl-doctor-{}-{n}.tmp", std::process::id()))
 }
 
-/// Creates a new temporary file next to `path`. Never opens anything already
+/// Creates a new private temporary file next to `path`. Never opens anything already
 /// there (a file, or a link someone planted): `create_new` with `O_NOFOLLOW`,
 /// moving on to the next name when one is taken.
 fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
@@ -68,6 +73,7 @@ fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
         match OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600) // the contents may be private until the mode is set
             .custom_flags(crate::no_follow::NO_FOLLOW)
             .open(&tmp)
         {
@@ -113,6 +119,27 @@ mod tests {
             vec![".wslconfig"],
             "no temporary file is left"
         );
+    }
+
+    /// The temporary file is private while it is written; the file keeps
+    /// the mode it had, and a new one stays private.
+    #[test]
+    fn an_atomic_write_is_private_and_keeps_an_existing_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("new");
+        let old = tmp.path().join("old");
+        std::fs::write(&old, "a").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+        RealExecutor.write_file_atomic(&new, "b").unwrap();
+        RealExecutor.write_file_atomic(&old, "b").unwrap();
+        let (tmp_path, _file) = create_temp(&tmp.path().join("third")).unwrap();
+
+        assert_eq!(mode(&new), 0o600);
+        assert_eq!(mode(&old), 0o640);
+        assert_eq!(mode(&tmp_path), 0o600);
     }
 
     /// A reader holding the old file sees the old contents whole: the new

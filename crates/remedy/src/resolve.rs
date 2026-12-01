@@ -9,7 +9,7 @@ use crate::error::RemedyError;
 use crate::journal::{Event, EventKind, Journal, now, pending_in};
 use crate::plan::Step;
 use crate::undo::check_still_ours;
-use crate::validate::check_steps;
+use crate::validate::{check_steps, pending_record};
 
 /// What to record for an interrupted fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,17 +27,13 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
     let Some(id) = pending_in(&events) else {
         return Ok(None);
     };
-    let Some(fix) = events
-        .iter()
-        .find(|e| e.id == id && e.event == EventKind::Pending)
-    else {
+    let Some(fix) = pending_record(&events, id, journal)? else {
         return Ok(None); // `pending()` found it, so this does not happen
     };
     // Only a fix wsl-doctor writes is read back and judged.
-    check_steps(id, &fix.steps, sys, journal)?;
+    let steps = check_steps(id, &fix.steps, sys, journal)?;
     // A cache drop leaves no state to compare; the other steps decide.
-    let judged: Vec<&Step> = fix
-        .steps
+    let judged: Vec<&Step> = steps
         .iter()
         .filter(|s| !matches!(s, Step::DropCaches))
         .collect();
@@ -161,6 +157,28 @@ mod tests {
             "{err}"
         );
         assert!(runner.calls().is_empty(), "{:?}", runner.calls());
+    }
+
+    #[test]
+    fn an_interrupted_fix_with_two_pending_records_is_refused() {
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
+        journal
+            .append(&Event {
+                id: 1,
+                event: EventKind::Pending,
+                time: 2,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![git_step()],
+            })
+            .unwrap();
+
+        let err = plan_resolve(&journal, &sys(Some("true"), None)).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
     }
 
     #[test]

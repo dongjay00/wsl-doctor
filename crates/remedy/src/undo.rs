@@ -9,18 +9,37 @@ use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::{Event, EventKind, Journal, now};
 use crate::plan::Step;
-use crate::validate::check_steps;
+use crate::validate::{check_steps, pending_record};
 
 /// The fix `undo` would revert. `steps` are the original steps; undo performs
-/// the reverse of each, in reverse order.
+/// the reverse of each, in reverse order. Only [`plan_undo`] makes one, so
+/// `undo` only ever runs steps that were checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoPlan {
-    pub id: u64,
-    pub check_id: String,
-    pub steps: Vec<Step>,
-    /// Newer applied fixes that cannot be undone (e.g. dropped caches), skipped
-    /// to reach this one: `(id, check_id)`.
-    pub skipped: Vec<(u64, String)>,
+    pub(crate) id: u64,
+    pub(crate) check_id: String,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) skipped: Vec<(u64, String)>,
+}
+
+impl UndoPlan {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn check_id(&self) -> &str {
+        &self.check_id
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    /// Newer applied fixes that cannot be undone (e.g. dropped caches),
+    /// skipped to reach this one: `(id, check_id)`.
+    pub fn skipped(&self) -> &[(u64, String)] {
+        &self.skipped
+    }
 }
 
 /// Picks the newest applied, undoable fix that has not been undone, if its
@@ -30,21 +49,18 @@ pub fn plan_undo(journal: &Journal, sys: &System) -> Result<UndoPlan, RemedyErro
     if let Some(id) = journal.pending()? {
         return Err(RemedyError::Pending { id });
     }
-    // Per fix: the `pending` event (what it was) and the last event (where it is now).
-    let mut started: BTreeMap<u64, Event> = BTreeMap::new();
+    // Per fix: the last event (where it is now); `pending_record` is what it was.
+    let events = journal.events()?;
     let mut last: BTreeMap<u64, EventKind> = BTreeMap::new();
-    for event in journal.events()? {
+    for event in &events {
         last.insert(event.id, event.event);
-        if event.event == EventKind::Pending {
-            started.insert(event.id, event);
-        }
     }
     let mut skipped = Vec::new();
     for (id, kind) in last.iter().rev() {
         if *kind != EventKind::Applied {
             continue;
         }
-        let Some(fix) = started.get(id) else {
+        let Some(fix) = pending_record(&events, *id, journal)? else {
             continue; // an `applied` with no `pending`: nothing to restore from
         };
         let check_id = fix.check_id.clone().unwrap_or_default();
@@ -52,11 +68,11 @@ pub fn plan_undo(journal: &Journal, sys: &System) -> Result<UndoPlan, RemedyErro
             skipped.push((*id, check_id));
             continue;
         }
-        check_steps(*id, &fix.steps, sys, journal)?;
+        let steps = check_steps(*id, &fix.steps, sys, journal)?;
         return Ok(UndoPlan {
             id: *id,
             check_id,
-            steps: fix.steps.clone(),
+            steps,
             skipped,
         });
     }
@@ -445,6 +461,55 @@ mod tests {
 
         assert!(matches!(err, RemedyError::UntrustedJournal { .. }), "{err}");
         assert!(err.to_string().contains("Windows profile"), "{err}");
+    }
+
+    /// 0.1.0 never reuses an id, so a second `pending` for one is forged
+    /// (and judging the first while undoing the last would disagree).
+    #[test]
+    fn a_fix_with_two_pending_records_is_refused() {
+        let (_tmp, journal) = journal();
+        let git = |repo: &str| {
+            format!(
+                r#"{{"id":1,"event":"pending","time":1,"check_id":"git-autocrlf","undoable":true,"steps":[{{"kind":"set_git_config","scope":"local","repo":"{repo}","key":"core.autocrlf","from":"true","to":"input"}}]}}"#
+            )
+        };
+        let applied = r#"{"id":1,"event":"applied","time":2}"#;
+        let lines = format!("{}\n{applied}\n{}\n{applied}\n", git("/a"), git("/b"));
+        std::fs::write(journal.path(), lines).unwrap();
+
+        let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+        assert!(err.to_string().contains("more than one"), "{err}");
+    }
+
+    /// The step is checked against the profile's `.wslconfig`, then that
+    /// path, not the journal's spelling of it, is shown and used.
+    #[test]
+    fn the_undo_plan_uses_the_wslconfig_path_it_computed() {
+        for spelling in [
+            "/mnt/c/Users/u/./.wslconfig",
+            "/mnt/c//Users/u/.wslconfig",
+            "/mnt/c/Users/u/.wslconfig/",
+        ] {
+            let step =
+                format!(r#"{{"kind":"edit_file","path":"{spelling}","before":null,"after":"y"}}"#);
+            let (_tmp, journal) = journal_with("wslconfig-memory", &step);
+
+            let plan = plan_undo(&journal, &with_profile()).unwrap();
+
+            let Step::EditFile { path, .. } = &plan.steps()[0] else {
+                panic!("{:?}", plan.steps());
+            };
+            assert_eq!(
+                path.as_os_str(),
+                std::ffi::OsStr::new("/mnt/c/Users/u/.wslconfig"),
+                "{spelling}"
+            );
+        }
     }
 
     /// A git-only undo never asks Windows for the profile.

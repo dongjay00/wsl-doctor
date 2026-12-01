@@ -94,12 +94,12 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 - [x] 독립 리뷰(security-auditor, HEAD `b06321f`): **통과** — Critical/High/Medium 0, Low 2, Info 7. v0.1.0 Low 4건 모두 해결 확인(조작된 저널로 쓰기·sudo에 닿는 경로를 실제 바이너리 `--dry-run`·임시 설정으로 시도 → 모두 실행 전 거부)
 
 ## Task 4b: Checkpoint A 리뷰 반영 (spec B·A 보강)
-- [ ] (Low) 상태 폴더를 경로가 아니라 **파일 디스크립터**로 확인하고 그 fd 기준으로 저널을 연다(`open(dir, DIRECTORY|NOFOLLOW)` → `fstat` → `openat`) — 검사와 열기 사이 바꿔치기 차단
-- [ ] (Low) 상대 `HOME`도 무시(절대 경로만) → 상태 폴더 없음 안내
-- [ ] (Info) 같은 id의 `pending`이 둘이면 `UntrustedJournal`(0.1.0은 안 씀; 지금 resolve는 첫째, undo는 마지막을 봄)
-- [ ] (Info) 검증 뒤 undo 계획의 `.wslconfig` 경로를 저널 표기 대신 **계산한 경로**로(미리보기도 정규 표기)
-- [ ] (Info) `UndoPlan`을 `plan_undo`만 만들 수 있게(필드 비공개) 또는 `undo()`에서 다시 검증
-- [ ] (Info) 임시 파일 `.mode(0o600)`, 저널은 일반 파일만(FIFO면 거부, `O_NONBLOCK`로 열고 확인)
+- [x] (Low) 상태 폴더를 경로가 아니라 **파일 디스크립터**로 확인하고 그 fd 기준으로 저널을 연다(`open(dir, DIRECTORY|NOFOLLOW)` → `fstat` → `openat`) — 검사와 열기 사이 바꿔치기 차단
+- [x] (Low) 상대 `HOME`도 무시(절대 경로만) → 상태 폴더 없음 안내
+- [x] (Info) 같은 id의 `pending`이 둘이면 `UntrustedJournal`(0.1.0은 안 씀; 지금 resolve는 첫째, undo는 마지막을 봄)
+- [x] (Info) 검증 뒤 undo 계획의 `.wslconfig` 경로를 저널 표기 대신 **계산한 경로**로(미리보기도 정규 표기)
+- [x] (Info) `UndoPlan`을 `plan_undo`만 만들 수 있게(필드 비공개) 또는 `undo()`에서 다시 검증
+- [x] (Info) 임시 파일 `.mode(0o600)`, 저널은 일반 파일만(FIFO면 거부, `O_NONBLOCK`로 열고 확인)
 
 **Files:** `crates/remedy/src/{journal.rs,undo.rs,resolve.rs,validate.rs,exec.rs}`, `crates/wsl-doctor/src/main.rs`(HOME)
 

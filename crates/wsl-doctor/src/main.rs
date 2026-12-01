@@ -169,7 +169,7 @@ fn run_undo_command(dry_run: bool) -> i32 {
 }
 
 const NO_STATE_DIR: &str =
-    "cannot find the state directory (neither XDG_STATE_HOME nor HOME is set)";
+    "cannot find the state directory (neither XDG_STATE_HOME nor HOME is set to an absolute path)";
 
 /// Runs `f` with the real stdout, stdin, and whether stdin is a terminal.
 /// A change is confirmed only on a terminal at both ends: the user must see
