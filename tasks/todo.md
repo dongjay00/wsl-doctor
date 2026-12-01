@@ -119,7 +119,7 @@ Plan: tasks/plan.md
 - 결과는 `Services::doctor_done()`을 매 루프 확인(최대 ~250ms 지연). 스레드가 답 없이 죽으면 "the checks stopped unexpectedly" 오류로 끝나 `checking…`에 갇히지 않음.
 - 진단 시각은 진단 스레드에서 `date +%H:%M:%S`로 얻음(std에 시간대 없음, 새 의존성 피함). `HH:MM:SS` 형식만 받아들이고, 실패하면 `checked`만 표시.
 - 안쪽 폭 100 이상이면 목록·상세 나란히(세로 구분선), 아니면 위아래. 선택 행에 `>` 표시(색 없이도 보이게).
-- 알려진 한계: 진단 스레드가 panic하면 ratatui panic hook이 터미널을 복구해 버림(정상 경로에서 panic 없음). Task 6에서 재검토.
+- 알려진 한계: 진단 스레드가 panic하면 ratatui panic hook이 터미널을 복구해 버림(정상 경로에서 panic 없음). → Task 6에서 해결.
 
 **Dependencies:** Task 1, Task 2
 
@@ -167,12 +167,31 @@ Plan: tasks/plan.md
 **Description:** SC 1–11을 테스트에 하나씩 대응시키고 빈 곳을 메운다(en/ko 스냅샷 완전성, 시스템 텍스트 이스케이프). README에 TUI 사용법·키·일시 정지 흐름을 쓰고, `SPEC-doctor.md`의 "인자 없으면 도움말"을 cockpit 규칙으로 고친다.
 
 **Acceptance criteria:**
-- [ ] SC 1–11 각각에 대응 테스트 또는 사람 확인 기록
-- [ ] README: Status, Usage(`wsl-doctor`), 키 표, 수정·되돌리기는 remedy 흐름을 그대로 쓴다는 설명, 크레이트 표에 cockpit
-- [ ] `SPEC-doctor.md` 인자 없음 줄 갱신, capability map 상태
+- [x] SC 1–11 각각에 대응 테스트 또는 사람 확인 기록 (아래 표)
+- [x] README: Status, Usage(`wsl-doctor`), 키 표, 수정·되돌리기는 remedy 흐름을 그대로 쓴다는 설명, 크레이트 표에 cockpit
+- [x] `SPEC-doctor.md` 인자 없음 줄 갱신, capability map 상태
 
 **Verification:**
-- [ ] 공통 Verification, `cargo test --workspace -- --ignored --test-threads=1`(기존 실제 시스템 테스트 회귀 없음)
+- [x] 공통 Verification, `cargo test --workspace -- --ignored --test-threads=1`(기존 실제 시스템 테스트 회귀 없음) — cockpit·no_args·remedy·doctor 통과. probe 실제 시스템 테스트 4개는 interop 멈춤으로 timeout(이 시점 `cmd.exe /c echo`가 10초 안에 안 끝남, probe 코드 변경 없음 — 알려진 한계)
+
+**SC 대응:**
+| SC | 근거 |
+|---|---|
+| 1 | `no_args.rs`(도움말·2, stdin만 터미널이면 도움말, pty에서 TUI 뜸·`q`), 기존 check/fix/undo 테스트 |
+| 2 | `live::collecting_reads_proc_and_the_disk_but_runs_no_command`, `runtime::live_data_is_collected_before_the_first_draw_and_on_each_tick`, `the_key_wait_ends_when_the_tick_is_due` |
+| 3 | `runtime::keys_are_handled_while_the_checks_never_finish`, `app::keys_work_while_a_run_has_not_finished` |
+| 4 | `app::f_on_a_fixable_warning_suspends_for_its_fix`, `f_on_an_info_with_a_fix_suspends_too`, `f_says_why_when_there_is_nothing_it_can_run`, `f_waits_for_a_run_in_progress`, `f_without_results_says_so` |
+| 5 | `runtime::f_steps_aside_runs_the_fix_and_checks_again`, `the_exit_code_becomes_the_outcome`, `a_missing_memory_limit_is_asked_for_and_passed_on`, `an_empty_memory_limit_runs_nothing`, `without_the_terminal_nothing_runs` |
+| 6 | `runtime::the_terminal_is_restored_on_return_error_and_panic`, `a_panic_on_the_check_thread_leaves_the_terminal_hook_alone`, pty `q` 테스트, Checkpoint A(사람) |
+| 7 | `chrome::a_small_terminal_shows_only_a_notice`, `the_minimum_size_shows_the_full_screen`, Checkpoint A(창 크기 변경) |
+| 8 | 스냅샷 en/ko: Live, Doctor 6종, 작은 화면, 결과 줄. 이스케이프: `control_characters_in_process_names_are_escaped`, `an_unknown_finding_selected_shows_its_reason_escaped`, `a_failed_run_after_a_report_shows_the_escaped_reason_on_top` |
+| 9 | doctor 기존 `check` 스냅샷 그대로(Task 1) |
+| 10 | Checkpoint A·B(사람) |
+| 11 | clippy 0, fmt 0, workspace lint(`unwrap_used`/`expect_used` warn, 테스트만 허용) |
+
+**Notes (구현):**
+- 한국어 줄바꿈이 오른쪽 테두리를 덮던 문제: ratatui 0.30.2 `WordWrapper`가 한 칸 남은 자리에 2칸 글자를 넣어 한 칸 넘침(`pending_word_overflow`가 새 글자 폭을 안 셈). 줄바꿈하는 모든 Paragraph를 한 칸 좁혀 그림(`view::wrapped`). `wrapped_korean_never_covers_the_right_border`(폭 60–130 전부)가 잡음. 기존 스냅샷 `mixed_results_side_by_side`(ko)에 이 결함이 찍혀 있었음 — 갱신.
+- 진단 스레드 panic(Task 4의 알려진 한계): panic hook을 `without_check_panics`로 감싸 진단 스레드에서는 ratatui hook(터미널 복구 + 메시지 출력)을 건너뜀. 스레드는 `catch_unwind`로 panic 메시지를 "the checks stopped unexpectedly: …" 오류로 보냄.
 
 **Dependencies:** Task 5
 

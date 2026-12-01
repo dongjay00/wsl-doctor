@@ -12,9 +12,11 @@ WSL2 리소스를 실시간으로 보여주고, 흔한 WSL 문제를 진단하�
 | `probe` | 시스템 정보 수집: `/proc`, 디스크, git 설정, `.wslconfig`, `powershell.exe`/`cmd.exe` 호출. 실제 시스템과 가짜 시스템을 바꿔 끼울 수 있는 추상화 제공 | — |
 | `doctor` | `Check` trait, V1 점검 5개, 심각도, `wsl-doctor check [--json]` | probe |
 | `remedy` | 수정 실행 엔진(미리보기·확인·백업·적용·되돌리기), `wsl-doctor fix <id>` / `undo`. Windows용 스크립트 생성은 V1에서 제외(필요한 수정이 없어짐 — `spec/SPEC-remedy.md`) | probe, doctor |
-| `cockpit` | TUI(Live 탭, Doctor 탭, `f` 키 수정, sudo 시 TUI 일시 정지), `wsl-doctor` 기본 실행 | probe, doctor, remedy |
+| `cockpit` | TUI(Live 탭, Doctor 탭, `f`/`u` 키로 TUI를 잠시 내려놓고 remedy 흐름 실행), `wsl-doctor` 기본 실행 | probe, doctor, remedy |
 
 Build order: `probe` → `doctor` → `remedy` → `cockpit`
+
+Progress (2026-12-01): `probe`, `doctor`, `remedy` 구현·리뷰 완료. `cockpit` 구현 완료, `/review` 대기.
 
 - `doctor`까지 끝나면 `wsl-doctor check --json`으로 진단 결과를 출시할 수 있다.
 - 모듈 경계의 계약(타입, trait)은 제공하는 쪽 모듈의 spec에 정의한다.

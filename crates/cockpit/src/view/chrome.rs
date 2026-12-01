@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::Block;
 
 use doctor::render::escape_control;
 
@@ -15,10 +15,7 @@ use crate::text;
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     if area.width < MIN_SIZE.0 || area.height < MIN_SIZE.1 {
-        frame.render_widget(
-            Paragraph::new(text::too_small(app.lang)).wrap(Wrap { trim: true }),
-            area,
-        );
+        super::wrapped(frame, text::too_small(app.lang), true, area);
         return;
     }
     let [top, body, bottom] = Layout::vertical([

@@ -35,6 +35,8 @@ pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32> 
             return Err(err);
         }
     };
+    // ratatui's hook restores the terminal; the check thread must not trigger it.
+    std::panic::set_hook(runtime::without_check_panics(std::panic::take_hook()));
     let mut screen = TerminalScreen;
     let mut restore = Restore::new(&mut screen);
     let mut app = App::new(lang);

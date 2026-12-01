@@ -2,6 +2,7 @@
 //! leaving the TUI screen, and restoring the terminal on every way out.
 
 use std::io;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -298,10 +299,14 @@ impl DoctorThread {
         let cwd = self.cwd.clone();
         let clock = self.clock;
         let spawned = thread::Builder::new()
-            .name("wsl-doctor-check".into())
+            .name(CHECK_THREAD.into())
             .spawn(move || {
-                let result =
-                    cwd.map(|cwd| doctor::run_all(&probe::static_snapshot(&make_system(), &cwd)));
+                let result = cwd.and_then(|cwd| {
+                    std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        doctor::run_all(&probe::static_snapshot(&make_system(), &cwd))
+                    }))
+                    .map_err(|panic| stopped(Some(&*panic)))
+                });
                 // The UI may be gone already; nothing to do then.
                 let _ = tx.send(DoctorDone {
                     generation,
@@ -331,13 +336,45 @@ impl DoctorThread {
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => DoctorDone {
                 generation: *generation,
-                result: Err("the checks stopped unexpectedly".into()),
+                result: Err(stopped(None)),
                 finished_at: None,
             },
         };
         self.pending = None;
         Some(done)
     }
+}
+
+/// The name of the thread that runs the checks.
+pub const CHECK_THREAD: &str = "wsl-doctor-check";
+
+/// Why a run ended without a report: the thread died, with its panic message
+/// when there is one.
+fn stopped(panic: Option<&(dyn std::any::Any + Send)>) -> String {
+    let message = panic.and_then(|p| {
+        p.downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+    });
+    match message {
+        Some(message) => format!("the checks stopped unexpectedly: {message}"),
+        None => "the checks stopped unexpectedly".into(),
+    }
+}
+
+/// A panic hook.
+pub type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync>;
+
+/// Wraps `hook` so a panic on the check thread skips it. The TUI's hook
+/// (ratatui's) restores the terminal and prints the message, which is right
+/// when the TUI dies but not when only the check thread does: the TUI keeps
+/// running and shows the failure itself.
+pub fn without_check_panics(hook: PanicHook) -> PanicHook {
+    Box::new(move |info| {
+        if thread::current().name() != Some(CHECK_THREAD) {
+            hook(info);
+        }
+    })
 }
 
 /// The local wall-clock time from `date`, which knows the time zone
@@ -782,7 +819,54 @@ mod tests {
         let done = wait(&mut checks);
 
         assert_eq!(done.generation, 3);
-        assert!(done.result.is_err());
+        let reason = done.result.unwrap_err();
+        assert!(
+            reason.starts_with("the checks stopped unexpectedly"),
+            "{reason}"
+        );
+        assert!(
+            reason.contains("check thread panics on purpose"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_formatted_panic_message_is_kept_and_an_odd_one_is_left_out() {
+        let formatted: Box<dyn std::any::Any + Send> = Box::new(format!("bad {}", 1));
+        let odd: Box<dyn std::any::Any + Send> = Box::new(7_u8);
+
+        assert_eq!(
+            stopped(Some(&*formatted)),
+            "the checks stopped unexpectedly: bad 1"
+        );
+        assert_eq!(stopped(Some(&*odd)), "the checks stopped unexpectedly");
+    }
+
+    /// A panic hook is process-wide; only this test sets one.
+    #[test]
+    fn a_panic_on_the_check_thread_leaves_the_terminal_hook_alone() {
+        use std::sync::Mutex;
+        static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let before = std::panic::take_hook();
+        // Installed in one step, so no other test's panic sees half of it.
+        std::panic::set_hook(without_check_panics(Box::new(|_| {
+            let name = thread::current().name().unwrap_or("").to_owned();
+            SEEN.lock().unwrap().push(name);
+        })));
+
+        for name in [CHECK_THREAD, "another"] {
+            let joined = thread::Builder::new()
+                .name(name.into())
+                .spawn(|| panic!("on purpose"))
+                .unwrap()
+                .join();
+            assert!(joined.is_err());
+        }
+        std::panic::set_hook(before);
+
+        let seen = SEEN.lock().unwrap();
+        assert!(seen.iter().any(|n| n == "another"), "{seen:?}");
+        assert!(!seen.iter().any(|n| n == CHECK_THREAD), "{seen:?}");
     }
 
     #[test]

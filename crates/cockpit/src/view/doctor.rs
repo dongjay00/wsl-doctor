@@ -6,9 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{
-    Block, Borders, HighlightSpacing, List, ListItem, ListState, Padding, Paragraph, Wrap,
-};
+use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Padding};
 
 use crate::app::{App, ordered};
 use crate::text;
@@ -24,7 +22,7 @@ pub(super) fn draw(frame: &mut Frame, app: &App, area: Rect) {
             Some(reason) if !doctor.running => text::check_failed(lang, &escape_control(reason)),
             _ => text::checking(lang).to_owned(),
         };
-        frame.render_widget(Paragraph::new(shown).wrap(Wrap { trim: false }), area);
+        super::wrapped(frame, shown, false, area);
         return;
     };
     let findings = ordered(report);
@@ -142,10 +140,7 @@ fn draw_details(frame: &mut Frame, finding: &Finding, app: &App, area: Rect) {
         lines.push(Line::from(""));
         lines.push(Line::from(text::fixable(lang)));
     }
-    frame.render_widget(
-        Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false }),
-        area,
-    );
+    super::wrapped(frame, Text::from(lines), false, area);
 }
 
 #[cfg(test)]
@@ -267,6 +262,34 @@ mod tests {
         for lang in Lang::ALL {
             let shown = render(&checked(lang, 4), 60, 16).backend().to_string();
             assert!(shown.contains("git-autocrlf"), "{shown}");
+        }
+    }
+
+    /// ratatui 0.30's word wrap can put a double-width character in the last
+    /// free cell, so it spills one cell into whatever is to its right.
+    #[test]
+    fn wrapped_korean_never_covers_the_right_border() {
+        let border_intact = |app: &App, w: u16, h: u16| {
+            let shown = render(app, w, h);
+            let buf = shown.backend().buffer();
+            // Between the box's top and bottom edges.
+            for y in 2..h - 2 {
+                assert_eq!(
+                    buf[(w - 1, y)].symbol(),
+                    "│",
+                    "row {y} at width {w}\n{}",
+                    shown.backend()
+                );
+            }
+        };
+        for w in 60..=130 {
+            for selected in 0..SHOWN.len() {
+                border_intact(&checked(Lang::Ko, selected), w, 24);
+            }
+            let mut failed = App::new(Lang::Ko);
+            failed.tab = Tab::Doctor;
+            failed.doctor.error = Some("가".repeat(200));
+            border_intact(&failed, w, 16);
         }
     }
 

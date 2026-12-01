@@ -16,7 +16,7 @@ OK      git-autocrlf      core.autocrlf is not set to true.
 1 warning, 0 info, 0 unknown, 4 ok
 ```
 
-Status: **V1 in progress.** `check`, `fix` and `undo` work; the live TUI (module `cockpit`) is not built yet.
+Status: **V1.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work.
 
 `check` only reads your system. `fix` changes something only after showing exactly what it will do and getting a `y` from you in a terminal; `undo` reverts the last fix.
 
@@ -34,6 +34,7 @@ Or run without installing: `cargo run -p wsl-doctor -- check`.
 ## Usage
 
 ```
+wsl-doctor                                         # terminal UI (live resources + checks)
 wsl-doctor check                                   # human-readable report
 wsl-doctor check --json                            # machine-readable report
 wsl-doctor fix <check> --dry-run                   # show what a fix would change
@@ -41,6 +42,26 @@ wsl-doctor fix <check>                             # preview, ask [y/N], then ap
 wsl-doctor fix wslconfig-memory --memory 8GB       # set a memory limit you choose
 wsl-doctor undo [--dry-run]                        # revert the most recent fix
 ```
+
+### Terminal UI
+
+`wsl-doctor` with no arguments opens a full-screen view with two tabs. It needs a terminal on both stdin and stdout; otherwise (`wsl-doctor < /dev/null`, `wsl-doctor | cat`) it prints the help and exits `2`.
+
+- **Live** — memory, page cache, swap, CPU, the root disk, and the 10 processes using the most memory, refreshed every second from `/proc` (no commands are run for this).
+- **Doctor** — the same checks as `check`, run in the background when the UI starts, on `r`, and after a fix or undo. The list shows Warn, Info, Unknown, then Ok; the selected finding is shown in full. `[f]` marks findings `wsl-doctor fix` can fix.
+
+| Key | Action |
+|---|---|
+| `1` / `2`, `Tab` / `Shift-Tab` | Switch tabs |
+| `↑` `↓` (`k` `j`) | Select a finding (Doctor tab) |
+| `f` | Fix the selected finding (Doctor tab) |
+| `u` | Undo the most recent fix |
+| `r` | Run the checks again |
+| `q`, `Esc`, `Ctrl-C` | Quit |
+
+`f` and `u` do not have their own confirmation screen: the UI steps aside, and the plain terminal runs exactly `wsl-doctor fix <check>` or `wsl-doctor undo` — the same preview, `[y/N]` and safety rules as below (for a missing memory limit it first asks for the value; an empty answer cancels). Press Enter to return; the result is shown on the bottom line and the checks run again. When `f` cannot run (no fix for that check, already OK, Unknown, or the checks still running), the bottom line says why.
+
+The terminal needs at least 60×16; a smaller one shows only a notice until it is resized.
 
 ### Fixing
 
@@ -143,6 +164,7 @@ The project is a Cargo workspace:
 | `crates/probe` | Reads the system (`/proc`, statvfs, git, `.wslconfig`, the Windows registry via PowerShell). Read-only; all access goes through injectable traits so tests use fakes. |
 | `crates/doctor` | The checks — pure functions of a probe snapshot — plus English/Korean text and JSON rendering. |
 | `crates/remedy` | Plans, applies and undoes fixes, and keeps the journal. Every change goes through an `Executor` trait, so tests use a fake and never touch the system. |
+| `crates/cockpit` | The terminal UI (ratatui). State and drawing are pure and tested with snapshots; only `runtime` touches the terminal, threads and the system. Fixes and undo are handed to the binary's `fix`/`undo` flows. |
 | `crates/wsl-doctor` | The binary. |
 
 ```
@@ -152,7 +174,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-The ignored tests include `crates/remedy/tests/drvfs.rs`, which writes and removes a file in a new folder under the Windows `%TEMP%` (never `.wslconfig`).
+The ignored tests also start the terminal UI in a pseudo-terminal (util-linux `script`) and press `q`, or `u` with an empty state directory (nothing to undo). They include `crates/remedy/tests/drvfs.rs`, which writes and removes a file in a new folder under the Windows `%TEMP%` (never `.wslconfig`).
 
 Real-system tests can fail with a `timeout` reason during an interop stall; rerun once, and if they still time out, run `python3 -I scripts/interop_latency.py` to confirm it is the environment.
 

@@ -39,7 +39,7 @@ crates/doctor/
   src/render/catalog.rs → (check id, outcome) → 영어/한국어 문구
   src/render/text.rs    → 사람용 텍스트 렌더링 (GiB 표기 등)
 crates/wsl-doctor/
-  src/main.rs           → clap, `check [--json]`. 인자 없이 실행하면 도움말(TUI는 cockpit에서)
+  src/main.rs           → clap, `check [--json]`. 인자 없이 실행하면 터미널(stdin·stdout 모두)에서는 cockpit TUI, 아니면 도움말과 종료 코드 2 (`spec/SPEC-cockpit.md`)
 ```
 
 ## Public Interface (remedy/cockpit과의 계약)
@@ -168,7 +168,7 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 ### 종료 코드
 - `0`: Warn 없음 (Info·Unknown은 실패로 보지 않는다)
 - `1`: Warn 1개 이상
-- `2`: 실행 자체 실패 — stdout 쓰기 실패(EPIPE, ENOSPC 등), 현재 디렉터리를 읽을 수 없음, JSON 직렬화 실패. 인자 오류·인자 없음은 clap 기본 동작(도움말, 2).
+- `2`: 실행 자체 실패 — stdout 쓰기 실패(EPIPE, ENOSPC 등), 현재 디렉터리를 읽을 수 없음, JSON 직렬화 실패. 인자 오류는 clap 기본 동작(도움말, 2). 인자 없음은 터미널이 아닐 때 도움말과 2, 터미널이면 TUI(`spec/SPEC-cockpit.md`).
   - stdout이 처음부터 닫힌 채 실행된 경우(EBADF, `>&-`)는 Rust 표준 라이브러리가 출력을 조용히 버리므로 실패로 보지 않고 리포트의 종료 코드를 따른다(Task 9 실측).
 
 ## Code Style
