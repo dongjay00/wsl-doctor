@@ -207,42 +207,22 @@ pub(crate) fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyErro
     }
 }
 
-/// The current value of a git config key in `scope` (read-only; exit 1 = not set).
+/// The current value of a git config key in `scope` (read-only; exit 1 = not
+/// set). With a scope flag git reads that scope's files only and does not
+/// follow `[include]`s (the default for `--global` etc.; checked with git 2.43),
+/// so this is the value the fix itself wrote or found.
 pub(crate) fn current_git_value(
     sys: &System,
     scope: GitScope,
     repo: Option<&Path>,
     key: &str,
 ) -> Result<Option<String>, RemedyError> {
-    git_value(sys, scope, repo, key, &[])
-}
-
-/// Like [`current_git_value`], but only what the scope's files set themselves,
-/// not what an `[include]` brings in.
-pub(crate) fn direct_git_value(
-    sys: &System,
-    scope: GitScope,
-    repo: Option<&Path>,
-    key: &str,
-) -> Result<Option<String>, RemedyError> {
-    git_value(sys, scope, repo, key, &["--no-includes"])
-}
-
-fn git_value(
-    sys: &System,
-    scope: GitScope,
-    repo: Option<&Path>,
-    key: &str,
-    extra: &[&str],
-) -> Result<Option<String>, RemedyError> {
     let repo_arg = repo.map(|r| r.to_string_lossy().into_owned());
     let mut args: Vec<&str> = Vec::new();
     if let (GitScope::Local, Some(repo)) = (scope, repo_arg.as_deref()) {
         args.extend(["-C", repo]);
     }
-    args.extend(["config", scope_flag(scope)]);
-    args.extend(extra);
-    args.extend(["--get", key]);
+    args.extend(["config", scope_flag(scope), "--get", key]);
     let out = sys
         .runner
         .run("git", &args, GIT_TIMEOUT)

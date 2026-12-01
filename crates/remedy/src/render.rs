@@ -439,9 +439,6 @@ mod tests {
         assert!(!text.contains("[wsl2]"), "{text}");
     }
 
-    /// Lines shared at the start and end stay out of the table; when what is
-    /// left is too big for it, old lines are listed and then new ones. (Kept
-    /// small: even without these guards the table here stays under 100 MB.)
     /// A file saved by Windows tools may start with a BOM before `[wsl2]`.
     #[test]
     fn a_section_after_a_bom_is_still_shown_as_context() {
@@ -466,6 +463,9 @@ mod tests {
         v.iter().map(String::as_str).collect()
     }
 
+    /// Lines shared at the start and end stay out of the table; when what is
+    /// left is too big for it, old lines are listed and then new ones. (Kept
+    /// small: even without these guards the table here stays under 100 MB.)
     #[test]
     fn a_large_file_is_diffed_without_a_quadratic_table() {
         let old: Vec<String> = (0..3000).map(|i| format!("k{i}=1")).collect();

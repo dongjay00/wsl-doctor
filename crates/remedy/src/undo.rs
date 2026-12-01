@@ -4,9 +4,7 @@ use std::collections::BTreeMap;
 
 use probe::System;
 
-use crate::apply::{
-    changed_file, current_file, current_git_value, direct_git_value, git_set_args, run,
-};
+use crate::apply::{changed_file, current_file, current_git_value, git_set_args, run};
 use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::{Event, EventKind, Journal, now};
@@ -119,15 +117,13 @@ fn undone(id: u64) -> Event {
 fn all_back_to_before(steps: &[Step], sys: &System) -> Result<bool, RemedyError> {
     for step in steps {
         let before = match step {
-            // What the file says itself: an include added later may hide the
-            // value the fix wrote, which is then still there.
             Step::SetGitConfig {
                 scope,
                 repo,
                 key,
                 from,
                 ..
-            } => direct_git_value(sys, *scope, repo.as_deref(), key)? == *from,
+            } => current_git_value(sys, *scope, repo.as_deref(), key)? == *from,
             // A file the fix created counts as gone only if its folder is
             // there: an unmounted /mnt/c hides the file without removing it.
             Step::EditFile { path, before, .. } => {
@@ -212,7 +208,6 @@ mod tests {
     use probe::testing::{FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
-    const GLOBAL_DIRECT: &str = "git config --global --no-includes --get core.autocrlf";
 
     fn git_plan(from: Option<&str>) -> Plan {
         Plan {
@@ -230,21 +225,13 @@ mod tests {
         }
     }
 
-    /// A system whose global core.autocrlf currently reads `value`, with or
-    /// without includes.
+    /// A system whose global core.autocrlf currently reads `value`.
     fn git_reads(value: Option<&str>) -> System {
-        git_reads_both(value, value)
-    }
-
-    /// `effective` with includes, `direct` from the files themselves.
-    fn git_reads_both(effective: Option<&str>, direct: Option<&str>) -> System {
-        let answer = |v: Option<&str>| match v {
-            Some(v) => CommandOutput::from_bytes(Some(0), format!("{v}\n").as_bytes(), b""),
-            None => CommandOutput::from_bytes(Some(1), b"", b""),
+        let runner = match value {
+            Some(v) => FakeRunner::new().with_stdout(GLOBAL_GET, &format!("{v}\n")),
+            None => FakeRunner::new()
+                .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
         };
-        let runner = FakeRunner::new()
-            .with_output(GLOBAL_GET, answer(effective))
-            .with_output(GLOBAL_DIRECT, answer(direct));
         fake_system(FakeFs::new(), runner)
     }
 
@@ -331,32 +318,6 @@ mod tests {
         assert!(exec.calls().is_empty());
         let last = journal.events().unwrap().last().map(|e| e.event);
         assert_eq!(last, Some(EventKind::Applied), "nothing recorded");
-    }
-
-    /// Our `input` is still in the file; an include the user added later
-    /// makes it read `true`. That is not an undo to record.
-    #[test]
-    fn a_value_hidden_by_an_include_is_not_taken_as_reverted() {
-        let (_tmp, journal) = journal();
-        apply(
-            &git_plan(Some("true")),
-            &git_reads(Some("true")),
-            &FakeExecutor::new(),
-            &journal,
-        )
-        .unwrap();
-        let exec = FakeExecutor::new();
-
-        let err = undo(
-            &plan_undo(&journal).unwrap(),
-            &git_reads_both(Some("true"), Some("input")),
-            &exec,
-            &journal,
-        )
-        .unwrap_err();
-
-        assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
-        assert!(exec.calls().is_empty());
     }
 
     fn run(program: &str, args: &[&str]) -> ExecCall {
@@ -537,12 +498,7 @@ mod tests {
         let reads = |a: &str, b: &str| {
             let runner = FakeRunner::new()
                 .with_stdout(GLOBAL_GET, &format!("{a}\n"))
-                .with_stdout(GLOBAL_DIRECT, &format!("{a}\n"))
-                .with_stdout("git config --global --get core.other", &format!("{b}\n"))
-                .with_stdout(
-                    "git config --global --no-includes --get core.other",
-                    &format!("{b}\n"),
-                );
+                .with_stdout("git config --global --get core.other", &format!("{b}\n"));
             fake_system(FakeFs::new(), runner)
         };
         apply(
