@@ -6,6 +6,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
+use doctor::render::escape_control;
+
 use super::MIN_SIZE;
 use crate::app::{App, Tab};
 use crate::text;
@@ -25,7 +27,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    frame.render_widget(tabs_line(app), top);
+    let status = status(app);
+    let [tabs, status_area] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(
+            u16::try_from(status.width())
+                .unwrap_or(u16::MAX)
+                .min(area.width / 2),
+        ),
+    ])
+    .areas(top);
+    frame.render_widget(tabs_line(app), tabs);
+    frame.render_widget(status, status_area);
     draw_body(frame, app, body);
     frame.render_widget(
         Line::from(format!(" {}", text::key_hints(app.lang))),
@@ -56,6 +69,22 @@ fn tabs_line(app: &App) -> Line<'static> {
     ])
 }
 
+/// The Doctor run's state, shown at the right of the top line on every tab.
+fn status(app: &App) -> Line<'static> {
+    let doctor = &app.doctor;
+    let lang = app.lang;
+    let shown = if doctor.running {
+        text::checking(lang).to_owned()
+    } else if let Some(reason) = &doctor.error {
+        text::check_failed(lang, &escape_control(reason))
+    } else if doctor.report.is_some() {
+        text::checked(lang, doctor.checked_at.as_deref())
+    } else {
+        String::new()
+    };
+    Line::from(format!("{shown} "))
+}
+
 fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
     let title = match app.tab {
         Tab::Live => text::tab_live(app.lang),
@@ -66,7 +95,7 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(block, area);
     match app.tab {
         Tab::Live => super::live::draw(frame, app, inner),
-        Tab::Doctor => {}
+        Tab::Doctor => super::doctor::draw(frame, app, inner),
     }
 }
 

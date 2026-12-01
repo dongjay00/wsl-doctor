@@ -1,0 +1,38 @@
+---
+source: crates/cockpit/src/view/doctor.rs
+assertion_line: 222
+expression: "both(|lang|\n{\n    let mut app = App::new(lang); app.tab = Tab::Doctor; app.doctor.error =\n    Some(\"current directory unavailable\\n: gone\".into()); app\n}, 80, 16)"
+---
+" wsl-doctor    1 Live  [2 Doctor]       check failed: current directory unavaila"
+"┌ Doctor ──────────────────────────────────────────────────────────────────────┐"
+"│check failed: current directory unavailable\n: gone                           │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" 1/2/Tab tabs  ↑↓ select  r check again  q quit                                 "
+
+" wsl-doctor    1 실시간  [2 진단]       진단 실패: current directory unavailable" Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (41, " "), (43, " "), (46, " "), (48, " ")]
+"┌ 진단 ────────────────────────────────────────────────────────────────────────┐" Hidden by multi-width symbols: [(3, " "), (5, " ")]
+"│진단 실패: current directory unavailable\n: gone                              │" Hidden by multi-width symbols: [(2, " "), (4, " "), (7, " "), (9, " ")]
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" 1/2/Tab 탭  ↑↓ 선택  r 다시 진단  q 종료                                       " Hidden by multi-width symbols: [(10, " "), (17, " "), (19, " "), (25, " "), (27, " "), (30, " "), (32, " "), (38, " "), (40, " ")]

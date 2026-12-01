@@ -19,7 +19,11 @@ pub(crate) fn tab_doctor(lang: Lang) -> &'static str {
 }
 
 pub(crate) fn key_hints(lang: Lang) -> &'static str {
-    t(lang, "1/2/Tab tabs  q quit", "1/2/Tab 탭  q 종료")
+    t(
+        lang,
+        "1/2/Tab tabs  ↑↓ select  r check again  q quit",
+        "1/2/Tab 탭  ↑↓ 선택  r 다시 진단  q 종료",
+    )
 }
 
 pub(crate) fn too_small(lang: Lang) -> String {
@@ -72,4 +76,41 @@ pub(crate) fn top_processes(lang: Lang) -> &'static str {
 
 pub(crate) fn name(lang: Lang) -> &'static str {
     t(lang, "NAME", "이름")
+}
+
+pub(crate) fn checking(lang: Lang) -> &'static str {
+    t(lang, "checking…", "진단 중…")
+}
+
+/// `checked 14:02:31`, or just `checked` when the time is unknown.
+pub(crate) fn checked(lang: Lang, at: Option<&str>) -> String {
+    let word = t(lang, "checked", "진단 시각");
+    match at {
+        Some(at) => format!("{word} {at}"),
+        None => t(lang, "checked", "진단 완료").to_owned(),
+    }
+}
+
+/// `check failed: <reason>`; the caller escapes the reason.
+pub(crate) fn check_failed(lang: Lang, reason: &str) -> String {
+    match lang {
+        Lang::En => format!("check failed: {reason}"),
+        Lang::Ko => format!("진단 실패: {reason}"),
+    }
+}
+
+pub(crate) fn evidence_label(lang: Lang) -> &'static str {
+    t(lang, "evidence: ", "근거: ")
+}
+
+pub(crate) fn action_label(lang: Lang) -> &'static str {
+    t(lang, "action:   ", "조치: ")
+}
+
+pub(crate) fn fixable(lang: Lang) -> &'static str {
+    t(
+        lang,
+        "[f] wsl-doctor can fix this",
+        "[f] wsl-doctor로 고칠 수 있음",
+    )
 }

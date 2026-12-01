@@ -7,6 +7,8 @@
 pub mod app;
 pub mod live;
 pub mod runtime;
+#[cfg(test)]
+mod testing;
 mod text;
 pub mod view;
 
@@ -15,7 +17,7 @@ use std::io;
 use doctor::render::Lang;
 
 use app::App;
-use runtime::{Restore, Services, TerminalEvents, TerminalScreen, run_loop};
+use runtime::{DoctorThread, Restore, Services, TerminalEvents, TerminalScreen, run_loop};
 
 /// Runs the TUI until the user quits. The caller checks that stdin and stdout
 /// are terminals. Returns the exit code.
@@ -37,6 +39,12 @@ pub fn run(lang: Lang) -> io::Result<i32> {
         &mut TerminalEvents::new(),
         &mut RealServices {
             sys: probe::System::real(),
+            checks: DoctorThread::new(
+                std::sync::Arc::new(probe::System::real),
+                std::env::current_dir()
+                    .map_err(|err| format!("current directory unavailable: {err}")),
+                runtime::local_time,
+            ),
         },
     )
 }
@@ -44,10 +52,19 @@ pub fn run(lang: Lang) -> io::Result<i32> {
 /// The real system.
 struct RealServices {
     sys: probe::System,
+    checks: DoctorThread,
 }
 
 impl Services for RealServices {
     fn live(&mut self, prev: Option<&probe::CpuSample>) -> live::LiveData {
         live::collect(&self.sys, prev)
+    }
+
+    fn start_doctor(&mut self, generation: u64) {
+        self.checks.start(generation);
+    }
+
+    fn doctor_done(&mut self) -> Option<app::DoctorDone> {
+        self.checks.poll()
     }
 }

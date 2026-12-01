@@ -107,13 +107,19 @@ Plan: tasks/plan.md
 **Description:** 진단 스레드(`System` 팩토리 → `static_snapshot` → `run_all`, 세대 번호, 동시에 하나)로 시작할 때와 `r`에 진단하고, Doctor 탭에 목록(DISPLAY_ORDER, `[f]` 표시)·상세(`finding_text`)·요약 줄(`summary_line`)·`checking…`/마지막 진단 시각을 그린다.
 
 **Acceptance criteria:**
-- [ ] 진단 완료 이벤트가 오지 않아도 탭 전환·선택·종료가 처리됨 (SC 3)
-- [ ] `r`: 진단 중이면 무시, 아니면 `StartDoctor`. 오래된 세대 결과는 버림 (단위 테스트)
-- [ ] 선택 `↑↓`/`k j`, 끝에서 멈춤, 재진단 후 같은 check_id 선택 유지(없으면 첫 항목)
-- [ ] 스냅샷: 진단 전, 결과 5종 섞임, Unknown 선택, 재진단 중(이전 결과 + `checking…`), 좁은 화면(목록 위·상세 아래) — en/ko
+- [x] 진단 완료 이벤트가 오지 않아도 탭 전환·선택·종료가 처리됨 (SC 3)
+- [x] `r`: 진단 중이면 무시, 아니면 `StartDoctor`. 오래된 세대 결과는 버림 (단위 테스트)
+- [x] 선택 `↑↓`/`k j`, 끝에서 멈춤, 재진단 후 같은 check_id 선택 유지(없으면 첫 항목)
+- [x] 스냅샷: 진단 전, 결과 5종 섞임, Unknown 선택, 재진단 중(이전 결과 + `checking…`), 좁은 화면(목록 위·상세 아래) — en/ko
 
 **Verification:**
-- [ ] 공통 Verification
+- [x] 공통 Verification
+
+**Notes (구현):**
+- 결과는 `Services::doctor_done()`을 매 루프 확인(최대 ~250ms 지연). 스레드가 답 없이 죽으면 "the checks stopped unexpectedly" 오류로 끝나 `checking…`에 갇히지 않음.
+- 진단 시각은 진단 스레드에서 `date +%H:%M:%S`로 얻음(std에 시간대 없음, 새 의존성 피함). `HH:MM:SS` 형식만 받아들이고, 실패하면 `checked`만 표시.
+- 안쪽 폭 100 이상이면 목록·상세 나란히(세로 구분선), 아니면 위아래. 선택 행에 `>` 표시(색 없이도 보이게).
+- 알려진 한계: 진단 스레드가 panic하면 ratatui panic hook이 터미널을 복구해 버림(정상 경로에서 panic 없음). Task 6에서 재검토.
 
 **Dependencies:** Task 1, Task 2
 

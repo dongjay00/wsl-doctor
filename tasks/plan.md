@@ -42,7 +42,7 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 - [x] 사람: 이 PC에서 `wsl-doctor` → Live 갱신, 탭 전환, 창 크기 변경, `q`/Ctrl-C 후 터미널 정상
 
 ### Phase 2: Doctor와 수정
-- [ ] Task 4: Doctor 탭
+- [x] Task 4: Doctor 탭
 - [ ] Task 5: `f` / `u` 일시 정지 흐름
 
 ### Checkpoint B: 수정 흐름

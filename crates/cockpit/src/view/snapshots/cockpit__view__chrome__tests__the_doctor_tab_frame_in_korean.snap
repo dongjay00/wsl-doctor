@@ -1,11 +1,11 @@
 ---
 source: crates/cockpit/src/view/chrome.rs
-assertion_line: 84
+assertion_line: 115
 expression: "render(&app, 80, 24).backend()"
 ---
 " wsl-doctor    1 실시간  [2 진단]                                               " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " ")]
 "┌ 진단 ────────────────────────────────────────────────────────────────────────┐" Hidden by multi-width symbols: [(3, " "), (5, " ")]
-"│                                                                              │"
+"│진단 중…                                                                      │" Hidden by multi-width symbols: [(2, " "), (4, " "), (7, " ")]
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -26,4 +26,4 @@ expression: "render(&app, 80, 24).backend()"
 "│                                                                              │"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" 1/2/Tab 탭  q 종료                                                             " Hidden by multi-width symbols: [(10, " "), (16, " "), (18, " ")]
+" 1/2/Tab 탭  ↑↓ 선택  r 다시 진단  q 종료                                       " Hidden by multi-width symbols: [(10, " "), (17, " "), (19, " "), (25, " "), (27, " "), (30, " "), (32, " "), (38, " "), (40, " ")]
