@@ -53,10 +53,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Unit and integration tests
         run: cargo test --workspace --locked
-      # The terminal UI in a pseudo-terminal (util-linux `script`). It needs no
-      # Windows: the checks just report Unknown there.
-      - name: Terminal UI tests
-        run: cargo test -p wsl-doctor --test no_args --locked -- --ignored --test-threads=1
+      # The terminal UI and the [y/N] in a pseudo-terminal (util-linux
+      # `script`). No Windows needed: the checks report Unknown there, and the
+      # git fix uses a temporary GIT_CONFIG_GLOBAL.
+      - name: Pseudo-terminal tests
+        run: cargo test -p wsl-doctor --test no_args --test confirm --locked -- --ignored --test-threads=1
 
   audit:
     runs-on: ubuntu-24.04

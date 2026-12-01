@@ -73,14 +73,21 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Description:** `[y/N]` 직전에 입력 버퍼를 비우는 훅(`Terminal`에, 바이너리가 `tcflush`로 채움). 바꾸는 흐름은 stdin·stdout 모두 터미널일 때만.
 
 **Acceptance criteria:**
-- [ ] 흐름이 묻기 직전 훅을 부른다(가짜 훅으로 순서 테스트), 모든 확인 지점(fix, undo, 끊긴 수정 기록)
-- [ ] pty에서 미리 친 `y\n`은 답이 되지 않음 (SC 4)
-- [ ] stdout이 파일이면 바꾸지 않고 "터미널 필요"(기존 문구), `--dry-run`은 그대로
-- [ ] TUI `u` 흐름 pty 테스트 그대로 통과
+- [x] 흐름이 묻기 직전 훅을 부른다(가짜 훅으로 순서 테스트), 모든 확인 지점(fix, undo, 끊긴 수정 기록)
+- [x] pty에서 미리 친 `y\n`은 답이 되지 않음 (SC 4)
+- [x] stdout이 파일이면 바꾸지 않고 "터미널 필요"(기존 문구), `--dry-run`은 그대로
+- [x] TUI `u` 흐름 pty 테스트 그대로 통과
 
 **Files:** `crates/remedy/src/cli.rs`, `crates/wsl-doctor/{src/main.rs,tests/no_args.rs 또는 새 pty 테스트}`
 
 **Estimated scope:** Medium
+
+**Notes (구현):**
+- `Terminal.flush_input: &mut dyn FnMut()`를 `confirm`이 질문을 쓴 직후·답을 읽기 직전에 부름. 바이너리는 `rustix::termios::tcflush(stdin, IFlush)`(wsl-doctor 크레이트에 rustix `termios` 직접 의존성 — 승인된 rustix 범위, `--offline` 빌드, Cargo.lock 한 줄).
+- `interactive = stdin && stdout이 터미널`(`with_terminal`).
+- 단위 테스트: 미리 큐에 있던 `y`는 버려짐(거절), 질문 뒤에 친 `y`는 답(적용) — 비우기가 읽기 "전"임을 고정.
+- pty 테스트(`tests/confirm.rs`, CI에도 추가): `sleep 2` 동안 `y`를 쳐서 입력 큐에 남긴 뒤 질문 후 `n` → 종료 1, 임시 git 설정 그대로. stdout을 파일로 → 묻지 않고 종료 2. pty 헬퍼는 `tests/common`으로 옮김.
+- 변이 3개 모두 잡힘: tcflush 제거(pty — 미리 친 y가 실제로 적용됨, 임시 파일만), stdin만 확인(pty), confirm의 비우기 제거(단위+pty). TUI `u` pty 테스트 그대로 통과.
 
 ### Checkpoint A: 보안 핵심
 - [ ] SC 1–4, 공통 Verification, CI 초록

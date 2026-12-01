@@ -172,16 +172,24 @@ const NO_STATE_DIR: &str =
     "cannot find the state directory (neither XDG_STATE_HOME nor HOME is set)";
 
 /// Runs `f` with the real stdout, stdin, and whether stdin is a terminal.
+/// A change is confirmed only on a terminal at both ends: the user must see
+/// the preview (stdout) and type the answer (stdin).
 fn with_terminal(f: impl FnOnce(&mut Terminal<'_>) -> i32) -> i32 {
     let stdin = std::io::stdin();
-    let interactive = stdin.is_terminal();
+    let interactive = stdin.is_terminal() && std::io::stdout().is_terminal();
     let mut out = std::io::stdout().lock();
     let mut input = stdin.lock();
+    // Drop keys typed before the question showed (e.g. while the snapshot was
+    // collected, or in the TUI). Nothing to drop if stdin is not a terminal.
+    let mut flush_input = || {
+        let _ = rustix::termios::tcflush(std::io::stdin(), rustix::termios::QueueSelector::IFlush);
+    };
     let mut term = Terminal {
         out: &mut out,
         input: &mut input,
         interactive,
         lang: lang(),
+        flush_input: &mut flush_input,
     };
     f(&mut term)
 }

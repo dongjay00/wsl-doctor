@@ -12,6 +12,8 @@ cockpit = { path = "../cockpit" }
 doctor = { path = "../doctor" }
 probe = { path = "../probe" }
 remedy = { path = "../remedy" }
+# tcflush before each [y/N] (already in Cargo.lock via crossterm).
+rustix = { version = "1.1", features = ["termios"] }
 
 [lints]
 workspace = true
