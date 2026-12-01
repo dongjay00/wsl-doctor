@@ -1,8 +1,9 @@
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use wait_timeout::ChildExt;
 
@@ -133,6 +134,11 @@ impl CommandRunner for RealRunner {
             program: program.to_owned(),
             source,
         };
+        let deadline = Instant::now() + timeout;
+        let timed_out = || ProbeError::Timeout {
+            program: program.to_owned(),
+            after: timeout,
+        };
         let mut child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
@@ -145,38 +151,42 @@ impl CommandRunner for RealRunner {
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
 
-        match child.wait_timeout(timeout).map_err(spawn_err)? {
-            Some(status) => Ok(CommandOutput::from_bytes(
-                status.code(),
-                &join(stdout),
-                &join(stderr),
-            )),
-            None => {
-                // Kill and reap. Reader threads are left to finish on their own:
-                // a grandchild may still hold the pipe open.
-                let _ = child.kill();
-                let _ = child.wait();
-                Err(ProbeError::Timeout {
-                    program: program.to_owned(),
-                    after: timeout,
-                })
-            }
-        }
+        let Some(status) = child.wait_timeout(timeout).map_err(spawn_err)? else {
+            // Kill and reap. The reader threads end when the pipes close.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(timed_out());
+        };
+        // A grandchild may still hold a pipe open after the child exits; the
+        // same deadline covers waiting for the output. Its reader thread is
+        // left to finish when the grandchild does.
+        let stdout = collect(&stdout, deadline).ok_or_else(timed_out)?;
+        let stderr = collect(&stderr, deadline).ok_or_else(timed_out)?;
+        Ok(CommandOutput::from_bytes(status.code(), &stdout, &stderr))
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Vec<u8>> {
+/// Reads `pipe` to the end on its own thread; the bytes arrive on the channel.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = pipe {
             let _ = pipe.read_to_end(&mut buf);
         }
-        buf
-    })
+        let _ = tx.send(buf);
+    });
+    rx
 }
 
-fn join(handle: JoinHandle<Vec<u8>>) -> Vec<u8> {
-    handle.join().unwrap_or_default()
+/// The drained bytes, or `None` if the pipe is still open at `deadline`.
+fn collect(rx: &Receiver<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
+    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(bytes) => Some(bytes),
+        Err(RecvTimeoutError::Timeout) => None,
+        // The reader thread died (it does not panic); treat as no output.
+        Err(RecvTimeoutError::Disconnected) => Some(Vec::new()),
+    }
 }
 
 /// Handle to the system being probed.
@@ -246,6 +256,25 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(err, ProbeError::Spawn { .. }), "{err}");
+    }
+
+    /// The child exits at once, but the background `sleep` it started keeps
+    /// the output pipe open.
+    #[test]
+    fn a_grandchild_holding_the_pipe_does_not_outlast_the_timeout() {
+        let started = Instant::now();
+
+        // The grandchild is left to end by itself, 3 s later.
+        let result = RealRunner.run(
+            "sh",
+            &["-c", "sleep 3 & echo started"],
+            Duration::from_millis(500),
+        );
+        let elapsed = started.elapsed();
+
+        let err = result.unwrap_err();
+        assert!(matches!(err, ProbeError::Timeout { .. }), "{err}");
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
     }
 
     #[test]

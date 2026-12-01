@@ -223,4 +223,4 @@ Plan: tasks/plan.md
 - [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌, `NotImplemented("an empty command")` 이름, wslconfig 판정을 다시 읽은 파일로
 
 ## Carried over (from probe)
-- [ ] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope
+- [x] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope — 완료(2026-12-01): 같은 기한으로 출력 대기(`recv_timeout`), 넘기면 `Timeout`. 테스트: `sh -c 'sleep 3 & echo'`가 500ms 제한에서 2초 안에 Timeout(수정 전 3.96초 후 Ok), 기한 무시 변이 잡힘

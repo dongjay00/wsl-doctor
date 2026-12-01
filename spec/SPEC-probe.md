@@ -41,6 +41,8 @@ pub trait Fs {
 
 pub trait CommandRunner {
     /// 타임아웃을 넘기면 자식 프로세스를 kill하고 `ProbeError::Timeout`.
+    /// 타임아웃은 출력 pipe가 닫힐 때까지를 포함한다: 자식은 끝났는데 손자 프로세스가
+    /// pipe를 쥐고 있으면 기한에 `Timeout`(손자는 kill하지 않는다 — 읽기 전용 crate).
     fn run(&self, program: &str, args: &[&str], timeout: Duration) -> Result<CommandOutput, ProbeError>;
 }
 
@@ -105,7 +107,6 @@ pub enum Probed<T> {
 - Windows 쪽 vmmem 수치 — 관리자 권한 필요
 - `/mnt/c` 아래 git 저장소 **전체 검색** — V1은 현재 cwd만 본다(검색은 느리고 범위가 모호)
 - 여러 배포판 vhdx 동시 조회 — 현재 배포판만
-- **(리뷰 Optional 3, 후속 작업)** `RealRunner`: 자식이 끝나도 손자 프로세스가 pipe를 쥐고 있으면 reader `join`이 타임아웃을 넘겨 기다린다(실측: 500ms 제한에 4초). V1이 부르는 명령(git, cmd.exe, powershell.exe, wslpath)에서는 일어나기 어렵다. 해결안: reader 결과를 채널로 받고 남은 시간만큼 `recv_timeout`
 
 ## Decisions (2026-11-27)
 - CPU 사용률은 V1에서 전체 합산 하나만 제공한다. 코어별은 Deferred.
