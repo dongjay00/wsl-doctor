@@ -58,6 +58,16 @@ pub enum RemedyError {
         #[source]
         source: io::Error,
     },
+    /// The fix was reverted, but `undone` could not be recorded.
+    #[error(
+        "fix #{id} was undone, but the journal could not record it ({reason}); the next undo will record it (journal: {})",
+        journal.display()
+    )]
+    UndoneNotRecorded {
+        id: u64,
+        reason: String,
+        journal: PathBuf,
+    },
     #[error("there is nothing to undo")]
     NothingToUndo,
     #[error("{0} cannot be undone")]

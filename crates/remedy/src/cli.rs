@@ -15,7 +15,7 @@ use crate::journal::{EventKind, Journal};
 use crate::plan::{FixOptions, Refusal, finding, plan};
 use crate::render::{after_apply_note, render_plan, render_undo_plan};
 use crate::resolve::{plan_resolve, resolve};
-use crate::undo::{plan_undo, undo};
+use crate::undo::{Undone, plan_undo, undo};
 
 /// Where the flow talks to the user.
 pub struct Terminal<'a> {
@@ -460,19 +460,19 @@ fn undo_flow(
         )?;
         return Ok(EXIT_DECLINED);
     }
-    if let Err(err) = undo(&undo_plan, sys, exec, &journal) {
-        return failed(term, &err.to_string());
-    }
-    let msg = match lang {
-        Lang::En => format!(
-            "Undone: fix #{} ({}).",
-            undo_plan.id,
-            escape_control(&undo_plan.check_id)
-        ),
-        Lang::Ko => format!(
-            "되돌렸습니다: 수정 #{}({}).",
-            undo_plan.id,
-            escape_control(&undo_plan.check_id)
+    let done = match undo(&undo_plan, sys, exec, &journal) {
+        Ok(done) => done,
+        Err(err) => return failed(term, &err.to_string()),
+    };
+    let (id, check) = (undo_plan.id, escape_control(&undo_plan.check_id));
+    let msg = match (done, lang) {
+        (Undone::Reverted, Lang::En) => format!("Undone: fix #{id} ({check})."),
+        (Undone::Reverted, Lang::Ko) => format!("되돌렸습니다: 수정 #{id}({check})."),
+        (Undone::AlreadyReverted, Lang::En) => {
+            format!("Fix #{id} ({check}) was already undone; recorded it now. Nothing was run.")
+        }
+        (Undone::AlreadyReverted, Lang::Ko) => format!(
+            "수정 #{id}({check})는 이미 되돌려져 있어 기록만 했습니다. 아무것도 실행하지 않았습니다."
         ),
     };
     writeln!(term.out, "{msg}")?;
@@ -1331,6 +1331,28 @@ mod tests {
             .last()
             .map(|e| e.event);
         assert_eq!(last, Some(EventKind::Applied), "no `undone` was recorded");
+    }
+
+    #[test]
+    fn undo_of_a_fix_already_reverted_only_records_it_and_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        fix(
+            "git-autocrlf",
+            false,
+            "y\n",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            Some("input"),
+        );
+        let exec = FakeExecutor::new();
+
+        // The value is back to `true`: an earlier undo whose record was lost.
+        let r = undo_run(false, "y\n", tmp.path(), &git_sys(Some("true")), &exec);
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert!(r.out.contains("was already undone"), "{}", r.out);
+        assert!(exec.calls().is_empty());
     }
 
     #[test]

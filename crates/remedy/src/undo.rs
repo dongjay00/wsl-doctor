@@ -59,16 +59,31 @@ pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError> {
     Err(RemedyError::NothingToUndo)
 }
 
+/// What `undo` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undone {
+    /// Put every step back.
+    Reverted,
+    /// Every step was already back to how it was before the fix (an earlier
+    /// undo whose record was lost); only `undone` was recorded.
+    AlreadyReverted,
+}
+
 /// Reverts `plan` if every step's current state is still what the fix wrote,
-/// then records `undone`. Stops without changing anything otherwise.
+/// then records `undone`. If every step is already back to before, records
+/// `undone` without running anything. Stops without changing anything otherwise.
 pub fn undo(
     plan: &UndoPlan,
     sys: &System,
     exec: &dyn Executor,
     journal: &Journal,
-) -> Result<(), RemedyError> {
+) -> Result<Undone, RemedyError> {
     if let Some(id) = journal.pending()? {
         return Err(RemedyError::Pending { id });
+    }
+    if all_back_to_before(&plan.steps, sys)? {
+        journal.append(&undone(plan.id))?;
+        return Ok(Undone::AlreadyReverted);
     }
     for step in &plan.steps {
         check_still_ours(step, sys)?;
@@ -76,14 +91,46 @@ pub fn undo(
     for step in plan.steps.iter().rev() {
         revert(step, exec)?;
     }
-    journal.append(&Event {
-        id: plan.id,
+    journal
+        .append(&undone(plan.id))
+        .map_err(|err| RemedyError::UndoneNotRecorded {
+            id: plan.id,
+            journal: journal.path(),
+            reason: err.to_string(),
+        })?;
+    Ok(Undone::Reverted)
+}
+
+fn undone(id: u64) -> Event {
+    Event {
+        id,
         event: EventKind::Undone,
         time: now(),
         check_id: None,
         undoable: None,
         steps: Vec::new(),
-    })
+    }
+}
+
+/// Whether every step reads as it did before the fix.
+fn all_back_to_before(steps: &[Step], sys: &System) -> Result<bool, RemedyError> {
+    for step in steps {
+        let before = match step {
+            Step::SetGitConfig {
+                scope,
+                repo,
+                key,
+                from,
+                ..
+            } => current_git_value(sys, *scope, repo.as_deref(), key)? == *from,
+            Step::EditFile { path, before, .. } => current_file(sys, path)? == *before,
+            Step::DropCaches => false,
+        };
+        if !before {
+            return Ok(false);
+        }
+    }
+    Ok(!steps.is_empty())
 }
 
 /// Refuses unless the current state is exactly what the fix wrote.
@@ -293,6 +340,92 @@ mod tests {
             plan_undo(&journal),
             Err(RemedyError::NothingToUndo)
         ));
+    }
+
+    #[test]
+    fn a_revert_whose_record_fails_says_it_was_undone() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let plan = plan_undo(&journal).unwrap();
+        let read_only = std::fs::Permissions::from_mode(0o400);
+        std::fs::set_permissions(journal.path(), read_only).unwrap();
+        let exec = FakeExecutor::new();
+
+        let err = undo(&plan, &git_reads(Some("input")), &exec, &journal).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UndoneNotRecorded { id, .. } if id == plan.id),
+            "{err}"
+        );
+        assert!(err.to_string().contains("was undone"), "{err}");
+        assert_eq!(exec.calls().len(), 1, "the revert ran");
+    }
+
+    #[test]
+    fn a_fix_already_back_to_before_is_only_recorded() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let plan = plan_undo(&journal).unwrap();
+        let exec = FakeExecutor::new();
+
+        // The revert ran earlier, but its `undone` was never written.
+        let done = undo(&plan, &git_reads(Some("true")), &exec, &journal).unwrap();
+
+        assert_eq!(done, Undone::AlreadyReverted);
+        assert!(exec.calls().is_empty(), "nothing run");
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Undone));
+    }
+
+    #[test]
+    fn a_fix_only_partly_back_to_before_is_refused() {
+        let (_tmp, journal) = journal();
+        let step = |key: &str| Step::SetGitConfig {
+            scope: GitScope::Global,
+            repo: None,
+            key: key.into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        let plan = Plan {
+            steps: vec![step("core.autocrlf"), step("core.other")],
+            ..git_plan(Some("true"))
+        };
+        let reads = |a: &str, b: &str| {
+            let runner = FakeRunner::new()
+                .with_stdout(GLOBAL_GET, &format!("{a}\n"))
+                .with_stdout("git config --global --get core.other", &format!("{b}\n"));
+            fake_system(FakeFs::new(), runner)
+        };
+        apply(
+            &plan,
+            &reads("true", "true"),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let undo_plan = plan_undo(&journal).unwrap();
+        let exec = FakeExecutor::new();
+
+        let err = undo(&undo_plan, &reads("true", "input"), &exec, &journal).unwrap_err();
+
+        assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Applied), "nothing recorded");
     }
 
     #[test]

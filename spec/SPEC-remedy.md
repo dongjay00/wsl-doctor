@@ -74,7 +74,8 @@ pub fn apply(plan: &Plan, sys: &probe::System, exec: &dyn Executor, journal: &Jo
 // UndoPlan { id, check_id, steps: 원래 Step들(되돌리기는 각 Step의 반대 동작), skipped: 건너뛴 되돌릴 수 없는 기록 }
 // 되돌릴 것이 없으면 RemedyError::NothingToUndo, pending이면 Pending, 저널이 깨졌으면 CorruptJournal (Task 4)
 pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError>;
-pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<(), RemedyError>;
+pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<Undone, RemedyError>;
+pub enum Undone { Reverted, AlreadyReverted } // AlreadyReverted: 모든 step이 이미 바꾸기 전 상태라 실행 없이 기록만
 // 끊긴(pending) 수정의 판정. 없으면 None. 판정할 수 없으면 RemedyError::Unresolved (리뷰 R1)
 // Resolution { id, check_id, record: EventKind::Applied | EventKind::Failed }
 pub fn plan_resolve(journal: &Journal, sys: &probe::System) -> Result<Option<Resolution>, RemedyError>;
@@ -105,6 +106,8 @@ pub trait Executor {
   - 이 판정은 `fix --dry-run`에서도 먼저 하므로, 저널이 깨져 있으면 미리보기 대신 저널 경로와 함께 실패한다(종료 코드 2).
 - 저널에 읽을 수 없는 줄이 있으면 오류와 함께 저널 경로를 보여준다(추측해서 고치지 않는다).
 - `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌린다. `undoable = false`인 기록(`page-cache`)은 건너뛰고 그 이전 것을 대상으로 한다.
+- 되돌린 뒤 `undone` 기록에 실패하면 실패(`2`)지만 "되돌렸지만 기록하지 못했다(저널 경로·이유)"고 따로 알린다 — 되돌리지 못한 것과 구별한다.
+- 그렇게 기록이 빠진 수정은 다음 `undo`의 대상이 된다. 미리보기·확인(`y`)은 평소대로 하고, 확인 직후 모든 step의 현재 상태가 이미 바꾸기 전(`from`/`before`)이면 아무것도 실행하지 않고 `undone`만 기록한 뒤 "이미 되돌려져 있어 기록만 했다"고 알린다(종료 코드 0). 일부만 바꾸기 전이면 지금처럼 `Changed`로 거부한다(`/review` O1, 2026-12-01).
 - **되돌리기 전에 현재 상태가 우리가 쓴 그대로인지 확인한다.** 파일 내용이나 git 값이 그 사이 바뀌었으면 되돌리지 않고 멈춘다(사용자의 다른 변경을 덮어쓰지 않기 위해).
 
 ## `.wslconfig` 편집 규칙

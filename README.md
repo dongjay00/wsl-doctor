@@ -92,7 +92,7 @@ Safety:
 - Files are written to a temporary file in the same directory and renamed into place. Commands run as argument lists, never through a shell. `wsl-doctor` never runs `wsl --shutdown`, touches the VHD, or needs Windows administrator rights.
 - If a fix was interrupted (for example Ctrl-C at the `sudo` password prompt), the journal shows it as pending. The next `fix` or `undo` re-reads the state first: if nothing was changed it offers to record the fix as `failed`, if everything was written as planned it offers `applied` (so `undo` can revert it), and asks `[y/N]` as usual (judging again after your `y`, and recording nothing if the state changed meanwhile); nothing is executed. If the state is anything else (partly changed, or changed by someone else), it refuses and prints the journal path so you can check by hand. Then run your command again.
 
-`undo` reverts only the most recent fix that has not been undone yet, one at a time.
+`undo` reverts only the most recent fix that has not been undone yet, one at a time. If it reverted the fix but could not record that in the journal, it says so; the next `undo` (after the usual preview and `y`) finds the fix already reverted, runs nothing, and only records it.
 
 `fix`/`undo` exit codes: `0` done (or nothing to fix/undo), `1` you declined, `2` refused or failed. After applying, `fix` checks again; if that check cannot tell (for example during an interop stall) it says it applied the change but could not confirm it, and still exits `0` — run `wsl-doctor check` later.
 
