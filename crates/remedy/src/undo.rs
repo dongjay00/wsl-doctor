@@ -521,4 +521,38 @@ mod tests {
             Err(RemedyError::Pending { id: 3 })
         ));
     }
+
+    /// `undo` checks again itself: a fix may start between `plan_undo` and
+    /// the `y` (another terminal), and callers need not go through the CLI.
+    #[test]
+    fn undo_itself_refuses_while_a_fix_is_pending() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let plan = plan_undo(&journal).unwrap();
+        journal
+            .append(&Event {
+                id: plan.id + 1,
+                event: EventKind::Pending,
+                time: 1,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![],
+            })
+            .unwrap();
+        let exec = FakeExecutor::new();
+
+        let err = undo(&plan, &git_reads(Some("input")), &exec, &journal).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::Pending { id } if id == plan.id + 1),
+            "{err}"
+        );
+        assert!(exec.calls().is_empty());
+    }
 }

@@ -218,7 +218,7 @@ Plan: tasks/plan.md
 - [x] O1 undo 후 `undone` 기록 실패 시 이후 undo가 막힘 → 모든 step이 이미 before면 실행 없이 `undone` 기록, "되돌렸지만 기록 못 함"을 따로 보고 — 완료(2026-12-01): `Undone::{Reverted, AlreadyReverted}`, `UndoneNotRecorded`. 변이 4개 잡힘
 - [x] O2 apply 후 `applied`/`failed` 기록 실패 보고가 부정확 → 두 오류를 담는 전용 variant — 완료(2026-12-01): `AppliedNotRecorded`, `FailedNotRecorded`(변경 오류와 기록 오류 둘 다). 테스트는 변경 중에 저널을 읽기 전용으로 만드는 executor로 재현(수정 전 실패 확인)
 - [x] O3 재진단 중 interop 멈춤 → "적용함, 재확인 못 함(이유)"로 안내, 종료 코드 0(사용자 결정, 2026-12-01). 변이 3개 잡힘
-- [ ] O4 원자적 쓰기(inode 바뀜) 테스트, `undo()` 자체의 pending 확인 테스트
+- [x] O4 원자적 쓰기(inode 바뀜) 테스트, `undo()` 자체의 pending 확인 테스트 — 완료(2026-12-01): 제자리 쓰기 변이, `undo()` pending 확인 제거 변이 둘 다 잡힘
 - [ ] O5 git include·`~/.config/git/config`: `--show-origin`으로 원래 파일에 읽고 쓰기, include면 거부
 - [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌, `NotImplemented("an empty command")` 이름, wslconfig 판정을 다시 읽은 파일로
 

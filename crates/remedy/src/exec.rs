@@ -84,6 +84,26 @@ mod tests {
         );
     }
 
+    /// A reader holding the old file sees the old contents whole: the new
+    /// contents arrive as a new file renamed into place, not written in place.
+    #[test]
+    fn replacing_puts_a_new_file_in_place_instead_of_rewriting_the_old_one() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+        std::fs::write(&path, "old\n").unwrap();
+        let old = std::fs::File::open(&path).unwrap();
+        let old_inode = old.metadata().unwrap().ino();
+
+        RealExecutor.write_file_atomic(&path, "new\n").unwrap();
+
+        assert_ne!(std::fs::metadata(&path).unwrap().ino(), old_inode);
+        let mut held = String::new();
+        std::io::Read::read_to_string(&mut &old, &mut held).unwrap();
+        assert_eq!(held, "old\n", "the open old file is untouched");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+    }
+
     #[test]
     fn a_failed_rename_leaves_the_target_alone_and_no_temporary_file() {
         let tmp = tempfile::tempdir().unwrap();
