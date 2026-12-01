@@ -39,8 +39,9 @@ T9 문서·버전 0.2.0·spec 반영
 - [x] Task 4: 확인 입력
 
 ### Checkpoint A: 보안 핵심
-- [ ] SC 1–4, 테스트·clippy·fmt·CI
-- [ ] 독립 리뷰(security-auditor) — 조작된 저널·링크·미리 입력 시나리오
+- [x] SC 1–4, 테스트·clippy·fmt·CI
+- [x] 독립 리뷰(security-auditor) — 통과, Low 2 · Info 7
+- [ ] Task 4b: 리뷰 반영(fd 기준 폴더 확인, 상대 HOME, 중복 pending, 계산한 경로, UndoPlan 봉인, 임시 파일 권한·FIFO)
 
 ### Phase 2: 보강과 정리
 - [ ] Task 5: 작은 보강
