@@ -35,13 +35,21 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Description:** 상대 `XDG_STATE_HOME` 무시. 이미 있는 상태 폴더가 링크·남의 소유·group/other 쓰기 가능이면 거부. 저널 파일은 `O_NOFOLLOW`로 열고 링크면 거부. remedy에 `rustix` 직접 의존성.
 
 **Acceptance criteria:**
-- [ ] `state_dir(Some("rel/path"), Some(home))` → `home/.local/state/wsl-doctor`
-- [ ] 링크 폴더, 0o777 폴더, 링크 저널 → 거부, 링크 대상 그대로 (SC 2)
-- [ ] 정상 폴더(0700, 내 소유)와 0.1.0이 만든 저널은 그대로 동작
+- [x] `state_dir(Some("rel/path"), Some(home))` → `home/.local/state/wsl-doctor`
+- [x] 링크 폴더, 0o777 폴더, 링크 저널 → 거부, 링크 대상 그대로 (SC 2)
+- [x] 정상 폴더(0700, 내 소유)와 0.1.0이 만든 저널은 그대로 동작
 
 **Files:** `crates/remedy/{Cargo.toml,src/journal.rs,src/error.rs}`
 
 **Estimated scope:** Small–Medium
+
+**Notes (구현):**
+- `check_dir(dir, euid)`: 링크·디렉터리 아님·남의 소유·group/other 쓰기 가능 → `UnsafeState`(경로·이유, "nothing was changed"). `open`(만들기 전·후), `events`, `append` 모두에서. 없는 폴더는 통과(읽을 것 없음).
+- 저널 파일은 읽기·쓰기 모두 `O_NOFOLLOW`. `ELOOP`은 `UnsafeState`("symbolic link")로.
+- `O_NOFOLLOW` 변환을 컴파일 시간 상수로(처음 쓴 `unwrap_or(i32::MAX)`는 변환 실패 시 모든 플래그를 켜는 위험한 폴백이라 바꿈).
+- `rustix`(fs, process) 직접 의존성: `--offline` 빌드 통과, `Cargo.lock`은 remedy 의존 목록 한 줄만 바뀜.
+- 변이 7개 모두 잡힘. 링크 폴더 변이는 처음엔 살아남음("디렉터리 아님" 검사가 대신 거부) → 이유 문구까지 확인하게 테스트 보강.
+- 이 PC는 아직 실제 상태 폴더가 없음(`~/.local/state`는 755, 내 소유) — 만들 때 0700으로 생겨 검사 통과.
 
 ## Task 3: 원자적 쓰기 임시 파일
 

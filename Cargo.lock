@@ -1299,6 +1299,7 @@ dependencies = [
  "doctor",
  "insta",
  "probe",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

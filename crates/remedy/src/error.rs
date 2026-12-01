@@ -45,6 +45,10 @@ pub enum RemedyError {
         reason: String,
         journal: PathBuf,
     },
+    /// The state directory or journal file could have been planted or be
+    /// changed by someone else. Nothing was read or changed.
+    #[error("{} is not safe to use: {reason}; nothing was changed", path.display())]
+    UnsafeState { path: PathBuf, reason: String },
     #[error("journal line {line} cannot be read: {reason}")]
     CorruptJournal { line: usize, reason: String },
     #[error("cannot write the journal at {path}: {source}")]

@@ -15,10 +15,12 @@ use crate::plan::Step;
 
 const FILE: &str = "journal.jsonl";
 
-/// The state directory: `$XDG_STATE_HOME/wsl-doctor`, else `$HOME/.local/state/wsl-doctor`.
+/// The state directory: `$XDG_STATE_HOME/wsl-doctor`, else
+/// `$HOME/.local/state/wsl-doctor`. A relative `XDG_STATE_HOME` is invalid
+/// (XDG Base Directory spec) and ignored.
 pub fn state_dir(xdg_state_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     match (
-        xdg_state_home.filter(|v| !v.is_empty()),
+        xdg_state_home.filter(|v| Path::new(v).is_absolute()),
         home.filter(|v| !v.is_empty()),
     ) {
         (Some(xdg), _) => Some(Path::new(xdg).join("wsl-doctor")),
@@ -60,6 +62,7 @@ pub struct Journal {
 impl Journal {
     /// Opens (creating with mode 0700 if needed) the journal in `dir`.
     pub fn open(dir: &Path) -> Result<Self, RemedyError> {
+        check_dir(dir, euid())?;
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -68,6 +71,7 @@ impl Journal {
                 path: dir.to_owned(),
                 source,
             })?;
+        check_dir(dir, euid())?;
         Ok(Self {
             dir: dir.to_owned(),
         })
@@ -83,15 +87,18 @@ impl Journal {
 
     /// Every event, in order. Fails on the first unreadable line.
     pub fn events(&self) -> Result<Vec<Event>, RemedyError> {
-        let text = match std::fs::read_to_string(self.path()) {
+        check_dir(&self.dir, euid())?;
+        let path = self.path();
+        let read = no_follow(OpenOptions::new().read(true))
+            .open(&path)
+            .and_then(|mut file| {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut file, &mut text).map(|_| text)
+            });
+        let text = match read {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(source) => {
-                return Err(RemedyError::Journal {
-                    path: self.path(),
-                    source,
-                });
-            }
+            Err(source) => return Err(file_error(path, source)),
         };
         text.lines()
             .enumerate()
@@ -107,6 +114,7 @@ impl Journal {
 
     /// Appends one event and flushes it to disk.
     pub fn append(&self, event: &Event) -> Result<(), RemedyError> {
+        check_dir(&self.dir, euid())?;
         let path = self.path();
         let err = |source| RemedyError::Journal {
             path: path.clone(),
@@ -114,12 +122,11 @@ impl Journal {
         };
         let mut line = serde_json::to_string(event).map_err(|e| err(std::io::Error::other(e)))?;
         line.push('\n');
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600) // a new file is private; the steps may hold .wslconfig contents
-            .open(&path)
-            .map_err(err)?;
+        let mut file = no_follow(
+            OpenOptions::new().create(true).append(true).mode(0o600), // a new file is private; the steps may hold .wslconfig contents
+        )
+        .open(&path)
+        .map_err(|source| file_error(path.clone(), source))?;
         // A file created by an older version (or by hand) is made private too.
         let private = std::fs::Permissions::from_mode(0o600);
         if file.metadata().map_err(err)?.permissions().mode() & 0o777 != 0o600 {
@@ -160,6 +167,76 @@ pub(crate) fn pending_in(events: &[Event]) -> Option<u64> {
     last.into_iter()
         .find(|(_, kind)| *kind == EventKind::Pending)
         .map(|(id, _)| id)
+}
+
+/// The effective user: the state directory must belong to it.
+fn euid() -> u32 {
+    rustix::process::geteuid().as_raw()
+}
+
+/// Refuses a state directory others could have planted or can change: a
+/// symbolic link, not a directory, owned by another user than `euid`, or
+/// writable by group or others. A missing directory is fine (nothing there).
+fn check_dir(dir: &Path, euid: u32) -> Result<(), RemedyError> {
+    use std::os::unix::fs::MetadataExt;
+    let refuse = |reason: String| RemedyError::UnsafeState {
+        path: dir.to_owned(),
+        reason,
+    };
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(RemedyError::Journal {
+                path: dir.to_owned(),
+                source,
+            });
+        }
+    };
+    if meta.file_type().is_symlink() {
+        return Err(refuse("it is a symbolic link".into()));
+    }
+    if !meta.is_dir() {
+        return Err(refuse("it is not a directory".into()));
+    }
+    if meta.uid() != euid {
+        return Err(refuse(format!(
+            "it is owned by user {}, not by you ({euid})",
+            meta.uid()
+        )));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(refuse(format!(
+            "group or others can write to it (mode {:o})",
+            meta.mode() & 0o777
+        )));
+    }
+    Ok(())
+}
+
+/// `O_NOFOLLOW` for `custom_flags`. The flag is a small positive bit, so the
+/// conversion is exact; the assertion makes the compiler check that.
+const NO_FOLLOW: i32 = {
+    let bits = rustix::fs::OFlags::NOFOLLOW.bits();
+    assert!(bits > 0 && bits <= i32::MAX as u32);
+    bits as i32
+};
+
+/// Opens without following a symbolic link at the last path component.
+fn no_follow(options: &mut OpenOptions) -> &mut OpenOptions {
+    options.custom_flags(NO_FOLLOW)
+}
+
+/// A journal file error; a link (refused by `no_follow`) is reported as such.
+fn file_error(path: PathBuf, source: std::io::Error) -> RemedyError {
+    if source.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
+        RemedyError::UnsafeState {
+            path,
+            reason: "it is a symbolic link".into(),
+        }
+    } else {
+        RemedyError::Journal { path, source }
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +287,120 @@ mod tests {
             Some("/home/u/.local/state/wsl-doctor".into())
         );
         assert_eq!(state_dir(None, None), None);
+    }
+
+    /// The XDG spec: a relative value is invalid and ignored.
+    #[test]
+    fn a_relative_xdg_state_home_is_ignored() {
+        assert_eq!(
+            state_dir(Some("rel/state"), Some("/home/u")),
+            Some("/home/u/.local/state/wsl-doctor".into())
+        );
+        assert_eq!(state_dir(Some("rel/state"), None), None);
+    }
+
+    fn event(id: u64) -> Event {
+        Event {
+            id,
+            event: EventKind::Pending,
+            time: 1,
+            check_id: Some("git-autocrlf".into()),
+            undoable: Some(true),
+            steps: vec![],
+        }
+    }
+
+    /// Every way in (create, read, append) refuses `dir`, and nothing is
+    /// written under it.
+    fn assert_refused(dir: &Path) {
+        let journal = Journal::at(dir);
+        let errors = [
+            Journal::open(dir).err(),
+            journal.events().err(),
+            journal.append(&event(1)).err(),
+        ];
+        for err in errors {
+            assert!(
+                matches!(err, Some(RemedyError::UnsafeState { .. })),
+                "{err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_state_directory_that_is_a_link_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = tmp.path().join("state");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        assert_refused(&link);
+        let err = Journal::open(&link).err().unwrap();
+        assert!(err.to_string().contains("symbolic link"), "{err}");
+        assert!(
+            std::fs::read_dir(&real).unwrap().next().is_none(),
+            "nothing written"
+        );
+    }
+
+    #[test]
+    fn a_state_directory_others_can_write_to_is_refused() {
+        for mode in [0o777, 0o770, 0o702] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("state");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+
+            assert_refused(&dir);
+            assert!(!dir.join(FILE).exists(), "{mode:o}: nothing written");
+        }
+    }
+
+    #[test]
+    fn a_state_directory_owned_by_someone_else_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mine = rustix::process::geteuid().as_raw();
+
+        let err = check_dir(tmp.path(), mine + 1).unwrap_err();
+
+        assert!(matches!(err, RemedyError::UnsafeState { .. }), "{err}");
+        assert!(err.to_string().contains("owned by"), "{err}");
+        check_dir(tmp.path(), mine).unwrap();
+    }
+
+    #[test]
+    fn a_journal_file_that_is_a_link_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state");
+        let journal = Journal::open(&dir).unwrap();
+        let target = tmp.path().join("target");
+        std::fs::write(&target, "keep\n").unwrap();
+        std::os::unix::fs::symlink(&target, journal.path()).unwrap();
+
+        let read = journal.events().unwrap_err();
+        let write = journal.append(&event(1)).unwrap_err();
+
+        assert!(matches!(read, RemedyError::UnsafeState { .. }), "{read}");
+        assert!(matches!(write, RemedyError::UnsafeState { .. }), "{write}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep\n");
+    }
+
+    /// A private directory made by 0.1.0 (or by `open`) keeps working.
+    #[test]
+    fn a_private_state_directory_is_used_as_before() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state");
+        let journal = Journal::open(&dir).unwrap();
+
+        journal.append(&event(1)).unwrap();
+
+        assert_eq!(journal.events().unwrap(), vec![event(1)]);
+        assert_eq!(
+            Journal::at(&tmp.path().join("missing")).events().unwrap(),
+            vec![]
+        );
     }
 
     #[test]
