@@ -176,9 +176,35 @@ enum Line<'a> {
     Added(&'a str),
 }
 
-/// A shortest edit from `old` to `new` (longest common subsequence). The
-/// files are small (`.wslconfig`), so the quadratic table is fine.
+/// Above this many table cells (lines left × lines left after trimming the
+/// common start and end), the diff lists every old line then every new one.
+const MAX_TABLE: usize = 1 << 20;
+
+/// A shortest edit from `old` to `new` (longest common subsequence), in file
+/// order. Lines shared at the start and end are kept out of the table, so a
+/// usual edit (a line or two) costs almost nothing.
 fn diff_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
+    let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let end = old[start..]
+        .iter()
+        .rev()
+        .zip(new[start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (head, tail) = (&old[..start], &old[old.len() - end..]);
+    let (old, new) = (&old[start..old.len() - end], &new[start..new.len() - end]);
+    let mut lines: Vec<Line<'a>> = head.iter().map(|l| Line::Same(l)).collect();
+    if old.len().saturating_mul(new.len()) > MAX_TABLE {
+        lines.extend(old.iter().map(|l| Line::Removed(l)));
+        lines.extend(new.iter().map(|l| Line::Added(l)));
+    } else {
+        lines.extend(table_diff(old, new));
+    }
+    lines.extend(tail.iter().map(|l| Line::Same(l)));
+    lines
+}
+
+fn table_diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
     let (n, m) = (old.len(), new.len());
     // common[i][j]: length of the LCS of old[i..] and new[j..].
     let mut common = vec![vec![0_usize; m + 1]; n + 1];
@@ -405,6 +431,51 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("[wsl2]"), "{text}");
+    }
+
+    /// Lines shared at the start and end stay out of the table; when what is
+    /// left is too big for it, old lines are listed and then new ones. (Kept
+    /// small: even without these guards the table here stays under 100 MB.)
+    fn refs(v: &[String]) -> Vec<&str> {
+        v.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_large_file_is_diffed_without_a_quadratic_table() {
+        let old: Vec<String> = (0..3000).map(|i| format!("k{i}=1")).collect();
+        let one_edit: Vec<String> = old
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                if i == 1500 {
+                    "k1500=2".into()
+                } else {
+                    l.clone()
+                }
+            })
+            .collect();
+        // Every odd line changes: a table would keep the even ones as common.
+        let every_other: Vec<String> = old
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                if i % 2 == 1 {
+                    format!("{l}x")
+                } else {
+                    l.clone()
+                }
+            })
+            .collect();
+
+        let changed =
+            |lines: Vec<Line>| lines.iter().filter(|l| !matches!(l, Line::Same(_))).count();
+
+        let one = diff_lines(&refs(&old), &refs(&one_edit));
+        let listed = diff_lines(&refs(&old), &refs(&every_other));
+
+        assert_eq!(changed(one), 2, "only the edited line");
+        // Line 0 is shared; lines 1..3000 (2999 each side) are past the cap.
+        assert_eq!(changed(listed), 2 * 2999, "listed, not tabled");
     }
 
     #[test]
