@@ -2,9 +2,9 @@
 
 use std::io;
 
-use probe::{Probed, StaticSnapshot, System};
+use probe::{Probed, StaticSnapshot, System, WslConfig};
 
-use crate::plan::{FixOptions, Plan, Refusal, Step};
+use crate::plan::{FixOptions, Plan, Refusal, Step, finding};
 use crate::wslconfig_edit::set_value;
 
 /// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case).
@@ -25,17 +25,15 @@ pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
     Ok(format!("{number}{unit}"))
 }
 
-/// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding.
+/// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding. The
+/// file is read again and judged again: the edit replaces exactly what is there
+/// now, and a value the user set since the check is never overwritten.
 pub(crate) fn plan(
-    outcome: &str,
     snapshot: &StaticSnapshot,
     sys: &System,
     options: &FixOptions,
 ) -> Result<Plan, Refusal> {
     let memory = options.memory.as_deref().map(parse_memory).transpose()?;
-    if outcome == "no-memory-limit" && memory.is_none() {
-        return Err(Refusal::NeedsValue("memory"));
-    }
     let Probed::Ok(profile) = &snapshot.windows_profile else {
         return Err(Refusal::Unknown(
             "the Windows profile directory is unavailable".into(),
@@ -53,6 +51,18 @@ pub(crate) fn plan(
             )));
         }
     };
+    let now = StaticSnapshot {
+        wslconfig: Probed::Ok(before.as_deref().map(WslConfig::parse)),
+        ..snapshot.clone()
+    };
+    let outcome = finding("wslconfig-memory", &now).map(|f| f.outcome);
+    let outcome = match outcome {
+        Some(outcome @ ("reclaim-disabled" | "no-memory-limit")) => outcome,
+        _ => return Err(Refusal::NothingToFix),
+    };
+    if outcome == "no-memory-limit" && memory.is_none() {
+        return Err(Refusal::NeedsValue("memory"));
+    }
     let mut after = before.clone().unwrap_or_default();
     if outcome == "reclaim-disabled" {
         after = set_value(&after, "experimental", "autoMemoryReclaim", "gradual");
@@ -182,7 +192,6 @@ mod tests {
     #[test]
     fn disabled_reclaim_plans_setting_gradual() {
         let p = plan(
-            "reclaim-disabled",
             &snapshot(Some(DISABLED)),
             &sys(Some(DISABLED)),
             &FixOptions::default(),
@@ -203,28 +212,46 @@ mod tests {
     fn a_memory_limit_is_set_only_with_an_explicit_value() {
         let snap = snapshot(Some(NO_LIMIT));
 
-        let without = plan(
-            "no-memory-limit",
-            &snap,
-            &sys(Some(NO_LIMIT)),
-            &FixOptions::default(),
-        );
-        let with = plan(
-            "no-memory-limit",
-            &snap,
-            &sys(Some(NO_LIMIT)),
-            &with_memory("6gb"),
-        )
-        .unwrap();
+        let without = plan(&snap, &sys(Some(NO_LIMIT)), &FixOptions::default());
+        let with = plan(&snap, &sys(Some(NO_LIMIT)), &with_memory("6gb")).unwrap();
 
         assert_eq!(without, Err(Refusal::NeedsValue("memory")));
         assert_eq!(edit(&with).2, "[wsl2]\r\nswap=8GB\r\nmemory=6GB\r\n");
     }
 
+    /// The check ran on an older read; the user set a limit since. The value
+    /// they just wrote must not be replaced.
+    #[test]
+    fn a_memory_limit_set_since_the_check_is_not_overwritten() {
+        let now = "[wsl2]\r\nswap=8GB\r\nmemory=4GB\r\n";
+
+        let r = plan(
+            &snapshot(Some(NO_LIMIT)),
+            &sys(Some(now)),
+            &with_memory("16GB"),
+        );
+
+        assert_eq!(r, Err(Refusal::NothingToFix));
+    }
+
+    /// Reclaim was turned on since the check; what is left is the missing
+    /// limit, which needs a value.
+    #[test]
+    fn the_plan_follows_the_file_as_read_now() {
+        let now = "[experimental]\r\nautoMemoryReclaim=gradual\r\n";
+
+        let r = plan(
+            &snapshot(Some(DISABLED)),
+            &sys(Some(now)),
+            &FixOptions::default(),
+        );
+
+        assert_eq!(r, Err(Refusal::NeedsValue("memory")));
+    }
+
     #[test]
     fn an_invalid_memory_value_is_refused() {
         let r = plan(
-            "no-memory-limit",
             &snapshot(Some(NO_LIMIT)),
             &sys(Some(NO_LIMIT)),
             &with_memory("lots"),
@@ -236,7 +263,6 @@ mod tests {
     #[test]
     fn with_reclaim_disabled_a_memory_value_is_applied_in_the_same_edit() {
         let p = plan(
-            "reclaim-disabled",
             &snapshot(Some(DISABLED)),
             &sys(Some(DISABLED)),
             &with_memory("4GB"),
@@ -253,13 +279,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_planned_as_a_new_crlf_file() {
-        let p = plan(
-            "no-memory-limit",
-            &snapshot(None),
-            &sys(None),
-            &with_memory("8GB"),
-        )
-        .unwrap();
+        let p = plan(&snapshot(None), &sys(None), &with_memory("8GB")).unwrap();
 
         let (_, before, after) = edit(&p);
         assert_eq!(before, None);
@@ -271,7 +291,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();
         let p = plan(
-            "reclaim-disabled",
             &snapshot(Some(DISABLED)),
             &sys(Some(DISABLED)),
             &FixOptions::default(),
@@ -310,13 +329,7 @@ mod tests {
     fn undoing_a_created_file_removes_it() {
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();
-        let p = plan(
-            "no-memory-limit",
-            &snapshot(None),
-            &sys(None),
-            &with_memory("8GB"),
-        )
-        .unwrap();
+        let p = plan(&snapshot(None), &sys(None), &with_memory("8GB")).unwrap();
         let after = edit(&p).2.to_owned();
         apply(&p, &sys(None), &FakeExecutor::new(), &journal).unwrap();
 
@@ -337,7 +350,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();
         let p = plan(
-            "reclaim-disabled",
             &snapshot(Some(DISABLED)),
             &sys(Some(DISABLED)),
             &FixOptions::default(),
@@ -371,7 +383,6 @@ mod tests {
         );
 
         let r = plan(
-            "reclaim-disabled",
             &snapshot(Some(DISABLED)),
             &unreadable,
             &FixOptions::default(),

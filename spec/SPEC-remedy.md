@@ -31,6 +31,8 @@ doctor가 찾은 문제 중 **WSL 안에서 안전하게 고칠 수 있는 것**
 | `vhdx-bloat` | — | **고치지 않는다.** 문서화된 축소 방법이 없다는 안내만(`SPEC-doctor-fix-kinds.md`) | — | — |
 | `mnt-c-repo` | — | 고치지 않는다(저장소 이동은 사용자 결정) | — | — |
 
+`wslconfig-memory`는 `.wslconfig`를 다시 읽고 그 내용으로 다시 판정한다(점검 뒤 사용자가 바꾼 값 — 예: 새로 넣은 `memory` — 을 덮어쓰지 않는다). 다시 판정한 결과에 고칠 것이 없으면 "고칠 것 없음", 남은 것이 상한 없음뿐이면 `--memory`가 필요하다.
+
 `git-autocrlf`는 값이 있는 파일이 그 범위에서 git이 쓰는 파일일 때만 고친다(`/review` O5, 2026-12-01 사용자 결정: 거부). 아니면 그 파일 경로와 함께 거부한다(`NotSupported`, 종료 코드 2):
 - 값이 `[include]`로 불러온 파일에서 온다 — `--show-scope --show-origin --get`과 같은 질의에 `--no-includes`를 붙인 결과가 다르다.
 - `global`인데 `~/.gitconfig`가 있고 값은 다른 파일(예: `~/.config/git/config`)에 있다 — `git config --global`은 `~/.gitconfig`에 쓴다. `GIT_CONFIG_GLOBAL`이 있으면 git은 그 파일만 읽고 쓰므로 이 검사를 하지 않는다. `HOME`이 없으면 거부한다.

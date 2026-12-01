@@ -103,8 +103,8 @@ pub fn plan(
     }
     match (check_id, finding.outcome) {
         ("git-autocrlf", "autocrlf-true") => fixes::git_autocrlf::plan(snapshot, sys),
-        ("wslconfig-memory", outcome @ ("reclaim-disabled" | "no-memory-limit")) => {
-            fixes::wslconfig_memory::plan(outcome, snapshot, sys, options)
+        ("wslconfig-memory", "reclaim-disabled" | "no-memory-limit") => {
+            fixes::wslconfig_memory::plan(snapshot, sys, options)
         }
         ("page-cache", "large-cache") => Ok(fixes::page_cache::plan()),
         _ => Err(Refusal::NothingToFix),

@@ -220,7 +220,9 @@ Plan: tasks/plan.md
 - [x] O3 재진단 중 interop 멈춤 → "적용함, 재확인 못 함(이유)"로 안내, 종료 코드 0(사용자 결정, 2026-12-01). 변이 3개 잡힘
 - [x] O4 원자적 쓰기(inode 바뀜) 테스트, `undo()` 자체의 pending 확인 테스트 — 완료(2026-12-01): 제자리 쓰기 변이, `undo()` pending 확인 제거 변이 둘 다 잡힘
 - [x] O5 git include·`~/.config/git/config` — 완료(2026-12-01, 사용자 결정: 거부): `--show-scope --show-origin --get`과 `--no-includes` 결과가 다르면 include로 거부, global이면 `~/.gitconfig`가 있는데 값이 다른 파일에 있으면 거부(`GIT_CONFIG_GLOBAL`이면 검사 안 함, HOME 없으면 거부). 변이 4개 잡힘. 실제 git으로 임시 HOME 4가지 `--dry-run` 확인(일반·XDG만 → 미리보기, include·XDG+gitconfig → 거부, 파일·state 그대로). 키가 그 사이 사라졌으면 "고칠 것 없음"
-- [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌, `NotImplemented("an empty command")` 이름, wslconfig 판정을 다시 읽은 파일로
+- [ ] Nit: 미리보기 diff가 중복 줄·섹션 맥락을 못 보여줌
+- [x] Nit: `NotImplemented("an empty command")` → `EmptyCommand`(내부 오류)
+- [x] Nit: wslconfig 판정을 다시 읽은 파일로 — 점검 뒤 사용자가 넣은 `memory`를 덮어쓰던 결함. 변이 잡힘
 
 ## Carried over (from probe)
 - [x] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope — 완료(2026-12-01): 같은 기한으로 출력 대기(`recv_timeout`), 넘기면 `Timeout`. 테스트: `sh -c 'sleep 3 & echo'`가 500ms 제한에서 2초 안에 Timeout(수정 전 3.96초 후 Ok), 기한 무시 변이 잡힘
