@@ -226,3 +226,9 @@ Plan: tasks/plan.md
 
 ## Carried over (from probe)
 - [x] `RealRunner` 타임아웃이 손자 프로세스 pipe에도 지켜지게 (reader 결과를 채널 + `recv_timeout`) — 출처: `tasks/archive/probe-todo.md` Review 절, spec/SPEC-probe.md Out of Scope — 완료(2026-12-01): 같은 기한으로 출력 대기(`recv_timeout`), 넘기면 `Timeout`. 테스트: `sh -c 'sleep 3 & echo'`가 500ms 제한에서 2초 안에 Timeout(수정 전 3.96초 후 Ok), 기한 무시 변이 잡힘
+
+## Re-review of the deferred fixes (2026-12-01, 독립 리뷰어, `621e4dd..c636bea`): Request changes → 반영
+- [x] R1 O5가 비ASCII·`"` 경로(git이 따옴표로 감쌈)에서 정상 경우를 거부 → `-z`로 질의. 실제 git으로 한글·따옴표 HOME 미리보기, include는 거부 확인
+- [x] R2 O1 "이미 되돌림"이 `/mnt/c`가 안 보일 때 새로 만든 파일을 지워진 것으로 기록 → 폴더가 있을 때만. `EditFile` 분기 테스트 추가(리뷰어 변이 살아남았던 곳, 이제 잡힘)
+- [x] O-a "이미 되돌림" git 판정을 `--no-includes`로(나중에 추가된 include가 우리 값을 가리는 경우)
+- [ ] (이전부터 있던 문제, 범위 밖) system scope: `GIT_CONFIG_SYSTEM`은 `sudo`(env_reset)에서 빠져 쓰기는 `/etc/gitconfig`, 읽기는 다른 파일 → system에도 O5식 출처 확인 검토

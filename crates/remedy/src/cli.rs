@@ -543,9 +543,14 @@ mod tests {
         let runner = FakeRunner::new()
             .with_stdout(SCOPE_QUERY, SCOPE_LINE)
             .with_stdout(DIRECT_QUERY, SCOPE_LINE);
+        let direct = "git config --global --no-includes --get core.autocrlf";
         let runner = match value {
-            Some(v) => runner.with_stdout(GLOBAL_GET, &format!("{v}\n")),
-            None => runner.with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
+            Some(v) => runner
+                .with_stdout(GLOBAL_GET, &format!("{v}\n"))
+                .with_stdout(direct, &format!("{v}\n")),
+            None => runner
+                .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b""))
+                .with_output(direct, CommandOutput::from_bytes(Some(1), b"", b"")),
         };
         System {
             env: Box::new(probe::testing::FakeEnv::new().with_var("HOME", "/home/user")),

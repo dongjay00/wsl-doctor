@@ -214,12 +214,35 @@ pub(crate) fn current_git_value(
     repo: Option<&Path>,
     key: &str,
 ) -> Result<Option<String>, RemedyError> {
+    git_value(sys, scope, repo, key, &[])
+}
+
+/// Like [`current_git_value`], but only what the scope's files set themselves,
+/// not what an `[include]` brings in.
+pub(crate) fn direct_git_value(
+    sys: &System,
+    scope: GitScope,
+    repo: Option<&Path>,
+    key: &str,
+) -> Result<Option<String>, RemedyError> {
+    git_value(sys, scope, repo, key, &["--no-includes"])
+}
+
+fn git_value(
+    sys: &System,
+    scope: GitScope,
+    repo: Option<&Path>,
+    key: &str,
+    extra: &[&str],
+) -> Result<Option<String>, RemedyError> {
     let repo_arg = repo.map(|r| r.to_string_lossy().into_owned());
     let mut args: Vec<&str> = Vec::new();
     if let (GitScope::Local, Some(repo)) = (scope, repo_arg.as_deref()) {
         args.extend(["-C", repo]);
     }
-    args.extend(["config", scope_flag(scope), "--get", key]);
+    args.extend(["config", scope_flag(scope)]);
+    args.extend(extra);
+    args.extend(["--get", key]);
     let out = sys
         .runner
         .run("git", &args, GIT_TIMEOUT)

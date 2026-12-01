@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use probe::System;
 
-use crate::apply::{changed_file, current_file, current_git_value, git_set_args, run};
+use crate::apply::{
+    changed_file, current_file, current_git_value, direct_git_value, git_set_args, run,
+};
 use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::{Event, EventKind, Journal, now};
@@ -112,18 +114,26 @@ fn undone(id: u64) -> Event {
     }
 }
 
-/// Whether every step reads as it did before the fix.
+/// Whether every step reads as it did before the fix. Strict on purpose: a
+/// `true` here records `undone` without running anything.
 fn all_back_to_before(steps: &[Step], sys: &System) -> Result<bool, RemedyError> {
     for step in steps {
         let before = match step {
+            // What the file says itself: an include added later may hide the
+            // value the fix wrote, which is then still there.
             Step::SetGitConfig {
                 scope,
                 repo,
                 key,
                 from,
                 ..
-            } => current_git_value(sys, *scope, repo.as_deref(), key)? == *from,
-            Step::EditFile { path, before, .. } => current_file(sys, path)? == *before,
+            } => direct_git_value(sys, *scope, repo.as_deref(), key)? == *from,
+            // A file the fix created counts as gone only if its folder is
+            // there: an unmounted /mnt/c hides the file without removing it.
+            Step::EditFile { path, before, .. } => {
+                let folder_there = path.parent().is_some_and(|dir| sys.fs.exists(dir));
+                current_file(sys, path)? == *before && (before.is_some() || folder_there)
+            }
             Step::DropCaches => false,
         };
         if !before {
@@ -202,6 +212,7 @@ mod tests {
     use probe::testing::{FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
+    const GLOBAL_DIRECT: &str = "git config --global --no-includes --get core.autocrlf";
 
     fn git_plan(from: Option<&str>) -> Plan {
         Plan {
@@ -219,14 +230,133 @@ mod tests {
         }
     }
 
-    /// A system whose global core.autocrlf currently reads `value`.
+    /// A system whose global core.autocrlf currently reads `value`, with or
+    /// without includes.
     fn git_reads(value: Option<&str>) -> System {
-        let runner = match value {
-            Some(v) => FakeRunner::new().with_stdout(GLOBAL_GET, &format!("{v}\n")),
-            None => FakeRunner::new()
-                .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
+        git_reads_both(value, value)
+    }
+
+    /// `effective` with includes, `direct` from the files themselves.
+    fn git_reads_both(effective: Option<&str>, direct: Option<&str>) -> System {
+        let answer = |v: Option<&str>| match v {
+            Some(v) => CommandOutput::from_bytes(Some(0), format!("{v}\n").as_bytes(), b""),
+            None => CommandOutput::from_bytes(Some(1), b"", b""),
         };
+        let runner = FakeRunner::new()
+            .with_output(GLOBAL_GET, answer(effective))
+            .with_output(GLOBAL_DIRECT, answer(direct));
         fake_system(FakeFs::new(), runner)
+    }
+
+    const WSLCONFIG: &str = "/mnt/c/Users/u/.wslconfig";
+
+    fn file_plan(before: Option<&str>) -> Plan {
+        Plan {
+            check_id: "wslconfig-memory",
+            steps: vec![Step::EditFile {
+                path: WSLCONFIG.into(),
+                before: before.map(Into::into),
+                after: "[wsl2]\nmemory=8GB\n".into(),
+            }],
+            needs_sudo: false,
+            needs_wsl_restart: true,
+            undoable: true,
+        }
+    }
+
+    /// Applies `plan` on a system where the file holds `before`, then undoes
+    /// it on `now`.
+    fn undo_file(
+        plan: &Plan,
+        before: Option<&str>,
+        now: FakeFs,
+    ) -> (
+        Result<Undone, RemedyError>,
+        Journal,
+        FakeExecutor,
+        tempfile::TempDir,
+    ) {
+        let (tmp, journal) = journal();
+        let fs = match before {
+            Some(text) => FakeFs::new().with_file(WSLCONFIG, text),
+            None => FakeFs::new().with_dir("/mnt/c/Users/u"),
+        };
+        apply(
+            plan,
+            &fake_system(fs, FakeRunner::new()),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let exec = FakeExecutor::new();
+        let result = undo(
+            &plan_undo(&journal).unwrap(),
+            &fake_system(now, FakeRunner::new()),
+            &exec,
+            &journal,
+        );
+        (result, journal, exec, tmp)
+    }
+
+    #[test]
+    fn a_file_already_back_to_its_old_contents_is_only_recorded() {
+        let old = "[wsl2]\nswap=0\n";
+        let (result, journal, exec, _tmp) = undo_file(
+            &file_plan(Some(old)),
+            Some(old),
+            FakeFs::new().with_file(WSLCONFIG, old),
+        );
+
+        assert_eq!(result.unwrap(), Undone::AlreadyReverted);
+        assert!(exec.calls().is_empty());
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Undone));
+    }
+
+    #[test]
+    fn a_created_file_that_is_gone_counts_as_reverted_only_if_its_folder_is_there() {
+        let (there, _, _, _t1) = undo_file(
+            &file_plan(None),
+            None,
+            FakeFs::new().with_dir("/mnt/c/Users/u"),
+        );
+        // /mnt/c not mounted: the file cannot be seen, not known to be gone.
+        let (unmounted, journal, exec, _t2) = undo_file(&file_plan(None), None, FakeFs::new());
+
+        assert_eq!(there.unwrap(), Undone::AlreadyReverted);
+        assert!(
+            matches!(unmounted, Err(RemedyError::Changed { .. })),
+            "{unmounted:?}"
+        );
+        assert!(exec.calls().is_empty());
+        let last = journal.events().unwrap().last().map(|e| e.event);
+        assert_eq!(last, Some(EventKind::Applied), "nothing recorded");
+    }
+
+    /// Our `input` is still in the file; an include the user added later
+    /// makes it read `true`. That is not an undo to record.
+    #[test]
+    fn a_value_hidden_by_an_include_is_not_taken_as_reverted() {
+        let (_tmp, journal) = journal();
+        apply(
+            &git_plan(Some("true")),
+            &git_reads(Some("true")),
+            &FakeExecutor::new(),
+            &journal,
+        )
+        .unwrap();
+        let exec = FakeExecutor::new();
+
+        let err = undo(
+            &plan_undo(&journal).unwrap(),
+            &git_reads_both(Some("true"), Some("input")),
+            &exec,
+            &journal,
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
+        assert!(exec.calls().is_empty());
     }
 
     fn run(program: &str, args: &[&str]) -> ExecCall {
@@ -407,7 +537,12 @@ mod tests {
         let reads = |a: &str, b: &str| {
             let runner = FakeRunner::new()
                 .with_stdout(GLOBAL_GET, &format!("{a}\n"))
-                .with_stdout("git config --global --get core.other", &format!("{b}\n"));
+                .with_stdout(GLOBAL_DIRECT, &format!("{a}\n"))
+                .with_stdout("git config --global --get core.other", &format!("{b}\n"))
+                .with_stdout(
+                    "git config --global --no-includes --get core.other",
+                    &format!("{b}\n"),
+                );
             fake_system(FakeFs::new(), runner)
         };
         apply(
