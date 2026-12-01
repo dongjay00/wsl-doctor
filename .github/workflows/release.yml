@@ -1,0 +1,60 @@
+# Attaches a static Linux binary and its checksum to the GitHub release of a
+# `v*` tag. Run it by hand to (re)attach files to an existing release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and attach to, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.99.1"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  binary:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release or upload to it
+    env:
+      # Never interpolated into scripts directly.
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check the tag matches the crate version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/wsl-doctor/Cargo.toml)
+          test "v$version" = "$TAG" || { echo "tag $TAG != crate version $version"; exit 1; }
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ env.TARGET }}
+      - run: cargo build --release --locked -p wsl-doctor --target "$TARGET"
+      - name: Package
+        run: |
+          name="wsl-doctor-$TAG-$TARGET"
+          mkdir "$name"
+          cp "target/$TARGET/release/wsl-doctor" README.md LICENSE CHANGELOG.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "wsl-doctor ${TAG#v}" --notes "See CHANGELOG.md."
+          fi
+          gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
