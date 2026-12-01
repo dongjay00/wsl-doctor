@@ -94,6 +94,7 @@ pub enum RemedyError {
     NothingToUndo,
     #[error("{0} cannot be undone")]
     CannotUndo(&'static str),
-    #[error("{0} is not implemented yet")]
-    NotImplemented(&'static str),
+    /// A step produced no command line; a bug in wsl-doctor, not the system.
+    #[error("internal error: a step produced an empty command line")]
+    EmptyCommand,
 }

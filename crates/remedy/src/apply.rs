@@ -189,9 +189,7 @@ fn scope_flag(scope: GitScope) -> &'static str {
 
 /// Runs `argv[0]` with the rest as arguments; a non-zero exit is an error.
 pub(crate) fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyError> {
-    let (program, args) = argv
-        .split_first()
-        .ok_or(RemedyError::NotImplemented("an empty command"))?;
+    let (program, args) = argv.split_first().ok_or(RemedyError::EmptyCommand)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let status = exec
         .run_interactive(program, &args)
@@ -499,6 +497,17 @@ mod tests {
             matches!(result, Err(RemedyError::Journal { .. })),
             "{result:?}"
         );
+        assert!(exec.calls().is_empty());
+    }
+
+    #[test]
+    fn an_empty_command_line_runs_nothing_and_is_an_internal_error() {
+        let exec = FakeExecutor::new();
+
+        let err = super::run(&exec, &[]).unwrap_err();
+
+        assert!(matches!(err, RemedyError::EmptyCommand), "{err}");
+        assert!(err.to_string().contains("internal error"), "{err}");
         assert!(exec.calls().is_empty());
     }
 
