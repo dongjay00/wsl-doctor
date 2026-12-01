@@ -85,4 +85,6 @@ jobs:
         run: |
           bin=target/x86_64-unknown-linux-musl/release/wsl-doctor
           "$bin" --version
-          file "$bin" | grep -q 'statically linked'
+          # Rust's musl binaries are static PIE: `file` says "static-pie linked".
+          file "$bin"
+          file "$bin" | grep -Eq 'static(-pie)? linked'
