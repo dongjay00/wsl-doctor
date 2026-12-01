@@ -49,8 +49,10 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
             "`{KEY}` is set in {file} through an [include]; change it there yourself (wsl-doctor changes only the file `git config --{scope}` writes)"
         )));
     }
-    if git_scope == GitScope::Global {
-        check_global_file(sys, file)?;
+    match git_scope {
+        GitScope::Global => check_global_file(sys, file)?,
+        GitScope::System => check_system_file(sys, file)?,
+        GitScope::Local => {}
     }
     Ok(Plan {
         check_id: "git-autocrlf",
@@ -106,6 +108,27 @@ fn check_global_file(sys: &System, file: &str) -> Result<(), Refusal> {
         return Err(Refusal::NotSupported(format!(
             "`{KEY}` is set in {file}, but `git config --global` writes {}; change it in {file} yourself",
             gitconfig.display()
+        )));
+    }
+    Ok(())
+}
+
+/// The file `sudo git config --system` writes: `sudo` drops the variables that
+/// move or switch off the system file, so it is always this one.
+const SYSTEM_FILE: &str = "/etc/gitconfig";
+
+/// A system value is fixed only where `sudo git config --system` writes it.
+fn check_system_file(sys: &System, file: &str) -> Result<(), Refusal> {
+    for var in ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] {
+        if sys.env.var(var).is_some() {
+            return Err(Refusal::NotSupported(format!(
+                "{var} is set, but `sudo` drops it and `sudo git config --system` writes {SYSTEM_FILE}; change `{KEY}` in {file} yourself"
+            )));
+        }
+    }
+    if std::path::Path::new(file) != std::path::Path::new(SYSTEM_FILE) {
+        return Err(Refusal::NotSupported(format!(
+            "`{KEY}` is set in {file}, but `sudo git config --system` writes {SYSTEM_FILE}; change it in {file} yourself"
         )));
     }
     Ok(())

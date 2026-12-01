@@ -234,4 +234,4 @@ Plan: tasks/plan.md
 - [x] O-b 미리보기 diff 표 크기: 앞뒤 공통 줄 제외 + 2^20칸 넘으면 나열. ⚠ 처음 쓴 테스트(4만 줄)는 변이를 넣으면 표가 ~12.8GB가 되어 메모리를 다 써 세션이 끊김 → 3천 줄(최악 ~72MB)로 다시 써서 변이 2개 잡음
 - [x] Nit BOM 뒤 `[wsl2]`도 섹션으로 인식, BOM은 출력 안 함
 - [x] FYI probe 출력 대기 최소 50ms 여유(기한 직전 종료)
-- [ ] (이전부터 있던 문제, 범위 밖) system scope: `GIT_CONFIG_SYSTEM`은 `sudo`(env_reset)에서 빠져 쓰기는 `/etc/gitconfig`, 읽기는 다른 파일 → system에도 O5식 출처 확인 검토
+- [x] (이전부터 있던 문제) system scope: `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 있거나 값이 `/etc/gitconfig` 밖이면 거부(2026-12-01 사용자 결정 A). 변이 3개 잡힘, 실제 git `GIT_CONFIG_SYSTEM`+`--dry-run` 거부 확인. 알려진 한계: sudo가 다른 git(소스 설치)을 쓰는 경우는 못 잡음(README)

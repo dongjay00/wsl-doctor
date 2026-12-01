@@ -328,6 +328,35 @@ mod tests {
         assert!(plan_on("git-autocrlf", &snapshot(Some("true")), &sys).is_ok());
     }
 
+    /// `sudo` drops GIT_CONFIG_SYSTEM, so `sudo git config --system` writes
+    /// /etc/gitconfig whatever the user's git reads.
+    #[test]
+    fn a_system_value_outside_etc_gitconfig_is_refused() {
+        let line = "system\tfile:/opt/git/system.conf\ttrue\n";
+        let elsewhere = git_system(runner_with_origins(line, Some(line)));
+        let with_env = |var: &str| {
+            git_system_with(
+                runner_with_scope("system\ttrue\n"),
+                true,
+                FakeEnv::new()
+                    .with_var("HOME", "/home/user")
+                    .with_var(var, "/opt/git/system.conf"),
+            )
+        };
+
+        let reason = refusal_text(plan_on("git-autocrlf", &snapshot(Some("true")), &elsewhere));
+        assert!(reason.contains("/opt/git/system.conf"), "{reason}");
+        assert!(reason.contains("/etc/gitconfig"), "{reason}");
+        for var in ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] {
+            let reason = refusal_text(plan_on(
+                "git-autocrlf",
+                &snapshot(Some("true")),
+                &with_env(var),
+            ));
+            assert!(reason.contains(var), "{var}: {reason}");
+        }
+    }
+
     #[test]
     fn a_global_value_without_home_is_refused() {
         let sys = git_system_with(runner_with_scope("global\ttrue\n"), true, FakeEnv::new());
