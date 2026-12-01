@@ -8,7 +8,7 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The Windows user profile directory as a WSL path, e.g. `/mnt/c/Users/<name>`.
 ///
-/// Runs `cmd.exe /v:on /c echo !USERPROFILE!`, converts the result with
+/// Runs `cmd.exe /d /v:on /c echo !USERPROFILE!`, converts the result with
 /// `wslpath -u`, and checks that the directory exists.
 ///
 /// Delayed expansion (`!VAR!`) keeps cmd metacharacters such as `&` in the value
@@ -20,8 +20,9 @@ pub fn windows_profile(sys: &System) -> Probed<PathBuf> {
     profile(sys).into()
 }
 
-/// `%USERPROFILE%` through cmd.exe: program, then arguments.
-pub(crate) const PROFILE_QUERY: [&str; 4] = ["cmd.exe", "/v:on", "/c", "echo !USERPROFILE!"];
+/// `%USERPROFILE%` through cmd.exe: program, then arguments. `/d` skips the
+/// AutoRun commands in the registry, which could print anything first.
+pub(crate) const PROFILE_QUERY: [&str; 5] = ["cmd.exe", "/d", "/v:on", "/c", "echo !USERPROFILE!"];
 
 fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
     let [program, args @ ..] = PROFILE_QUERY;
@@ -46,8 +47,18 @@ fn profile(sys: &System) -> Result<PathBuf, ProbeError> {
     Ok(path)
 }
 
-/// Converts a Windows path (`C:\...`) to a WSL path with `wslpath -u`.
+/// Converts a Windows path (`C:\...`) to a WSL path with `wslpath -u`. Only
+/// a drive (`X:\`) or UNC (`\\`) path is passed on: anything else, such as
+/// a value starting with `-`, could be read by `wslpath` as an option.
 pub(crate) fn to_wsl_path(sys: &System, win_path: &str) -> Result<PathBuf, ProbeError> {
+    let drive =
+        matches!(win_path.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic());
+    if !drive && !win_path.starts_with(r"\\") {
+        return Err(ProbeError::UnexpectedOutput {
+            what: "Windows path (expected X:\\ or \\\\)",
+            output: win_path.to_owned(),
+        });
+    }
     run_ok(sys, "wslpath", &["-u", win_path], STEP_TIMEOUT).map(PathBuf::from)
 }
 
@@ -75,7 +86,7 @@ mod tests {
     use crate::sys::CommandOutput;
     use crate::testing::{FakeFs, FakeRunner, fake_system};
 
-    const ECHO: &str = "cmd.exe /v:on /c echo !USERPROFILE!";
+    const ECHO: &str = "cmd.exe /d /v:on /c echo !USERPROFILE!";
     const WSLPATH: &str = r"wslpath -u C:\Users\user";
     const PROFILE: &str = "/mnt/c/Users/user";
 
@@ -105,6 +116,41 @@ mod tests {
         let probed = windows_profile(&fake_system(fs, runner));
 
         assert_eq!(probed, Probed::Ok(PathBuf::from("/mnt/c/Users/Tom&Jerry")));
+    }
+
+    /// `wslpath` would read a value starting with `-` as an option; only a
+    /// drive (`X:\`) or UNC (`\\`) path is converted.
+    #[test]
+    fn only_a_drive_or_unc_path_is_given_to_wslpath() {
+        for value in [
+            "-a",
+            "-u",
+            "/etc",
+            "Users\\user",
+            "C:",
+            "C:/Users",
+            "1:\\x",
+            "",
+        ] {
+            let runner = FakeRunner::new();
+
+            let err = to_wsl_path(&fake_system(FakeFs::new(), runner.clone()), value).unwrap_err();
+
+            assert!(
+                matches!(err, ProbeError::UnexpectedOutput { .. }),
+                "{value:?}: {err}"
+            );
+            assert!(runner.calls().is_empty(), "{value:?}: {:?}", runner.calls());
+        }
+        for value in [r"C:\Users\user", r"d:\x", r"\\wsl$\x"] {
+            let runner = FakeRunner::new().with_stdout(&format!("wslpath -u {value}"), "/x\n");
+
+            assert_eq!(
+                to_wsl_path(&fake_system(FakeFs::new(), runner), value).unwrap(),
+                PathBuf::from("/x"),
+                "{value}"
+            );
+        }
     }
 
     #[test]

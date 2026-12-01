@@ -7,11 +7,17 @@ use probe::{Probed, StaticSnapshot, System, WslConfig};
 use crate::plan::{FixOptions, Plan, Refusal, Step, finding};
 use crate::wslconfig_edit::set_value;
 
-/// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case).
-/// Returns it with the unit upper-cased, as WSL's docs write it.
+/// The largest `--memory`, in MB: 1TB.
+const MAX_MB: u64 = 1024 * 1024;
+
+/// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case),
+/// from 1MB to 1TB. Returns it with the unit upper-cased, as WSL's docs write it.
 pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
-    let invalid =
-        || Refusal::InvalidValue(format!("--memory {value} (expected e.g. 8GB or 512MB)"));
+    let invalid = || {
+        Refusal::InvalidValue(format!(
+            "--memory {value} (expected e.g. 8GB or 512MB, from 1MB to 1TB)"
+        ))
+    };
     let upper = value.to_ascii_uppercase();
     let (number, unit) = upper
         .strip_suffix("GB")
@@ -21,6 +27,14 @@ pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
     let digits_only = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
     if !digits_only || number.starts_with('0') {
         return Err(invalid()); // also rejects 0 and leading zeros
+    }
+    let per_unit = if unit == "GB" { 1024 } else { 1 };
+    let mb = number
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(per_unit));
+    if !mb.is_some_and(|mb| mb <= MAX_MB) {
+        return Err(invalid());
     }
     Ok(format!("{number}{unit}"))
 }
@@ -187,6 +201,24 @@ mod tests {
                 matches!(parse_memory(bad), Err(Refusal::InvalidValue(_))),
                 "{bad:?}"
             );
+        }
+    }
+
+    /// 1MB to 1TB: below is no memory, above is a typo.
+    #[test]
+    fn memory_values_are_between_1mb_and_1tb() {
+        for ok in ["1MB", "1048576MB", "1024GB", "1GB"] {
+            assert!(parse_memory(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "1048577MB",
+            "1025GB",
+            "99999999999999999999GB",
+            "184467440737095516160MB",
+        ] {
+            let err = parse_memory(bad).unwrap_err();
+            assert!(matches!(err, Refusal::InvalidValue(_)), "{bad}");
+            assert!(format!("{err:?}").contains("1TB"), "{bad}: {err:?}");
         }
     }
 

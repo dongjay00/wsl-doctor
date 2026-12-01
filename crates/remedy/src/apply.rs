@@ -156,7 +156,8 @@ fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
 }
 
 /// `git … config --<scope> <key> <value>` (or `--unset <key>` when `value` is
-/// `None`), prefixed with `sudo` for the system scope.
+/// `None`), prefixed with `sudo` for the system scope and then run in `/`
+/// (`-C /`), so git as root looks at no repository in the current directory.
 pub(crate) fn git_set_args(
     scope: GitScope,
     repo: Option<&Path>,
@@ -168,8 +169,12 @@ pub(crate) fn git_set_args(
         args.push("sudo".into());
     }
     args.push("git".into());
-    if let (GitScope::Local, Some(repo)) = (scope, repo) {
-        args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
+    match (scope, repo) {
+        (GitScope::Local, Some(repo)) => {
+            args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
+        }
+        (GitScope::System, _) => args.extend(["-C".into(), "/".into()]),
+        _ => {}
     }
     args.extend(["config".into(), scope_flag(scope).into()]);
     match value {
@@ -350,8 +355,39 @@ mod tests {
             system.calls(),
             vec![run(
                 "sudo",
-                &["git", "config", "--system", "core.autocrlf", "input"]
+                &[
+                    "git",
+                    "-C",
+                    "/",
+                    "config",
+                    "--system",
+                    "core.autocrlf",
+                    "input"
+                ]
             )]
+        );
+    }
+
+    /// `sudo git` runs in `/`, so no repository's config (or hooks setup)
+    /// in the current directory is looked at as root; undo uses the same args.
+    #[test]
+    fn a_system_git_command_runs_in_the_root_directory() {
+        assert_eq!(
+            git_set_args(GitScope::System, None, "core.autocrlf", None),
+            [
+                "sudo",
+                "git",
+                "-C",
+                "/",
+                "config",
+                "--system",
+                "--unset",
+                "core.autocrlf"
+            ]
+        );
+        assert_eq!(
+            git_set_args(GitScope::Global, None, "core.autocrlf", Some("true")),
+            ["git", "config", "--global", "core.autocrlf", "true"]
         );
     }
 

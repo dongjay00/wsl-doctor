@@ -110,11 +110,11 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 ## Phase 2: 보강과 정리
 
 ## Task 5: 작은 보강 (spec E)
-- [ ] `sudo git -C / config --system …`(apply·undo 둘 다, 실행 인자 테스트)
-- [ ] `cmd.exe /d /v:on /c …`
-- [ ] 이스케이프: bidi(U+202A–202E, U+2066–2069)·폭 없는 문자(U+200B–200F, 중간 U+FEFF) → `\u{…}`, 줄 첫 BOM 규칙 그대로
-- [ ] `wslpath` 값은 `X:\` 또는 `\\`로 시작
-- [ ] `--memory` 1MB–1TB
+- [x] `sudo git -C / config --system …`(apply·undo 둘 다, 실행 인자 테스트)
+- [x] `cmd.exe /d /v:on /c …`
+- [x] 이스케이프: bidi(U+202A–202E, U+2066–2069)·폭 없는 문자(U+200B–200F, 중간 U+FEFF) → `\u{…}`, 줄 첫 BOM 규칙 그대로
+- [x] `wslpath` 값은 `X:\` 또는 `\\`로 시작
+- [x] `--memory` 1MB–1TB
 
 **Files:** `crates/remedy/src/apply.rs`, `crates/probe/src/{windows.rs,vhdx.rs}`, `crates/doctor/src/render/text.rs`, `crates/remedy/src/fixes/wslconfig_memory.rs`
 

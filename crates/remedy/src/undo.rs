@@ -454,7 +454,7 @@ mod tests {
         let (_tmp, journal) = journal_with("wslconfig-memory", &step);
         let no_profile = fake_system(
             FakeFs::new(),
-            FakeRunner::new().with_timeout("cmd.exe /v:on /c echo !USERPROFILE!"),
+            FakeRunner::new().with_timeout("cmd.exe /d /v:on /c echo !USERPROFILE!"),
         );
 
         let err = plan_undo(&journal, &no_profile).unwrap_err();
