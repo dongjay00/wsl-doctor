@@ -111,7 +111,7 @@ fn fix_flow(
             // `id` comes from argv: escape it. It is only known-good after a plan.
             let code = refused(term, &escape_control(id), &refusal)?;
             if let (Refusal::NothingToFix, Some(memory)) = (&refusal, &req.options.memory) {
-                memory_not_applied(term, memory, snapshot)?;
+                memory_not_applied(term, memory, snapshot, sys)?;
             }
             return Ok(code);
         }
@@ -319,20 +319,18 @@ fn interrupted(
 }
 
 /// `--memory` only sets a limit while wslconfig-memory reports a problem;
-/// say so instead of ignoring it silently.
+/// say so instead of ignoring it silently. The limit shown is the one in the
+/// file now, as the plan just read it, not the one the check saw.
 fn memory_not_applied(
     term: &mut Terminal<'_>,
     memory: &str,
     snapshot: &StaticSnapshot,
+    sys: &System,
 ) -> io::Result<()> {
     let memory = escape_control(memory);
-    let current = match &snapshot.wslconfig {
-        probe::Probed::Ok(Some(config)) => config
-            .get("wsl2", "memory")
-            .map(|v| format!(" (memory={})", escape_control(v))),
-        _ => None,
-    }
-    .unwrap_or_default();
+    let current = crate::fixes::wslconfig_memory::current_memory(snapshot, sys)
+        .map(|v| format!(" (memory={})", escape_control(&v)))
+        .unwrap_or_default();
     let msg = match term.lang {
         Lang::En => format!(
             "--memory {memory} was not applied: a memory limit is already set{current}. To change it, edit .wslconfig yourself."
@@ -548,7 +546,11 @@ mod tests {
     fn git_sys(value: Option<&str>) -> System {
         let runner = FakeRunner::new()
             .with_stdout(SCOPE_QUERY, SCOPE_LINE)
-            .with_stdout(DIRECT_QUERY, SCOPE_LINE);
+            .with_stdout(DIRECT_QUERY, SCOPE_LINE)
+            .with_stdout(
+                "git -C /home/user/proj config --file /home/user/.gitconfig -z --get-all core.autocrlf",
+                "true\0",
+            );
         let runner = match value {
             Some(v) => runner.with_stdout(GLOBAL_GET, &format!("{v}\n")),
             None => runner.with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
@@ -932,12 +934,14 @@ mod tests {
             },
             dry_run: true,
         };
+        // The check saw 12GB; the file read again when planning says 16GB.
         let mut snap = snapshot(None);
         snap.wslconfig = Probed::Ok(Some(WslConfig::parse("[wsl2]\nmemory=12GB\n")));
+        let fs = FakeFs::new().with_file("/mnt/c/Users/user/.wslconfig", "[wsl2]\nmemory=16GB\n");
         let code = run_fix(
             &req,
             &snap,
-            &fake_system(FakeFs::new(), FakeRunner::new()),
+            &fake_system(fs, FakeRunner::new()),
             &FakeExecutor::new(),
             tmp.path(),
             &|| snapshot(None),
@@ -957,7 +961,7 @@ mod tests {
         assert_eq!(en.code, EXIT_OK, "{}", en.out);
         assert!(en.out.contains("Nothing to fix"), "{}", en.out);
         assert!(
-            en.out.contains("--memory 4GB was not applied") && en.out.contains("memory=12GB"),
+            en.out.contains("--memory 4GB was not applied") && en.out.contains("memory=16GB"),
             "{}",
             en.out
         );

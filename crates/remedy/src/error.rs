@@ -45,6 +45,12 @@ pub enum RemedyError {
         reason: String,
         journal: PathBuf,
     },
+    /// The user's git reads another system file than the one `sudo git config
+    /// --system` writes, so the system value cannot be judged. Nothing was run.
+    #[error(
+        "{var} is set, but `sudo git config --system` writes /etc/gitconfig; unset {var} and run the command again"
+    )]
+    GitSystemEnv { var: &'static str },
     /// The state directory or journal file could have been planted or be
     /// changed by someone else. Nothing was read or changed.
     #[error("{} is not safe to use: {reason}; nothing was changed", path.display())]

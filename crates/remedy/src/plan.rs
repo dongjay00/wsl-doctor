@@ -200,12 +200,29 @@ mod tests {
     }
 
     /// The answers with and without includes (`None`: not set without them).
+    /// The file the direct answer names holds the value once.
     fn runner_with_origins(line: &str, direct: Option<&str>) -> FakeRunner {
+        runner_with_values(line, direct, 1)
+    }
+
+    /// `runner_with_origins`, with the value `count` times in its file.
+    fn runner_with_values(line: &str, direct: Option<&str>, count: usize) -> FakeRunner {
         let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, &nul(line));
         match direct {
-            Some(direct) => runner.with_stdout(DIRECT_QUERY, &nul(direct)),
+            Some(direct) => {
+                let fields: Vec<&str> = direct.trim_end_matches('\n').split('\t').collect();
+                let file = fields[1].strip_prefix("file:").unwrap();
+                let values = format!("{}\0", fields[2]).repeat(count);
+                runner
+                    .with_stdout(DIRECT_QUERY, &nul(direct))
+                    .with_stdout(&all_values_query(file), &values)
+            }
             None => runner.with_output(DIRECT_QUERY, CommandOutput::from_bytes(Some(1), b"", b"")),
         }
+    }
+
+    fn all_values_query(file: &str) -> String {
+        format!("git -C /home/user/proj config --file {file} -z --get-all core.autocrlf")
     }
 
     /// HOME is /home/user, and ~/.gitconfig exists.
@@ -413,6 +430,24 @@ mod tests {
         ));
     }
 
+    /// `git config <key> <value>` refuses a key with several values, so
+    /// after the preview and `y` the fix would only fail.
+    #[test]
+    fn a_value_set_twice_in_its_file_is_refused_before_the_preview() {
+        for (line, file) in [
+            ("global\tfile:/home/user/.gitconfig\ttrue\n", GITCONFIG),
+            ("system\tfile:/etc/gitconfig\ttrue\n", "/etc/gitconfig"),
+            ("local\tfile:.git/config\ttrue\n", ".git/config"),
+        ] {
+            let runner = runner_with_values(line, Some(line), 2);
+
+            let reason = refusal_text(plan_for("git-autocrlf", &snapshot(Some("true")), runner));
+
+            assert!(reason.contains("more than once"), "{reason}");
+            assert!(reason.contains(file), "{reason}");
+        }
+    }
+
     #[test]
     fn local_scope_targets_the_repository() {
         let p = plan_for(
@@ -476,7 +511,14 @@ mod tests {
 
         plan_for("git-autocrlf", &snapshot(Some("true")), runner.clone()).unwrap();
 
-        assert_eq!(runner.calls(), vec![SCOPE_QUERY, DIRECT_QUERY]);
+        assert_eq!(
+            runner.calls(),
+            vec![
+                SCOPE_QUERY.to_owned(),
+                DIRECT_QUERY.to_owned(),
+                all_values_query(GITCONFIG)
+            ]
+        );
     }
 
     #[test]

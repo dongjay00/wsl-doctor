@@ -225,7 +225,7 @@ mod tests {
     use crate::plan::{GitScope, Plan};
     use crate::testing::{ExecCall, FakeExecutor};
     use probe::CommandOutput;
-    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::testing::{FakeEnv, FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
 
@@ -509,6 +509,77 @@ mod tests {
                 std::ffi::OsStr::new("/mnt/c/Users/u/.wslconfig"),
                 "{spelling}"
             );
+        }
+    }
+
+    // --- System scope: `sudo git config --system` writes /etc/gitconfig ---
+
+    const SYSTEM_GET: &str = "git config --file /etc/gitconfig --get core.autocrlf";
+    const SYSTEM_STEP: &str = r#"{"kind":"set_git_config","scope":"system","repo":null,"key":"core.autocrlf","from":"true","to":"input"}"#;
+
+    /// The value is read from the file `sudo git` writes, not from whatever
+    /// system file the user's git reads.
+    #[test]
+    fn a_system_undo_reads_etc_gitconfig() {
+        let (_tmp, journal) = journal_with("git-autocrlf", SYSTEM_STEP);
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
+        let runner = FakeRunner::new().with_stdout(SYSTEM_GET, "input\n");
+        let exec = FakeExecutor::new();
+
+        undo(
+            &plan,
+            &fake_system(FakeFs::new(), runner.clone()),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec.calls(),
+            vec![run(
+                "sudo",
+                &[
+                    "git",
+                    "-C",
+                    "/",
+                    "config",
+                    "--system",
+                    "core.autocrlf",
+                    "true"
+                ]
+            )]
+        );
+        assert!(
+            runner.calls().iter().all(|c| c == SYSTEM_GET),
+            "{:?}",
+            runner.calls()
+        );
+    }
+
+    /// As when planning: with these set, the user's git and `sudo git`
+    /// disagree about the system file, so nothing is judged or changed.
+    #[test]
+    fn a_system_undo_is_refused_while_git_is_pointed_at_another_system_file() {
+        let (_tmp, journal) = journal_with("git-autocrlf", SYSTEM_STEP);
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
+        for var in ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] {
+            let sys = System {
+                env: Box::new(FakeEnv::new().with_var(var, "1")),
+                ..fake_system(
+                    FakeFs::new(),
+                    FakeRunner::new().with_stdout(SYSTEM_GET, "input\n"),
+                )
+            };
+            let exec = FakeExecutor::new();
+
+            let err = undo(&plan, &sys, &exec, &journal).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::GitSystemEnv { .. }),
+                "{var}: {err}"
+            );
+            assert!(err.to_string().contains(var), "{err}");
+            assert!(exec.calls().is_empty(), "{var}");
         }
     }
 

@@ -37,8 +37,19 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
         .iter()
         .filter(|s| !matches!(s, Step::DropCaches))
         .collect();
-    let all_written = !judged.is_empty() && judged.iter().all(|s| check_still_ours(s, sys).is_ok());
-    let first_difference = judged.iter().find_map(|s| check_before(s, sys).err());
+    // A state that cannot be judged at all is reported as such, not as a difference.
+    let judge = |result: Result<(), RemedyError>| match result {
+        Err(err @ RemedyError::GitSystemEnv { .. }) => Err(err),
+        other => Ok(other.err()),
+    };
+    let mut all_written = !judged.is_empty();
+    let mut first_difference = None;
+    for step in &judged {
+        all_written &= judge(check_still_ours(step, sys))?.is_none();
+        if first_difference.is_none() {
+            first_difference = judge(check_before(step, sys))?;
+        }
+    }
     let record = match (all_written, first_difference) {
         (true, _) => EventKind::Applied,
         (false, None) => EventKind::Failed,
@@ -84,7 +95,7 @@ mod tests {
     use crate::plan::GitScope;
     use crate::undo::plan_undo;
     use probe::CommandOutput;
-    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::testing::{FakeEnv, FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
     const PATH: &str = "/mnt/c/Users/user/.wslconfig";
@@ -179,6 +190,32 @@ mod tests {
             matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
             "{err}"
         );
+    }
+
+    #[test]
+    fn an_interrupted_system_fix_is_not_judged_while_git_reads_another_system_file() {
+        let step = Step::SetGitConfig {
+            scope: GitScope::System,
+            repo: None,
+            key: "core.autocrlf".into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![step]);
+        let sys = System {
+            env: Box::new(FakeEnv::new().with_var("GIT_CONFIG_SYSTEM", "/opt/x")),
+            ..fake_system(
+                FakeFs::new(),
+                FakeRunner::new().with_stdout(
+                    "git config --file /etc/gitconfig --get core.autocrlf",
+                    "true\n",
+                ),
+            )
+        };
+
+        let err = plan_resolve(&journal, &sys).unwrap_err();
+
+        assert!(matches!(err, RemedyError::GitSystemEnv { .. }), "{err}");
     }
 
     #[test]

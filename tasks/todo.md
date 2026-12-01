@@ -119,9 +119,9 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Files:** `crates/remedy/src/apply.rs`, `crates/probe/src/{windows.rs,vhdx.rs}`, `crates/doctor/src/render/text.rs`, `crates/remedy/src/fixes/wslconfig_memory.rs`
 
 ## Task 6: 정확성 (spec F)
-- [ ] 중복 `core.autocrlf` → 미리보기 전 거부(`--file <origin> --get-all`)
-- [ ] system scope 되돌리기·판정 시점에 `GIT_CONFIG_SYSTEM`/`NOSYSTEM` 확인, `/etc/gitconfig`에서 읽기
-- [ ] `--memory` 미적용 안내의 현재 한도를 다시 읽은 파일에서
+- [x] 중복 `core.autocrlf` → 미리보기 전 거부(`--file <origin> --get-all`)
+- [x] system scope 되돌리기·판정 시점에 `GIT_CONFIG_SYSTEM`/`NOSYSTEM` 확인, `/etc/gitconfig`에서 읽기
+- [x] `--memory` 미적용 안내의 현재 한도를 다시 읽은 파일에서
 
 **Files:** `crates/remedy/src/{fixes/git_autocrlf.rs,undo.rs,apply.rs,cli.rs}`
 

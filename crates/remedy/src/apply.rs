@@ -7,6 +7,7 @@ use probe::System;
 
 use crate::error::RemedyError;
 use crate::exec::Executor;
+use crate::fixes::git_autocrlf::{SYSTEM_ENV, SYSTEM_FILE};
 use crate::journal::{Event, EventKind, Journal, now};
 use crate::plan::{GitScope, Plan, Step};
 
@@ -215,7 +216,9 @@ pub(crate) fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyErro
 /// The current value of a git config key in `scope` (read-only; exit 1 = not
 /// set). With a scope flag git reads that scope's files only and does not
 /// follow `[include]`s (the default for `--global` etc.; checked with git 2.43),
-/// so this is the value the fix itself wrote or found.
+/// so this is the value the fix itself wrote or found. The system value is read
+/// from /etc/gitconfig, the file `sudo git config --system` writes, and only
+/// while the user's git reads that file too (else `GitSystemEnv`).
 pub(crate) fn current_git_value(
     sys: &System,
     scope: GitScope,
@@ -224,10 +227,18 @@ pub(crate) fn current_git_value(
 ) -> Result<Option<String>, RemedyError> {
     let repo_arg = repo.map(|r| r.to_string_lossy().into_owned());
     let mut args: Vec<&str> = Vec::new();
-    if let (GitScope::Local, Some(repo)) = (scope, repo_arg.as_deref()) {
-        args.extend(["-C", repo]);
+    match (scope, repo_arg.as_deref()) {
+        (GitScope::Local, Some(repo)) => args.extend(["-C", repo, "config", "--local"]),
+        // The file `sudo git config --system` writes, checked as when planning.
+        (GitScope::System, _) => {
+            if let Some(var) = SYSTEM_ENV.into_iter().find(|v| sys.env.var(v).is_some()) {
+                return Err(RemedyError::GitSystemEnv { var });
+            }
+            args.extend(["config", "--file", SYSTEM_FILE]);
+        }
+        _ => args.extend(["config", scope_flag(scope)]),
     }
-    args.extend(["config", scope_flag(scope), "--get", key]);
+    args.extend(["--get", key]);
     let out = sys
         .runner
         .run("git", &args, GIT_TIMEOUT)
@@ -325,7 +336,10 @@ mod tests {
         let journal = Journal::open(tmp.path()).unwrap();
         let runner = FakeRunner::new()
             .with_stdout("git -C /repo config --local --get core.autocrlf", "true\n")
-            .with_stdout("git config --system --get core.autocrlf", "true\n");
+            .with_stdout(
+                "git config --file /etc/gitconfig --get core.autocrlf",
+                "true\n",
+            );
 
         let local = FakeExecutor::new();
         apply(

@@ -39,6 +39,19 @@ pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
     Ok(format!("{number}{unit}"))
 }
 
+/// The `[wsl2] memory` value in `.wslconfig` as the file is now (read again,
+/// read-only), for telling the user which limit is in place. `None` if the
+/// file, the profile or the value is not there.
+pub(crate) fn current_memory(snapshot: &StaticSnapshot, sys: &System) -> Option<String> {
+    let Probed::Ok(profile) = &snapshot.windows_profile else {
+        return None;
+    };
+    let text = sys.fs.read_to_string(&profile.join(".wslconfig")).ok()?;
+    WslConfig::parse(&text)
+        .get("wsl2", "memory")
+        .map(str::to_owned)
+}
+
 /// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding. The
 /// file is read again and judged again: the edit replaces exactly what is there
 /// now, and a value the user set since the check is never overwritten.
