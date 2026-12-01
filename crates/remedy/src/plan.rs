@@ -178,8 +178,13 @@ mod tests {
     }
 
     const SCOPE_QUERY: &str =
-        "git -C /home/user/proj config --show-scope --show-origin --get core.autocrlf";
-    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin --no-includes --get core.autocrlf";
+        "git -C /home/user/proj config --show-scope --show-origin -z --get core.autocrlf";
+    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin -z --no-includes --get core.autocrlf";
+
+    /// git's `-z` form of a readable `<scope>\t<origin>\t<value>\n` line.
+    fn nul(line: &str) -> String {
+        format!("{}\0", line.trim_end_matches('\n').replace('\t', "\0"))
+    }
     const GITCONFIG: &str = "/home/user/.gitconfig";
 
     /// `scope_line` is `<scope>\t<value>`, set directly in the scope's usual file.
@@ -196,9 +201,9 @@ mod tests {
 
     /// The answers with and without includes (`None`: not set without them).
     fn runner_with_origins(line: &str, direct: Option<&str>) -> FakeRunner {
-        let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, line);
+        let runner = FakeRunner::new().with_stdout(SCOPE_QUERY, &nul(line));
         match direct {
-            Some(direct) => runner.with_stdout(DIRECT_QUERY, direct),
+            Some(direct) => runner.with_stdout(DIRECT_QUERY, &nul(direct)),
             None => runner.with_output(DIRECT_QUERY, CommandOutput::from_bytes(Some(1), b"", b"")),
         }
     }
@@ -269,6 +274,24 @@ mod tests {
 
         assert!(reason.contains("/home/user/.config/git/config"), "{reason}");
         assert!(reason.contains(GITCONFIG), "{reason}");
+    }
+
+    /// git quotes such paths unless asked for `-z`; the file is the same.
+    #[test]
+    fn a_home_with_korean_or_quotes_in_its_path_is_not_refused() {
+        for home in ["/home/한글", "/home/q\"uote"] {
+            let line = format!("global\tfile:{home}/.gitconfig\ttrue\n");
+            let runner = runner_with_origins(&line, Some(&line));
+            let fs = FakeFs::new().with_file(format!("{home}/.gitconfig"), "");
+            let sys = System {
+                env: Box::new(FakeEnv::new().with_var("HOME", home)),
+                ..fake_system(fs, runner)
+            };
+
+            let r = plan_on("git-autocrlf", &snapshot(Some("true")), &sys);
+
+            assert!(r.is_ok(), "{home}: {r:?}");
+        }
     }
 
     #[test]

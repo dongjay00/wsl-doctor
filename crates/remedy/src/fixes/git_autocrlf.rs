@@ -15,10 +15,10 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refusal> {
     let loc = &snapshot.work_location;
     let cwd = loc.cwd.to_string_lossy();
-    // `<scope>\t<origin>\t<value>`
+    // `<scope>\0<origin>\0<value>`, NUL-separated (`-z`)
     // Unset since the snapshot: nothing to do now.
     let found = query(sys, &cwd, false)?.ok_or(Refusal::NothingToFix)?;
-    let mut parts = found.splitn(3, '\t');
+    let mut parts = found.splitn(3, '\0');
     let (scope, origin, value) = (
         parts.next().unwrap_or(""),
         parts.next().unwrap_or(""),
@@ -67,10 +67,11 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
     })
 }
 
-/// `git -C <cwd> config --show-scope --show-origin [--no-includes] --get`;
-/// `None` when the key is not set.
+/// `git -C <cwd> config --show-scope --show-origin -z [--no-includes] --get`;
+/// `None` when the key is not set. With `-z` the origin path is printed as is;
+/// otherwise git quotes paths with non-ASCII bytes or `"`.
 fn query(sys: &System, cwd: &str, no_includes: bool) -> Result<Option<String>, Refusal> {
-    let mut args = vec!["-C", cwd, "config", "--show-scope", "--show-origin"];
+    let mut args = vec!["-C", cwd, "config", "--show-scope", "--show-origin", "-z"];
     if no_includes {
         args.push("--no-includes");
     }
@@ -80,7 +81,7 @@ fn query(sys: &System, cwd: &str, no_includes: bool) -> Result<Option<String>, R
         .run("git", &args, GIT_TIMEOUT)
         .map_err(|err| Refusal::Unknown(err.to_string()))?;
     match out.status {
-        Some(0) => Ok(Some(out.stdout.trim_end_matches(['\r', '\n']).to_owned())),
+        Some(0) => Ok(Some(out.stdout.trim_end_matches('\0').to_owned())),
         Some(1) => Ok(None),
         status => Err(Refusal::Unknown(format!(
             "`git config --show-scope` exited with {status:?}: {}",

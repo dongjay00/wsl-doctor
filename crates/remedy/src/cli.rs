@@ -491,9 +491,9 @@ mod tests {
 
     const GIB: u64 = 1 << 30;
     const SCOPE_QUERY: &str =
-        "git -C /home/user/proj config --show-scope --show-origin --get core.autocrlf";
-    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin --no-includes --get core.autocrlf";
-    const SCOPE_LINE: &str = "global\tfile:/home/user/.gitconfig\ttrue\n";
+        "git -C /home/user/proj config --show-scope --show-origin -z --get core.autocrlf";
+    const DIRECT_QUERY: &str = "git -C /home/user/proj config --show-scope --show-origin -z --no-includes --get core.autocrlf";
+    const SCOPE_LINE: &str = "global\0file:/home/user/.gitconfig\0true\0";
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
 
     fn snapshot(autocrlf: Option<&str>) -> StaticSnapshot {
