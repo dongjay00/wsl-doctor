@@ -231,4 +231,7 @@ Plan: tasks/plan.md
 - [x] R1 O5가 비ASCII·`"` 경로(git이 따옴표로 감쌈)에서 정상 경우를 거부 → `-z`로 질의. 실제 git으로 한글·따옴표 HOME 미리보기, include는 거부 확인
 - [x] R2 O1 "이미 되돌림"이 `/mnt/c`가 안 보일 때 새로 만든 파일을 지워진 것으로 기록 → 폴더가 있을 때만. `EditFile` 분기 테스트 추가(리뷰어 변이 살아남았던 곳, 이제 잡힘)
 - [x] O-a "이미 되돌림" git 판정을 `--no-includes`로(나중에 추가된 include가 우리 값을 가리는 경우)
+- [x] O-b 미리보기 diff 표 크기: 앞뒤 공통 줄 제외 + 2^20칸 넘으면 나열. ⚠ 처음 쓴 테스트(4만 줄)는 변이를 넣으면 표가 ~12.8GB가 되어 메모리를 다 써 세션이 끊김 → 3천 줄(최악 ~72MB)로 다시 써서 변이 2개 잡음
+- [x] Nit BOM 뒤 `[wsl2]`도 섹션으로 인식, BOM은 출력 안 함
+- [x] FYI probe 출력 대기 최소 50ms 여유(기한 직전 종료)
 - [ ] (이전부터 있던 문제, 범위 밖) system scope: `GIT_CONFIG_SYSTEM`은 `sudo`(env_reset)에서 빠져 쓰기는 `/etc/gitconfig`, 읽기는 다른 파일 → system에도 O5식 출처 확인 검토

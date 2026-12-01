@@ -179,9 +179,17 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
     rx
 }
 
-/// The drained bytes, or `None` if the pipe is still open at `deadline`.
+/// How long the output may still take once the child has exited, even at
+/// the deadline: the reader thread needs a moment to hand the bytes over.
+const READ_GRACE: Duration = Duration::from_millis(50);
+
+/// The drained bytes, or `None` if the pipe is still open at `deadline`
+/// (or [`READ_GRACE`] from now, whichever is later).
 fn collect(rx: &Receiver<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
-    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(READ_GRACE);
+    match rx.recv_timeout(wait) {
         Ok(bytes) => Some(bytes),
         Err(RecvTimeoutError::Timeout) => None,
         // The reader thread died (it does not panic); treat as no output.
@@ -256,6 +264,22 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(err, ProbeError::Spawn { .. }), "{err}");
+    }
+
+    /// The child exited right at the deadline: its pipes are closed, but the
+    /// reader thread has not handed over the bytes yet. That is not a timeout.
+    #[test]
+    fn output_that_is_a_moment_late_after_the_deadline_still_counts() {
+        let (tx, rx) = mpsc::channel();
+        let late = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(5));
+            let _ = tx.send(b"done".to_vec());
+        });
+
+        let got = collect(&rx, Instant::now());
+        late.join().unwrap();
+
+        assert_eq!(got.as_deref(), Some(&b"done"[..]));
     }
 
     /// The child exits at once, but the background `sleep` it started keeps

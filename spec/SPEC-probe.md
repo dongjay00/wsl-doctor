@@ -43,6 +43,7 @@ pub trait CommandRunner {
     /// 타임아웃을 넘기면 자식 프로세스를 kill하고 `ProbeError::Timeout`.
     /// 타임아웃은 출력 pipe가 닫힐 때까지를 포함한다: 자식은 끝났는데 손자 프로세스가
     /// pipe를 쥐고 있으면 기한에 `Timeout`(손자는 kill하지 않는다 — 읽기 전용 crate).
+    /// 자식이 기한 직전에 끝났을 때를 위해 출력 대기에는 최소 50ms 여유를 둔다.
     fn run(&self, program: &str, args: &[&str], timeout: Duration) -> Result<CommandOutput, ProbeError>;
 }
 
