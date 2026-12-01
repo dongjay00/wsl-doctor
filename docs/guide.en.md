@@ -1,0 +1,216 @@
+# wsl-doctor User Guide
+
+[한국어](guide.ko.md)
+
+wsl-doctor checks your WSL2 setup for common problems from inside WSL, shows live resource use, and fixes some problems safely: it always shows exactly what it will change, asks you first, keeps a backup, and can undo the change.
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [The terminal UI](#the-terminal-ui)
+- [What it checks](#what-it-checks)
+- [Fixing a problem](#fixing-a-problem)
+- [Undoing a fix](#undoing-a-fix)
+- [Safety](#safety)
+- [Language](#language)
+- [Exit codes](#exit-codes)
+- [Troubleshooting](#troubleshooting)
+- [Files wsl-doctor creates](#files-wsl-doctor-creates)
+
+## Install
+
+You need WSL2 and Rust 1.99 or newer (edition 2024).
+
+```
+git clone <this repository> && cd wsl-doctor
+cargo install --path crates/wsl-doctor
+```
+
+To try it without installing: `cargo run -q -p wsl-doctor -- check`.
+
+## Quick start
+
+1. **Look around.** Run `wsl-doctor` in a terminal. The UI opens on the **Live** tab; press `2` for the **Doctor** tab.
+2. **Check.** `wsl-doctor check` prints the same findings as text and exits `1` if anything needs attention.
+3. **Fix.** For a finding marked fixable, run `wsl-doctor fix <check> --dry-run` to see the change, then `wsl-doctor fix <check>` and answer `y`. Changed your mind? `wsl-doctor undo`.
+
+```
+$ wsl-doctor check
+WARN    vhdx-bloat        The WSL disk file is 59.6 GiB larger than the space in use.
+        evidence: file 151.5 GiB, used 91.9 GiB (1.65x)
+        action:   There is no documented way to shrink it; check the WSL disk-space docs before trying third-party methods, and back up first (wsl --export).
+OK      mnt-c-repo        The current directory is in the Linux filesystem.
+OK      page-cache        Page cache is below the limit or reclaimed automatically.
+OK      wslconfig-memory  WSL memory settings look fine.
+        evidence: memory = 12GB
+OK      git-autocrlf      core.autocrlf is not set to true.
+
+1 warning, 0 info, 0 unknown, 4 ok
+```
+
+Each finding has a level:
+
+| Level | Meaning |
+|---|---|
+| `WARN` | A problem worth fixing. |
+| `INFO` | Worth knowing, not necessarily wrong. |
+| `UNKNOWN` | Could not be checked; the reason is shown. See [Troubleshooting](#troubleshooting). |
+| `OK` | Fine. |
+
+## The terminal UI
+
+Run `wsl-doctor` with no arguments. It needs a terminal on both input and output; if either is redirected (`wsl-doctor < /dev/null`, `wsl-doctor | cat`) it prints the help and exits `2` instead.
+
+### Tabs
+
+- **Live** — memory, page cache, swap, CPU, the root disk (`/`), and the 10 processes using the most memory (RSS). Refreshed every second by reading `/proc`; no commands are run for this.
+- **Doctor** — the checks from `wsl-doctor check`. They run in the background when the UI starts, when you press `r`, and after a fix or undo, so the UI never freezes while Windows is slow to answer. The list is ordered Warn, Info, Unknown, Ok; the selected finding is shown in full (evidence and suggested action). `[f]` marks findings wsl-doctor can fix. The top right shows `checking…` or the time of the last check.
+
+### Keys
+
+The bottom line lists the keys that work on the current tab.
+
+| Key | What it does |
+|---|---|
+| `1` / `2`, `Tab` / `Shift-Tab` | Switch tabs |
+| `↑` `↓` (or `k` `j`) | Select a finding (Doctor tab) |
+| `f` | Fix the selected finding (Doctor tab) |
+| `u` | Undo the most recent fix (either tab) |
+| `r` | Run the checks again |
+| `q`, `Esc`, `Ctrl-C` | Quit |
+
+### Fixing from the UI
+
+`f` and `u` do not have their own dialog. The UI steps aside and the plain terminal runs exactly `wsl-doctor fix <check>` or `wsl-doctor undo`, with the same preview and `[y/N]` question as on the command line:
+
+1. For a missing memory limit, you are first asked for a value (`Memory limit for WSL (e.g. 8GB; empty to cancel):`). An empty answer cancels.
+2. The preview is shown and you answer `y` or `N`.
+3. `Press Enter to return to wsl-doctor…` — press Enter.
+4. Back in the UI, the bottom line shows the result and the checks run again.
+
+| Result line | Meaning |
+|---|---|
+| `fix <check>: finished` / `undo: finished` | Done (or nothing to do). |
+| `… not applied (you said no)` | You answered no. Nothing changed. |
+| `… refused or failed` | wsl-doctor refused (the reason was printed before you pressed Enter) or the change failed. |
+| `… cancelled` | You left the memory value empty. |
+| `… not run (could not leave the TUI)` | The terminal could not be handed over; nothing was run. |
+
+When `f` cannot run, the bottom line says why: the checks are still running, the finding could not be checked, it is already fine, or there is no fix for it (read its action text instead).
+
+The terminal must be at least 60×16. A smaller one shows only a notice until you make it bigger.
+
+## What it checks
+
+| Check | Warns when | Why it matters | Fix |
+|---|---|---|---|
+| `wslconfig-memory` | `autoMemoryReclaim` is `disabled` in `.wslconfig`. Info when no `[wsl2] memory` limit is set. | Memory WSL used for cache is never returned to Windows. Without a limit WSL may use up to half of Windows memory. | Edit `.wslconfig` (then run `wsl --shutdown` from Windows) |
+| `page-cache` | Page cache is 30% or more of WSL memory **and** reclaim is disabled. | Windows cannot get that memory back. Always comes together with a `wslconfig-memory` warning. | Free the cache now |
+| `git-autocrlf` | `core.autocrlf = true`. | Files are checked out with CRLF inside WSL, which breaks shell scripts. | Set it to `input` |
+| `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`). Info if it is not a repository. | File access from WSL2 to Windows drives is slow. | — (moving a repository is your call) |
+| `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space. | The virtual disk file never shrinks by itself. | — (no documented safe way; see the [disk-space docs](https://learn.microsoft.com/en-us/windows/wsl/disk-space) and back up first) |
+
+`autoMemoryReclaim` is read from the `[experimental]` section, where the WSL documentation puts it. Its default is `dropCache`, so reclaim counts as off only when it is explicitly `disabled`.
+
+## Fixing a problem
+
+```
+wsl-doctor fix <check> --dry-run               # show what would change; change nothing
+wsl-doctor fix <check>                         # preview, ask [y/N], then apply
+wsl-doctor fix wslconfig-memory --memory 8GB   # set a memory limit you choose
+```
+
+Every fix goes through the same steps: check again → preview → your `y` → record a backup in the journal → apply → check again and report.
+
+```
+$ wsl-doctor fix wslconfig-memory
+Fix wslconfig-memory will:
+  - edit /mnt/c/Users/you/.wslconfig
+        [experimental]
+      - autoMemoryReclaim=disabled
+      + autoMemoryReclaim=gradual
+  It takes effect after `wsl --shutdown` is run from Windows.
+  This can be undone with `wsl-doctor undo`.
+Apply? [y/N]
+```
+
+| Check | What `fix` does | Undo |
+|---|---|---|
+| `wslconfig-memory` | Edits `.wslconfig` in your Windows profile: `[experimental] autoMemoryReclaim=gradual`, and/or `[wsl2] memory=<value>`. Only those lines change; a BOM and CRLF line endings are kept. **You** run `wsl --shutdown` from Windows to apply it. | Restores the file byte for byte, or removes it if the fix created it |
+| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`). | Restores the old value |
+| `page-cache` | `sync`, then `sudo sysctl vm.drop_caches=1`. The cache grows back while reclaim is disabled; the lasting fix is `wslconfig-memory`. | Cannot be undone; `undo` skips it and says so |
+
+Notes:
+
+- **`--memory`** is a positive whole number with `MB` or `GB` (`8GB`, `512MB`). It is required when the only problem is a missing limit. When reclaim is disabled, a `--memory` you give is applied in the same edit. When `wslconfig-memory` has nothing to fix, `--memory` is not applied (the message shows the current limit); edit `.wslconfig` yourself to change it.
+- **Only current problems are fixed.** If the check is now OK, `fix` says there is nothing to fix. Unknown findings, `mnt-c-repo` and `vhdx-bloat` are refused with the reason.
+- **The file is read again right before planning.** If you edited `.wslconfig` after the check (for example, set `memory` yourself), the plan follows the file as it is now and never overwrites your value.
+- **git-autocrlf is refused** (naming the file to edit) when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM` / `GIT_CONFIG_NOSYSTEM` set, which `sudo` drops).
+- **After applying, it checks again.** If that check cannot tell (for example during an interop stall), it says `Applied, but could not check … again (reason)` and still exits `0`; run `wsl-doctor check` later.
+
+## Undoing a fix
+
+```
+wsl-doctor undo             # preview, ask [y/N], then revert the most recent fix
+wsl-doctor undo --dry-run   # show what would be reverted
+```
+
+- `undo` reverts the most recent fix that has not been undone yet, one at a time. Fixes that cannot be undone (`page-cache`) are skipped with a note.
+- It reverts only if the current state is still exactly what the fix wrote. If you changed the value or the file since, it stops and changes nothing.
+- If a previous undo reverted the change but could not record that, the next `undo` finds everything already back as it was, runs nothing, and only records it.
+
+## Safety
+
+- **Nothing changes without a terminal and an explicit `y`** (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
+- **A backup comes first.** Before changing anything, `fix` records the old state in the journal. If that write fails, nothing is changed.
+- **Checked right before changing.** Before applying, and before undoing, the current state is compared with the plan. If anything changed in between, it stops.
+- **Files are replaced atomically:** written to a temporary file in the same folder, then renamed into place.
+- **No shell.** Commands run as argument lists.
+- **Hands off Windows.** wsl-doctor never runs `wsl --shutdown`, never touches the virtual disk, and never needs Windows administrator rights.
+
+## Language
+
+Output is English or Korean, chosen from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one that is set). A value starting with `ko` selects Korean.
+
+```
+LANG=ko_KR.UTF-8 wsl-doctor check
+LANG=ko_KR.UTF-8 wsl-doctor          # the UI in Korean
+```
+
+`wsl-doctor check --json` is the same in every language.
+
+## Exit codes
+
+| Command | `0` | `1` | `2` |
+|---|---|---|---|
+| `check` | No warnings (Info and Unknown do not count) | At least one warning | wsl-doctor itself failed |
+| `fix`, `undo` | Done, or nothing to do | You declined | Refused or failed |
+| `wsl-doctor` (UI) | Quit normally | — | Not a terminal (help printed), or the UI failed |
+
+## Troubleshooting
+
+**Findings are `UNKNOWN` with a `timeout` reason.** Calls from WSL into Windows (`cmd.exe`, `powershell.exe`) sometimes stall for several seconds. `vhdx-bloat`, `wslconfig-memory` and `page-cache` need them, so they can turn Unknown — which can hide a real warning. Run the check again (`r` in the UI). `python3 -I scripts/interop_latency.py` measures how often this happens on your machine.
+
+**"fix #N was interrupted".** A fix was stopped halfway (for example Ctrl-C at the `sudo` password prompt). The next `fix` or `undo` looks at the current state first:
+
+- nothing was changed → it offers to record the fix as failed;
+- everything was written as planned → it offers to record it as applied (so `undo` can revert it);
+- anything else → it refuses and prints the journal path so you can check by hand.
+
+Answer `y`, then run your command again.
+
+**"cannot write the journal" / "could not record it".** The state folder is not writable. The message says what was actually done to your system (for example "was applied, but the journal could not record it"); the next `fix` or `undo` checks that fix again.
+
+**"Cannot fix git-autocrlf: … change it in <file> yourself".** The value lives in a file `git config` would not write (see [Fixing a problem](#fixing-a-problem)). Edit the named file: change `autocrlf = true` to `autocrlf = input`.
+
+**The UI does not start and prints the help.** Input or output is not a terminal. Run it directly in a terminal window, not through a pipe. Inside tools without a real terminal, use `wsl-doctor check` instead.
+
+**"The terminal is too small".** Make the window at least 60 columns by 16 rows.
+
+## Files wsl-doctor creates
+
+| Path | What |
+|---|---|
+| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/journal.jsonl`) | The journal: one line per event (`pending` with the backup, then `applied`/`failed`, then `undone`). Folder `0700`, file `0600`. Created by the first real `fix`; never by `check`, `--dry-run`, or an `undo` with nothing to undo. |
+| `.wslconfig` in your Windows profile | Only changed (or created) by `fix wslconfig-memory` after your `y`. |
+
+Checking reads `/proc`, `statvfs`, `git config`, `.wslconfig`, and asks Windows (via PowerShell) for the distro's disk file. It changes nothing.

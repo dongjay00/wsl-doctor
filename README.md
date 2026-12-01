@@ -2,6 +2,8 @@
 
 Diagnose common WSL2 problems from inside WSL, and fix some of them safely.
 
+**User guide:** [English](docs/guide.en.md) · [한국어](docs/guide.ko.md)
+
 ```
 $ wsl-doctor check
 WARN    vhdx-bloat        The WSL disk file is 59.5 GiB larger than the space in use.

@@ -1,0 +1,212 @@
+# wsl-doctor 사용 안내
+
+[English](guide.en.md)
+
+wsl-doctor는 WSL 안에서 WSL2의 흔한 문제를 진단하고, 리소스 사용량을 실시간으로 보여주고, 일부 문제는 안전하게 고쳐 주는 도구입니다. 고칠 때는 항상 무엇을 바꿀지 그대로 보여주고, 먼저 묻고, 백업을 남기고, 되돌릴 수 있게 합니다.
+
+- [설치](#설치)
+- [빠른 시작](#빠른-시작)
+- [터미널 UI](#터미널-ui)
+- [점검 항목](#점검-항목)
+- [문제 고치기](#문제-고치기)
+- [되돌리기](#되돌리기)
+- [안전장치](#안전장치)
+- [언어](#언어)
+- [종료 코드](#종료-코드)
+- [문제 해결](#문제-해결)
+- [wsl-doctor가 만드는 파일](#wsl-doctor가-만드는-파일)
+
+## 설치
+
+WSL2와 Rust 1.99 이상(edition 2024)이 필요합니다.
+
+```
+git clone <이 저장소> && cd wsl-doctor
+cargo install --path crates/wsl-doctor
+```
+
+설치하지 않고 써 보려면: `cargo run -q -p wsl-doctor -- check`.
+
+## 빠른 시작
+
+1. **둘러보기.** 터미널에서 `wsl-doctor`를 실행합니다. UI가 **실시간** 탭으로 열리고, `2`를 누르면 **진단** 탭입니다.
+2. **진단.** `wsl-doctor check`는 같은 결과를 글로 출력하고, 손볼 것이 있으면 종료 코드 `1`로 끝납니다.
+3. **고치기.** 고칠 수 있는 결과는 `wsl-doctor fix <점검> --dry-run`으로 바뀔 내용을 먼저 보고, `wsl-doctor fix <점검>`을 실행해 `y`로 답합니다. 마음이 바뀌면 `wsl-doctor undo`.
+
+```
+$ LANG=ko_KR.UTF-8 wsl-doctor check
+WARN    vhdx-bloat        WSL 디스크 파일이 실제 사용량보다 59.6 GiB 더 큽니다.
+        근거: 파일 151.5 GiB, 사용 91.9 GiB (1.65x)
+        조치: 줄이는 방법이 공식 문서에 없습니다. 다른 방법을 쓰기 전에 WSL 디스크 공간 문서를 확인하고, 먼저 백업하세요(wsl --export).
+OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있습니다.
+...
+경고 1개, 정보 0개, 확인 불가 0개, 정상 4개
+```
+
+결과마다 수준이 붙습니다.
+
+| 수준 | 뜻 |
+|---|---|
+| `WARN` | 고칠 만한 문제 |
+| `INFO` | 알아 두면 좋은 것(꼭 잘못은 아님) |
+| `UNKNOWN` | 확인하지 못함. 이유가 함께 나옵니다. [문제 해결](#문제-해결) 참고 |
+| `OK` | 정상 |
+
+## 터미널 UI
+
+인자 없이 `wsl-doctor`를 실행합니다. 입력과 출력이 모두 터미널이어야 합니다. 둘 중 하나라도 리디렉션되면(`wsl-doctor < /dev/null`, `wsl-doctor | cat`) UI 대신 도움말을 출력하고 종료 코드 `2`로 끝납니다.
+
+### 탭
+
+- **실시간** — 메모리, 페이지 캐시, 스왑, CPU, 루트 디스크(`/`), 메모리(RSS)를 많이 쓰는 프로세스 10개. `/proc`을 읽어 1초마다 갱신하며, 이를 위해 명령을 실행하지 않습니다.
+- **진단** — `wsl-doctor check`와 같은 점검. UI가 시작할 때, `r`을 눌렀을 때, 고치기·되돌리기 뒤에 백그라운드에서 돌기 때문에 Windows 응답이 느려도 UI가 멈추지 않습니다. 목록은 경고, 정보, 확인 불가, 정상 순서이고, 선택한 결과는 근거와 조치까지 자세히 나옵니다. `[f]`는 wsl-doctor가 고칠 수 있는 결과입니다. 오른쪽 위에 `진단 중…` 또는 마지막 진단 시각이 나옵니다.
+
+### 키
+
+맨 아랫줄에 현재 탭에서 쓸 수 있는 키가 나옵니다.
+
+| 키 | 동작 |
+|---|---|
+| `1` / `2`, `Tab` / `Shift-Tab` | 탭 전환 |
+| `↑` `↓` (또는 `k` `j`) | 결과 선택 (진단 탭) |
+| `f` | 선택한 결과 고치기 (진단 탭) |
+| `u` | 가장 최근 수정 되돌리기 (어느 탭에서나) |
+| `r` | 다시 진단 |
+| `q`, `Esc`, `Ctrl-C` | 종료 |
+
+### UI에서 고치기
+
+`f`와 `u`에는 따로 대화상자가 없습니다. UI가 잠시 물러나고, 일반 터미널에서 `wsl-doctor fix <점검>` 또는 `wsl-doctor undo`가 그대로 실행됩니다. 명령줄과 똑같은 미리보기와 `[y/N]` 질문이 나옵니다.
+
+1. 메모리 한도가 없는 경우에는 먼저 값을 묻습니다(`WSL 메모리 한도 (예: 8GB, 비우면 취소):`). 비워 두면 취소됩니다.
+2. 미리보기가 나오고 `y` 또는 `N`으로 답합니다.
+3. `Enter를 누르면 wsl-doctor로 돌아갑니다…` — Enter를 누릅니다.
+4. UI로 돌아오면 맨 아랫줄에 결과가 나오고, 다시 진단합니다.
+
+| 결과 줄 | 뜻 |
+|---|---|
+| `fix <점검>: 끝남` / `undo: 끝남` | 완료(또는 할 일 없음) |
+| `…: 적용 안 함 (거절)` | `N`으로 답함. 아무것도 바뀌지 않았습니다 |
+| `…: 거부되었거나 실패` | wsl-doctor가 거부했거나(이유는 Enter를 누르기 전에 출력됨) 변경이 실패함 |
+| `…: 취소` | 메모리 값을 비워 둠 |
+| `…: 실행 안 함 (TUI에서 나가지 못함)` | 터미널을 넘겨주지 못해 아무것도 실행하지 않음 |
+
+`f`를 실행할 수 없으면 맨 아랫줄에 이유가 나옵니다. 진단이 아직 끝나지 않았거나, 확인하지 못한 결과이거나, 이미 괜찮거나, 고칠 방법이 없는 경우입니다(마지막 경우에는 조치 문구를 보세요).
+
+터미널은 최소 60×16이어야 합니다. 더 작으면 크기를 키울 때까지 안내만 나옵니다.
+
+## 점검 항목
+
+| 점검 | 경고 조건 | 왜 문제인가 | 고치기 |
+|---|---|---|---|
+| `wslconfig-memory` | `.wslconfig`의 `autoMemoryReclaim`이 `disabled`. `[wsl2] memory` 한도가 없으면 정보 | WSL이 캐시로 쓴 메모리를 Windows에 돌려주지 않습니다. 한도가 없으면 WSL이 Windows 메모리의 절반까지 쓸 수 있습니다 | `.wslconfig` 편집(이후 Windows에서 `wsl --shutdown`) |
+| `page-cache` | 페이지 캐시가 WSL 메모리의 30% 이상 **그리고** 회수가 꺼져 있음 | Windows가 그 메모리를 되찾지 못합니다. 항상 `wslconfig-memory` 경고와 함께 나옵니다 | 지금 캐시 비우기 |
+| `git-autocrlf` | `core.autocrlf = true` | WSL 안에서 파일이 CRLF로 체크아웃되어 셸 스크립트가 깨집니다 | `input`으로 변경 |
+| `mnt-c-repo` | 현재 디렉터리가 Windows 드라이브(`/mnt/c/…`)에 있는 git 저장소. 저장소가 아니면 정보 | WSL2에서 Windows 드라이브의 파일 접근은 느립니다 | — (저장소를 옮길지는 사용자 판단) |
+| `vhdx-bloat` | 배포판의 `ext4.vhdx`가 실제 사용량보다 20 GiB 이상 크고 **그리고** 1.5배 이상 | 가상 디스크 파일은 스스로 줄어들지 않습니다 | — (공식적으로 안전한 방법이 없음. [디스크 공간 문서](https://learn.microsoft.com/ko-kr/windows/wsl/disk-space)를 보고 먼저 백업) |
+
+`autoMemoryReclaim`은 WSL 문서대로 `[experimental]` 섹션에서 읽습니다. 기본값이 `dropCache`라서 명시적으로 `disabled`일 때만 회수가 꺼진 것으로 봅니다.
+
+## 문제 고치기
+
+```
+wsl-doctor fix <점검> --dry-run               # 바뀔 내용만 보여줌. 아무것도 바꾸지 않음
+wsl-doctor fix <점검>                         # 미리보기 → [y/N] → 적용
+wsl-doctor fix wslconfig-memory --memory 8GB  # 원하는 메모리 한도 설정
+```
+
+모든 수정은 같은 순서를 거칩니다: 다시 진단 → 미리보기 → 사용자의 `y` → 저널에 백업 기록 → 적용 → 다시 진단해 결과 보고.
+
+```
+$ LANG=ko_KR.UTF-8 wsl-doctor fix wslconfig-memory
+wslconfig-memory 수정 내용:
+  - /mnt/c/Users/you/.wslconfig 편집
+        [experimental]
+      - autoMemoryReclaim=disabled
+      + autoMemoryReclaim=gradual
+  Windows에서 `wsl --shutdown`을 실행해야 적용됩니다.
+  `wsl-doctor undo`로 되돌릴 수 있습니다.
+적용할까요? [y/N]
+```
+
+| 점검 | `fix`가 하는 일 | 되돌리기 |
+|---|---|---|
+| `wslconfig-memory` | Windows 프로필의 `.wslconfig`를 편집: `[experimental] autoMemoryReclaim=gradual`, 그리고/또는 `[wsl2] memory=<값>`. 그 줄만 바뀌고 BOM과 CRLF 줄 끝은 유지됩니다. 적용하려면 **사용자가** Windows에서 `wsl --shutdown`을 실행합니다 | 파일을 바이트 단위로 복원. 수정이 새로 만든 파일이면 삭제 |
+| `git-autocrlf` | `true`가 있는 범위(global, local, 또는 `sudo`로 system)에서 `git config core.autocrlf input` | 이전 값으로 복원 |
+| `page-cache` | `sync` 후 `sudo sysctl vm.drop_caches=1`. 회수가 꺼져 있으면 캐시는 다시 차오르므로, 근본 해결은 `wslconfig-memory`입니다 | 되돌릴 수 없음. `undo`는 건너뛰고 그렇다고 알림 |
+
+참고:
+
+- **`--memory`** 는 `MB`나 `GB`가 붙은 양의 정수입니다(`8GB`, `512MB`). 문제가 한도 없음뿐이면 꼭 필요합니다. 회수가 꺼져 있는 경우 `--memory`를 주면 같은 편집에서 함께 적용됩니다. `wslconfig-memory`에 고칠 것이 없으면 `--memory`는 적용하지 않고 현재 한도를 알려 줍니다. 바꾸려면 `.wslconfig`를 직접 편집하세요.
+- **지금 있는 문제만 고칩니다.** 점검이 이제 OK면 고칠 것이 없다고 알립니다. 확인 불가 결과, `mnt-c-repo`, `vhdx-bloat`는 이유와 함께 거부합니다.
+- **계획 직전에 파일을 다시 읽습니다.** 진단 뒤에 `.wslconfig`를 고쳤다면(예: `memory`를 직접 넣음) 지금 파일 기준으로 계획하고, 사용자가 넣은 값을 덮어쓰지 않습니다.
+- **git-autocrlf를 거부하는 경우**(직접 고칠 파일 경로를 알려 줌): `git config`가 값이 있는 파일과 다른 파일에 쓰게 되는 경우입니다. `[include]`로 불러온 파일, `~/.gitconfig`가 있는데 값이 `~/.config/git/config`에 있는 경우, system 값이 `/etc/gitconfig` 밖에 있거나 `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 설정된 경우(`sudo`가 이 변수를 넘기지 않음)입니다.
+- **적용 뒤 다시 진단합니다.** 그 진단이 판단하지 못하면(예: Windows 호출 멈춤) `적용했지만 … 다시 확인하지 못했습니다(이유)`라고 알리고 종료 코드 `0`으로 끝납니다. 나중에 `wsl-doctor check`로 확인하세요.
+
+## 되돌리기
+
+```
+wsl-doctor undo             # 미리보기 → [y/N] → 가장 최근 수정 되돌리기
+wsl-doctor undo --dry-run   # 무엇이 되돌려질지만 보기
+```
+
+- `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌립니다. 되돌릴 수 없는 수정(`page-cache`)은 알리고 건너뜁니다.
+- 현재 상태가 수정이 쓴 그대로일 때만 되돌립니다. 그 뒤에 값이나 파일을 바꿨다면 멈추고 아무것도 바꾸지 않습니다.
+- 이전 undo가 되돌리기는 했지만 기록을 못 했다면, 다음 `undo`는 이미 원래대로인 것을 확인하고 아무것도 실행하지 않은 채 기록만 합니다.
+
+## 안전장치
+
+- **터미널과 명시적인 `y`(또는 `yes`) 없이는 아무것도 바꾸지 않습니다.** `--yes`는 없습니다. `--dry-run`은 절대 바꾸지 않습니다.
+- **백업이 먼저입니다.** 바꾸기 전에 이전 상태를 저널에 기록합니다. 기록에 실패하면 아무것도 바꾸지 않습니다.
+- **바꾸기 직전에 확인합니다.** 적용 직전과 되돌리기 직전에 현재 상태를 계획과 비교하고, 그 사이에 바뀐 것이 있으면 멈춥니다.
+- **파일은 원자적으로 교체합니다.** 같은 폴더의 임시 파일에 쓴 뒤 이름을 바꿉니다.
+- **셸을 쓰지 않습니다.** 명령은 인자 목록으로 실행합니다.
+- **Windows는 건드리지 않습니다.** `wsl --shutdown`을 실행하지 않고, 가상 디스크를 건드리지 않고, Windows 관리자 권한이 필요 없습니다.
+
+## 언어
+
+출력은 영어나 한국어이고, `LC_ALL`, `LC_MESSAGES`, `LANG` 순서로 처음 설정된 값을 따릅니다. `ko`로 시작하면 한국어입니다.
+
+```
+LANG=ko_KR.UTF-8 wsl-doctor check
+LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
+```
+
+`wsl-doctor check --json` 출력은 언어와 관계없이 같습니다.
+
+## 종료 코드
+
+| 명령 | `0` | `1` | `2` |
+|---|---|---|---|
+| `check` | 경고 없음(정보·확인 불가는 세지 않음) | 경고가 하나 이상 | wsl-doctor 자체 실패 |
+| `fix`, `undo` | 완료, 또는 할 일 없음 | 사용자가 거절 | 거부 또는 실패 |
+| `wsl-doctor`(UI) | 정상 종료 | — | 터미널이 아님(도움말 출력) 또는 UI 실패 |
+
+## 문제 해결
+
+**결과가 `UNKNOWN`이고 이유에 `timeout`이 있어요.** WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)이 가끔 몇 초씩 멈춥니다. `vhdx-bloat`, `wslconfig-memory`, `page-cache`는 이 호출이 필요해서 확인 불가가 될 수 있고, 그러면 실제 경고가 가려질 수 있습니다. 다시 진단하세요(UI에서는 `r`). 이 PC에서 얼마나 자주 멈추는지는 `python3 -I scripts/interop_latency.py`로 잴 수 있습니다.
+
+**"fix #N was interrupted"(수정이 중간에 끊김).** 수정이 도중에 멈췄습니다(예: `sudo` 비밀번호 프롬프트에서 Ctrl-C). 다음 `fix`나 `undo`는 먼저 현재 상태를 봅니다.
+
+- 아무것도 바뀌지 않았으면 → 실패로 기록할지 묻습니다.
+- 계획대로 다 쓰였으면 → 적용됨으로 기록할지 묻습니다(이후 `undo` 가능).
+- 그 밖이면 → 거부하고 저널 경로를 알려 줍니다. 직접 확인하세요.
+
+`y`로 답한 뒤 원래 명령을 다시 실행하세요.
+
+**"cannot write the journal" / "could not record it"(기록하지 못함).** 상태 폴더에 쓸 수 없습니다. 메시지에 시스템에 실제로 무슨 일이 있었는지가 나옵니다(예: "적용했지만 기록하지 못함"). 다음 `fix`나 `undo`가 그 수정을 다시 판정합니다.
+
+**"Cannot fix git-autocrlf: … change it in <파일> yourself".** 값이 `git config`가 쓰지 않는 파일에 있습니다([문제 고치기](#문제-고치기) 참고). 알려 준 파일에서 `autocrlf = true`를 `autocrlf = input`으로 직접 바꾸세요.
+
+**UI가 안 뜨고 도움말이 나와요.** 입력이나 출력이 터미널이 아닙니다. 파이프 없이 터미널 창에서 직접 실행하세요. 진짜 터미널이 없는 도구 안에서는 `wsl-doctor check`를 쓰세요.
+
+**"터미널이 너무 작습니다".** 창을 최소 60열 × 16행으로 키우세요.
+
+## wsl-doctor가 만드는 파일
+
+| 경로 | 내용 |
+|---|---|
+| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (기본 `~/.local/state/wsl-doctor/journal.jsonl`) | 저널: 이벤트마다 한 줄(백업이 담긴 `pending` → `applied`/`failed` → `undone`). 폴더 `0700`, 파일 `0600`. 처음 실제로 `fix`할 때 만들어지며, `check`, `--dry-run`, 되돌릴 것이 없는 `undo`는 만들지 않습니다 |
+| Windows 프로필의 `.wslconfig` | `fix wslconfig-memory`에서 `y`로 답했을 때만 바뀌거나 새로 만들어집니다 |
+
+진단은 `/proc`, `statvfs`, `git config`, `.wslconfig`를 읽고, 배포판 디스크 파일은 PowerShell로 Windows에 묻습니다. 아무것도 바꾸지 않습니다.
