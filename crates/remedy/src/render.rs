@@ -97,6 +97,8 @@ fn step_line(step: &Step, reverse: bool, lang: Lang) -> String {
                 .as_deref()
                 .map(|r| format!(" (repo {})", escape_control(&r.to_string_lossy())))
                 .unwrap_or_default();
+            // On undo the key comes from the journal: escape it like the rest.
+            let key = escape_control(key);
             match lang {
                 Lang::En => format!("set git config {flag}{repo} {key}: {old} -> {new}"),
                 Lang::Ko => format!("git config {flag}{repo} {key} 변경: {old} -> {new}"),
@@ -150,10 +152,9 @@ fn file_diff(step: &Step, reverse: bool) -> String {
             Line::Added(line) => ('+', line),
         };
         if is_section(line) {
-            if mark == '+' {
-                // Lines added after it are in it; it is shown already.
-                (section, shown) = (Some(line), Some(line));
-            }
+            // Changed lines after an added or removed header belong to it,
+            // and it is shown already.
+            (section, shown) = (Some(line), Some(line));
         } else if section.is_some() && shown != section {
             out.push_str(&format!(
                 "        {}\n",
@@ -439,6 +440,30 @@ mod tests {
         assert!(!text.contains("[wsl2]"), "{text}");
     }
 
+    /// Undoing a fix that appended a section removes it: the removed lines
+    /// belong to that section, not to the one above it.
+    #[test]
+    fn undoing_an_appended_section_shows_it_removed_with_its_lines() {
+        let undo = UndoPlan {
+            id: 1,
+            check_id: "wslconfig-memory".into(),
+            steps: wslconfig_plan(
+                Some("[experimental]\nautoMemoryReclaim=gradual\n"),
+                "[experimental]\nautoMemoryReclaim=gradual\n[wsl2]\nmemory=8GB\n",
+            )
+            .steps,
+            skipped: vec![],
+        };
+
+        let text = render_undo_plan(&undo, Lang::En);
+
+        assert!(
+            text.contains("      - [wsl2]\n      - memory=8GB\n"),
+            "{text}"
+        );
+        assert!(!text.contains("[experimental]"), "{text}");
+    }
+
     /// A file saved by Windows tools may start with a BOM before `[wsl2]`.
     #[test]
     fn a_section_after_a_bom_is_still_shown_as_context() {
@@ -533,6 +558,32 @@ mod tests {
         let text = render_undo_plan(&undo, Lang::En);
 
         assert!(text.contains("- a=2") && text.contains("+ a=1"), "{text}");
+    }
+
+    /// On undo the key comes from the journal; a forged one must not rewrite
+    /// the preview line the user confirms.
+    #[test]
+    fn a_git_key_from_the_journal_is_escaped_in_the_undo_preview() {
+        let undo = UndoPlan {
+            id: 1,
+            check_id: "git-autocrlf".into(),
+            steps: vec![Step::SetGitConfig {
+                scope: GitScope::System,
+                repo: None,
+                key: "core.fsmonitor\x1b[2K\rcore.autocrlf".into(),
+                from: Some("true".into()),
+                to: "input".into(),
+            }],
+            skipped: vec![],
+        };
+
+        let text = render_undo_plan(&undo, Lang::En);
+
+        assert!(!text.contains('\x1b') && !text.contains('\r'), "{text:?}");
+        assert!(
+            text.contains(r"core.fsmonitor\x1b[2K\rcore.autocrlf"),
+            "{text}"
+        );
     }
 
     #[test]
