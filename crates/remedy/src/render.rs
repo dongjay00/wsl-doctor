@@ -157,7 +157,7 @@ fn file_diff(step: &Step, reverse: bool) -> String {
         } else if section.is_some() && shown != section {
             out.push_str(&format!(
                 "        {}\n",
-                escape_control(section.unwrap_or(""))
+                escape_control(without_bom(section.unwrap_or("")))
             ));
             shown = section;
         }
@@ -166,8 +166,14 @@ fn file_diff(step: &Step, reverse: bool) -> String {
     out
 }
 
+/// A `[section]` header. A leading BOM (files saved by Windows tools) is not
+/// whitespace, so it is skipped too.
 fn is_section(line: &str) -> bool {
-    line.trim_start().starts_with('[')
+    without_bom(line).trim_start().starts_with('[')
+}
+
+fn without_bom(line: &str) -> &str {
+    line.trim_start_matches('\u{feff}')
 }
 
 enum Line<'a> {
@@ -436,6 +442,26 @@ mod tests {
     /// Lines shared at the start and end stay out of the table; when what is
     /// left is too big for it, old lines are listed and then new ones. (Kept
     /// small: even without these guards the table here stays under 100 MB.)
+    /// A file saved by Windows tools may start with a BOM before `[wsl2]`.
+    #[test]
+    fn a_section_after_a_bom_is_still_shown_as_context() {
+        let plan = wslconfig_plan(
+            Some("\u{feff}[wsl2]\r\nswap=0\r\nmemory=4GB\r\n"),
+            "\u{feff}[wsl2]\r\nswap=0\r\nmemory=8GB\r\n",
+        );
+
+        let text = render_plan(&plan, Lang::En);
+
+        assert!(
+            text.contains("        [wsl2]\n      - memory=4GB\n"),
+            "{text}"
+        );
+        assert!(
+            !text.contains('\u{feff}'),
+            "no invisible BOM in the preview"
+        );
+    }
+
     fn refs(v: &[String]) -> Vec<&str> {
         v.iter().map(String::as_str).collect()
     }
