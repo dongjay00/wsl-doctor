@@ -46,8 +46,8 @@ T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·
 - [x] Task 5: `f` / `u` 일시 정지 흐름
 
 ### Checkpoint B: 수정 흐름
-- [ ] Success Criteria 1–7
-- [ ] 사람: Doctor 탭 확인, `f`로 미리보기까지 간 뒤 `N` → 아무것도 안 바뀜(파일 sha256 전후 비교), `u` → 되돌릴 것 없음. 실제 적용(`y`)은 하지 않음
+- [x] Success Criteria 1–7
+- [x] 사람: Doctor 탭 확인, `f`로 미리보기까지 간 뒤 `N` → 아무것도 안 바뀜(파일 sha256 전후 비교), `u` → 되돌릴 것 없음. 실제 적용(`y`)은 하지 않음
 
 ### Phase 3: 마무리
 - [ ] Task 6: 남은 성공 기준, README, doctor spec 반영

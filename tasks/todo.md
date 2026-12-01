@@ -140,7 +140,7 @@ Plan: tasks/plan.md
 
 **Verification:**
 - [x] 공통 Verification
-- [ ] 수동(Checkpoint B에서): `f` → 미리보기 → `N`, `u` → 되돌릴 것 없음
+- [x] 수동(Checkpoint B에서): `f` → 미리보기 → `N`, `u` → 되돌릴 것 없음
 
 **Notes (구현):**
 - 흐름은 `cockpit::run(lang, flow)`로 주입: 바이너리의 `run_fix_command`/`run_undo_command`(= `fix`/`undo` 명령과 같은 코드, `dry_run=false`).
@@ -155,8 +155,8 @@ Plan: tasks/plan.md
 **Estimated scope:** Medium
 
 ### Checkpoint B: 수정 흐름
-- [ ] Success Criteria 1–7
-- [ ] 사람: Doctor 탭 확인, `f`로 미리보기까지 간 뒤 `N` → 아무것도 안 바뀜(`.wslconfig`·`~/.gitconfig` sha256 전후 비교), `u` → 되돌릴 것 없음. 실제 적용(`y`)은 하지 않음
+- [x] Success Criteria 1–7
+- [x] 사람: Doctor 탭 확인, `f`로 미리보기까지 간 뒤 `N` → 아무것도 안 바뀜(`.wslconfig`·`~/.gitconfig` sha256 전후 비교), `u` → 되돌릴 것 없음. 실제 적용(`y`)은 하지 않음
 
 ---
 
