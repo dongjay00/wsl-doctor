@@ -25,8 +25,13 @@ use runtime::{
 /// Runs the TUI until the user quits. The caller checks that stdin and stdout
 /// are terminals. For `f` and `u` the TUI steps aside and calls `flow` on the
 /// plain terminal; it runs remedy's own fix or undo flow and returns its exit
-/// code. Returns the exit code.
-pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32> {
+/// code. `flush_input` drops keys typed before a question there (the binary:
+/// `tcflush`), called right before each answer is read. Returns the exit code.
+pub fn run(
+    lang: Lang,
+    flush_input: &mut dyn FnMut(),
+    flow: &mut dyn FnMut(Request) -> i32,
+) -> io::Result<i32> {
     // Raw mode, alternate screen, and a panic hook that restores both.
     let mut terminal = match ratatui::try_init() {
         Ok(terminal) => terminal,
@@ -42,7 +47,7 @@ pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32> 
     let mut app = App::new(lang);
     let mut handover = Handover {
         screen: restore.screen(),
-        console: &mut PlainConsole,
+        console: &mut PlainConsole { flush_input },
         flow,
     };
     run_loop(
@@ -73,9 +78,11 @@ pub fn run(lang: Lang, flow: &mut dyn FnMut(Request) -> i32) -> io::Result<i32> 
 }
 
 /// stdin and stdout while the TUI is away.
-struct PlainConsole;
+struct PlainConsole<'a> {
+    flush_input: &'a mut dyn FnMut(),
+}
 
-impl Console for PlainConsole {
+impl Console for PlainConsole<'_> {
     fn say(&mut self, line: &str) {
         let mut out = io::stdout().lock();
         // Nowhere to report a failed write to the terminal itself.
@@ -83,13 +90,29 @@ impl Console for PlainConsole {
     }
 
     fn ask(&mut self, prompt: &str) -> io::Result<String> {
-        let mut out = io::stdout().lock();
-        write!(out, "{prompt}")?;
-        out.flush()?;
-        let mut line = String::new();
-        io::stdin().lock().read_line(&mut line)?;
-        Ok(line)
+        ask_on(
+            &mut io::stdout().lock(),
+            &mut io::stdin().lock(),
+            self.flush_input,
+            prompt,
+        )
     }
+}
+
+/// Shows `prompt`, drops anything typed before it showed, then reads one
+/// line: only what is typed after the question is the answer.
+fn ask_on(
+    out: &mut dyn Write,
+    input: &mut dyn BufRead,
+    flush_input: &mut dyn FnMut(),
+    prompt: &str,
+) -> io::Result<String> {
+    write!(out, "{prompt}")?;
+    out.flush()?;
+    flush_input();
+    let mut line = String::new();
+    input.read_line(&mut line)?;
+    Ok(line)
 }
 
 /// The real system.
@@ -109,5 +132,66 @@ impl Services for RealServices {
 
     fn doctor_done(&mut self) -> Option<app::DoctorDone> {
         self.checks.poll()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// Logs what is written (and flushed) to the terminal.
+    struct Out(Log);
+    impl Write for Out {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0
+                .borrow_mut()
+                .push(format!("write {}", String::from_utf8_lossy(buf)));
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Logs the moment the answer is read.
+    struct In(Log, &'static [u8]);
+    impl io::Read for In {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.borrow_mut().push("read".into());
+            let n = self.1.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.1[..n]);
+            self.1 = &self.1[n..];
+            Ok(n)
+        }
+    }
+
+    /// Spec hardening-2 D7: keys typed before a question shows (while the TUI
+    /// was away) are dropped; the flush comes after the prompt, before the read.
+    #[test]
+    fn a_question_drops_typed_ahead_input_after_showing_the_prompt() {
+        let log = Log::default();
+        let flush_log = Rc::clone(&log);
+        let mut flush_input = move || flush_log.borrow_mut().push("flush".into());
+        let mut input = io::BufReader::new(In(Rc::clone(&log), b"8GB\n"));
+
+        let answer = ask_on(
+            &mut Out(Rc::clone(&log)),
+            &mut input,
+            &mut flush_input,
+            "Memory limit: ",
+        )
+        .unwrap();
+
+        assert_eq!(answer, "8GB\n");
+        assert_eq!(
+            log.borrow()[..3],
+            ["write Memory limit: ", "flush", "read"],
+            "{:?}",
+            log.borrow()
+        );
     }
 }

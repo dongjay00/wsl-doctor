@@ -44,11 +44,15 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - 변이 4개 잡힘(첫 줄 판별 항상 거짓·항상 참, BOM 반복 처리 빼기, 첫 줄의 BOM을 모두 빼기)
 
 ## Task 5: TUI 프롬프트 입력 비우기 (spec D, SC 6)
-- [ ] `cockpit::run`에 비우기 훅, `PlainConsole::ask`가 묻기 직전에 호출
-- [ ] 바이너리가 `tcflush` 훅을 넘김
-- [ ] 가짜 훅으로 순서 테스트, 가능하면 pty 테스트
+- [x] `cockpit::run`에 비우기 훅, `PlainConsole::ask`가 묻기 직전에 호출
+- [x] 바이너리가 `tcflush` 훅을 넘김
+- [x] 가짜 훅으로 순서 테스트 — pty 테스트는 넣지 않음(아래)
 
 **Files:** `crates/cockpit/src/{lib.rs,runtime.rs}`, `crates/wsl-doctor/src/main.rs`, `crates/wsl-doctor/tests/no_args.rs`
+
+- `cockpit::run(lang, flush_input, flow)`, `PlainConsole`이 `ask_on`(입출력 주입 가능)으로 프롬프트 → 비우기 → 읽기. 바이너리는 remedy와 같은 `flush_stdin`(`tcflush`)을 넘김
+- 변이 2개 잡힘(비우기 빼기, 프롬프트 전에 비우기). 기존 pty `u` 테스트 통과
+- pty 테스트 미추가(SC 6 "가능하면"): crossterm은 대기 중인 키를 한 번에 자기 버퍼로 읽으므로, 실제로 터미널 큐에 남는 키를 만들려면 TUI가 넘긴 뒤 프롬프트 전의 짧은 틈에 입력해야 함 → 시간에 기대는 불안정한 테스트가 됨. 바이너리 쪽 연결(`flush_stdin` 전달)은 읽기로만 확인
 
 ## Task 6: 테스트 빈틈 (spec E, SC 7)
 - [ ] 원자적 쓰기의 쓰기·권한·이름 바꾸기 실패 → 임시 파일 없음(실패 주입)
