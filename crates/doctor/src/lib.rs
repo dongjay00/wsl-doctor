@@ -36,6 +36,24 @@ mod tests {
         assert_eq!(ids, expected);
     }
 
+    /// The report order; `swap-usage` sits with the other memory check.
+    #[test]
+    fn the_checks_and_their_order() {
+        let ids: Vec<_> = all_checks().iter().map(|c| c.id()).collect();
+
+        assert_eq!(
+            ids,
+            [
+                "mnt-c-repo",
+                "page-cache",
+                "swap-usage",
+                "wslconfig-memory",
+                "git-autocrlf",
+                "vhdx-bloat"
+            ]
+        );
+    }
+
     #[test]
     fn outside_wsl2_windows_side_checks_are_unknown_and_nothing_panics() {
         use probe::{Probed, WslEnv};

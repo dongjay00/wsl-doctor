@@ -422,6 +422,39 @@ mod tests {
         insta::assert_snapshot!(render_text(&sample_report(), Lang::En));
     }
 
+    /// `swap-usage` as shown: each outcome's summary, evidence and action
+    /// filled from its evidence, in both languages.
+    #[test]
+    fn swap_usage_lines_in_both_languages() {
+        use crate::checks::{Check, SwapUsage, healthy_snapshot};
+        use probe::{MemInfo, Probed, StaticSnapshot};
+        const GIB: u64 = 1 << 30;
+        let run = |used: u64, available: u64| {
+            SwapUsage.run(&StaticSnapshot {
+                memory: Probed::Ok(MemInfo {
+                    total: 12 * GIB,
+                    available,
+                    free: 0,
+                    cached: 0,
+                    buffers: 0,
+                    swap_total: 8 * GIB,
+                    swap_free: 8 * GIB - used,
+                    sreclaimable: 0,
+                }),
+                ..healthy_snapshot()
+            })
+        };
+        let report = Report {
+            findings: vec![run(6 * GIB, GIB), run(3 * GIB, 6 * GIB), run(0, 6 * GIB)],
+        };
+
+        insta::assert_snapshot!(format!(
+            "{}\n{}",
+            render_text(&report, Lang::En),
+            render_text(&report, Lang::Ko)
+        ));
+    }
+
     #[test]
     fn korean_report_layout() {
         insta::assert_snapshot!(render_text(&sample_report(), Lang::Ko));

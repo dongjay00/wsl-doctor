@@ -200,15 +200,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::checks::{Check, SwapUsage};
-
-    /// The checks whose text is checked. `swap-usage` is added here until it
-    /// is registered in `all_checks` (swap-check Task 2).
-    fn all_checks() -> Vec<Box<dyn Check>> {
-        let mut checks = crate::checks::all_checks();
-        checks.push(Box::new(SwapUsage));
-        checks
-    }
+    use crate::checks::all_checks;
 
     /// `{key}` names used by a template.
     fn placeholders(template: &str) -> Vec<&str> {

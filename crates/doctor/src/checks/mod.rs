@@ -57,11 +57,12 @@ pub(crate) fn assert_declared(check: &dyn Check, finding: &Finding) {
     }
 }
 
-/// Every V1 check, in report order.
+/// Every check, in report order.
 pub fn all_checks() -> Vec<Box<dyn Check>> {
     vec![
         Box::new(MntCRepo),
         Box::new(PageCache),
+        Box::new(SwapUsage),
         Box::new(WslconfigMemory),
         Box::new(GitAutocrlf),
         Box::new(VhdxBloat),
