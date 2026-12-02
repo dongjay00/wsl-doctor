@@ -118,6 +118,7 @@ pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_j
 | check id | 쓰는 probe 항목 | 판정 | outcome | fix |
 |---|---|---|---|---|
 | `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
+| `interop-latency` (0.3, `spec/SPEC-interop-latency.md`) | `interop` | 시간 초과된 Windows 호출 있음 → **Info** `timed-out` / 가장 느린 호출 ≥ 1.5초 → **Info** `slow` / 그 밖 → Ok / 호출 없음 → Ok `not-used`. 맨 끝에 실행 | `timed-out` / `slow` / `ok` / `not-used` | None |
 | `swap-usage` (0.3, `spec/SPEC-swap-check.md`) | `memory` | 스왑 사용(`swap_total − swap_free`) ≥ 스왑의 25% 그리고 ≥ 512 MiB, MemAvailable < MemTotal의 10% → **Warn** / 스왑 조건만 → **Info** / 그 밖(스왑 없음 포함) → Ok. 정수 비교 | `memory-pressure` / `swap-in-use` / `ok` | None (조치 문구) |
 | `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok (이때는 `wslconfig`가 없어도 Ok) | `large-cache` / `ok` | InWsl (캐시 회수) |
 | `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없거나 빈 값 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | InWsl (`.wslconfig` 직접 편집, 적용은 `wsl --shutdown` 후) — SPEC-doctor-fix-kinds |
@@ -239,7 +240,7 @@ impl Check for VhdxBloat {
 
 - **(Task 7, 2026-11-27) `autoMemoryReclaim` 판정을 공식 문서에 맞춘다.** 출처: https://learn.microsoft.com/en-us/windows/wsl/wsl-config (페이지 메타데이터 2026-10-16). 문서 내용: 이 설정은 `[experimental]` 섹션에 있고, 값은 `disabled`·`gradual`·`dropCache`, **기본값 `dropCache`**, "`dropCache` or an unknown value"면 즉시 회수. 문서에 키 대소문자 규칙은 없어 대소문자를 무시해 읽는다. 문서는 이 기본값이 적용되는 WSL 버전을 밝히지 않는다 — 개발 PC는 WSL 2.7.10.0. 따라서 reclaim은 `disabled`일 때만 꺼진 것으로 보고, outcome 이름을 `no-memory-reclaim` → `reclaim-disabled`로 바꾼다.
 
-- **(Checkpoint B, 2026-11-27) Unknown은 종료 코드에 반영하지 않는다(변경 없음).** Windows interop 지연 구간에는 `vhdx-bloat`(PowerShell)와, `windows_profile` 실패를 거쳐 `wslconfig-memory`·`page-cache`가 Unknown이 될 수 있고, 그러면 실제 Warn이 가려져 종료 코드가 0이 된다(실측: `cmd.exe` 40회 중 2회 10초 정지 구간에서 재현). 사람은 요약의 "N unknown"으로 알 수 있으므로 V1은 그대로 두고, README에 이 한계를 적는다. "결과 불완전" 종료 코드(예: 3)는 Deferred.
+- **(Checkpoint B, 2026-11-27) Unknown은 종료 코드에 반영하지 않는다(변경 없음).** Windows interop 지연 구간에는 `vhdx-bloat`(PowerShell)와, `windows_profile` 실패를 거쳐 `wslconfig-memory`·`page-cache`가 Unknown이 될 수 있고, 그러면 실제 Warn이 가려져 종료 코드가 0이 된다(실측: `cmd.exe` 40회 중 2회 10초 정지 구간에서 재현). 사람은 요약의 "N unknown"으로 알 수 있으므로 V1은 그대로 두고, README에 이 한계를 적는다. "결과 불완전" 종료 코드(예: 3)는 Deferred. → **(0.3, `spec/SPEC-interop-latency.md`) 바뀜:** Warn이 없고 Unknown이 있으면 3(기본 동작), Warn이면 1, 그 밖 0. 새 점검 `interop-latency`(맨 끝, Info 이하: `timed-out`/`slow` ≥ 1.5초/`ok`/`not-used`)가 Windows 호출이 어땠는지 알린다. evidence에 `Millis`·`Count` 값 종류 추가(JSON은 숫자).
 
 ## Open Questions
 - (없음)

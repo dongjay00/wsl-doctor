@@ -55,6 +55,6 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - [ ] SC 1–8, CI 초록, 이 PC에서 `check`(영·한·JSON)
 
 ## Task 6: 문서·spec, PR
-- [ ] CHANGELOG `[Unreleased]`(새 점검, 종료 코드 3, JSON `interop`), README·가이드 종료 코드 표·점검 표·알려진 한계
-- [ ] `SPEC-probe.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`, `SPEC-interop-latency.md` Status: implemented
+- [x] CHANGELOG `[Unreleased]`(새 점검, 종료 코드 3, JSON `interop`), README·가이드 종료 코드 표·점검 표·알려진 한계
+- [x] `SPEC-probe.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`, `SPEC-interop-latency.md` Status: implemented
 - [ ] PR → CI → `main`

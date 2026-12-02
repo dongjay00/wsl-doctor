@@ -1,6 +1,6 @@
 # Spec Delta: interop-latency — Windows 호출이 멈출 때 결과가 불완전함을 알리기
 
-Status: approved (2026-12-02)
+Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-probe.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`에 반영
 Version: 0.3.0의 셋째 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-probe.md`, `spec/SPEC-doctor.md`, `spec/SPEC-cockpit.md`, README·가이드 (출시 후 반영)
 
@@ -72,3 +72,17 @@ WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)은 가끔 몇
 
 ## Open Questions
 - (없음)
+
+## 결과 (2026-12-02)
+| SC | 확인 |
+|---|---|
+| 1 | probe `windows_calls_are_timed_without_adding_any`(호출이 700 ms를 쓰는 테스트 러너), `a_windows_call_that_times_out_is_recorded_as_such`, doctor 경계 1499·1500·1501 ms, `not-used` |
+| 2 | 같은 테스트의 FakeRunner 호출 수, `wslpath`·`git` 미기록, 시작 못 한 프로그램 미기록 |
+| 3 | `Report::exit_code` 단위 테스트, 바이너리 `tests/exit_code.rs`(PATH 비움 → WARN 있으면 1, 없으면 3), `check --help` |
+| 4 | JSON 스냅샷 둘은 `interop` 추가만 |
+| 5 | cockpit 스냅샷 `the_status_shows_the_windows_delay`(영·한 5가지), `a_narrow_screen_keeps_the_tabs_and_the_timeout`, 색 테스트 |
+| 6 | 카탈로그 완전성, `assert_declared`, 렌더 스냅샷 `interop_latency_lines_in_both_languages` |
+| 7 | 이 PC: `interop-latency` ok(powershell.exe 0.5–0.7s), 종료 코드 1(vhdx). PATH를 비우면 3 |
+| 8 | 테스트·pty·clippy·fmt·CI(PR #6) |
+
+- 계획에서 바뀐 것: TUI는 `DoctorDone`에 요약을 따로 싣지 않고 보고서의 `interop-latency` 결과를 읽는다. 측정 스크립트는 PowerShell 조회도 probe와 달라 함께 맞췄다.
