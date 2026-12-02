@@ -4,6 +4,7 @@ version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "WSL2 checks over probe snapshots for wsl-doctor"
 
 [dependencies]

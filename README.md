@@ -202,7 +202,9 @@ The ignored tests also start the terminal UI in a pseudo-terminal (util-linux `s
 
 Real-system tests can fail with a `timeout` reason during an interop stall; rerun once, and if they still time out, run `python3 -I scripts/interop_latency.py` to confirm it is the environment.
 
-Specs and plans live in `spec/` and `tasks/`.
+The quality bar and the command behind each rule are in [CONSTRAINTS.md](CONSTRAINTS.md). Before a commit, `scripts/check-task.sh` runs the floor guard, fmt, clippy and the tests with coverage (it needs `cargo-llvm-cov`, `uv` and Node). `.github/workflows/constraints.yml` adds the secret scan, mutation testing of each pull request's changes and the dependency policy (`deny.toml`).
+
+Why the code is built the way it is: [docs/decisions/](docs/decisions/README.md). Specs and plans live in `spec/` and `tasks/`.
 
 ## License
 

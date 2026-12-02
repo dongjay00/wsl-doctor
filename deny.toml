@@ -1,0 +1,38 @@
+# cargo-deny policy (CONSTRAINTS.md, "Dependencies"). Run: cargo deny check
+# wsl-doctor is built only for Linux (WSL2), so crates for other targets in
+# Cargo.lock are not judged.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]
+all-features = true
+
+[advisories]
+# Same database as `cargo audit`; any advisory fails, including unmaintained
+# and yanked crates.
+yanked = "deny"
+
+[licenses]
+# Permissive licenses compatible with shipping an MIT static binary.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+ignore = true
+
+[bans]
+# Two versions of one crate is common in the ratatui/crossterm stack; shown,
+# not failed.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

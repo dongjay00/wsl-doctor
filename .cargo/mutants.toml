@@ -1,0 +1,14 @@
+# cargo-mutants settings (CONSTRAINTS.md, "Mutation"). Run on a diff:
+#   git diff origin/main... > /tmp/pr.diff && cargo mutants --in-diff /tmp/pr.diff
+exclude_re = [
+    # The diff table's size cap: a mutant there can make the diff quadratic
+    # in memory on the large-file test.
+    'render\.rs.*\b(diff_lines|table_diff)\b',
+]
+exclude_globs = [
+    # Command dispatch of the real binary: a mutant could route a test's
+    # read-only `check` somewhere else.
+    "crates/wsl-doctor/src/main.rs",
+]
+# Each mutant runs the default suite only (never the #[ignore]d real-system
+# or pseudo-terminal tests).
