@@ -1,6 +1,7 @@
 //! The V1 checks. Each is a pure function of a [`StaticSnapshot`].
 
 mod git_autocrlf;
+mod interop_latency;
 mod mnt_c_repo;
 mod page_cache;
 mod swap_usage;
@@ -8,6 +9,7 @@ mod vhdx_bloat;
 mod wslconfig_memory;
 
 pub use git_autocrlf::GitAutocrlf;
+pub use interop_latency::InteropLatency;
 pub use mnt_c_repo::MntCRepo;
 pub use page_cache::PageCache;
 pub use swap_usage::SwapUsage;
@@ -66,6 +68,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(WslconfigMemory),
         Box::new(GitAutocrlf),
         Box::new(VhdxBloat),
+        Box::new(InteropLatency),
     ]
 }
 

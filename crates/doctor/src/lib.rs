@@ -36,7 +36,8 @@ mod tests {
         assert_eq!(ids, expected);
     }
 
-    /// The report order; `swap-usage` sits with the other memory check.
+    /// The report order; `swap-usage` sits with the other memory check, and
+    /// `interop-latency`, which explains the others, comes last.
     #[test]
     fn the_checks_and_their_order() {
         let ids: Vec<_> = all_checks().iter().map(|c| c.id()).collect();
@@ -49,7 +50,8 @@ mod tests {
                 "swap-usage",
                 "wslconfig-memory",
                 "git-autocrlf",
-                "vhdx-bloat"
+                "vhdx-bloat",
+                "interop-latency"
             ]
         );
     }

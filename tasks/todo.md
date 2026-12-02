@@ -15,10 +15,16 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - 이 PC: `cmd.exe` 107 ms, `powershell.exe` 544 ms
 
 ## Task 2: 새 점검 `interop-latency` (spec B, SC 1, 6)
-- [ ] `timed-out`(Info) / `slow`(Info, ≥ 1.5초) / `ok` / `not-used`, evidence 4개
-- [ ] 경계 1.5초 바로 아래·정확히, 영·한 문구, `all_checks()` 끝에 등록
+- [x] `timed-out`(Info) / `slow`(Info, ≥ 1.5초) / `ok` / `not-used`, evidence 4개
+- [x] 경계 1.5초 바로 아래·정확히, 영·한 문구, `all_checks()` 끝에 등록
 
 **Files:** `crates/doctor/src/checks/{interop_latency.rs,mod.rs}`, `crates/doctor/src/render/catalog.rs`, `crates/doctor/src/lib.rs`
+
+- `InteropLatency`(가장 느린 호출: 같은 시간이면 앞의 것), 근거 값 종류 `Millis`(`0.5s`)·`Count` 추가(JSON은 숫자 그대로). `all_checks()` 맨 끝
+- "모든 점검이 Warn" 테스트 데이터에 시간 초과 호출을 넣고, 이 점검은 Info `timed-out`인지 따로 확인(설계상 Warn이 아님)
+- 기존 스냅샷 변화 없음, 렌더 스냅샷 `interop_latency_lines_in_both_languages`(4 outcome × 영·한) 추가 — 처음 영어 근거 문구("… 0.5s of 2 calls")가 어색해 "slowest of 2 calls: …"로 고침
+- 변이 5개 잡힘(1501 ms, 엄격 비교, 시간 초과 무시, 가장 빠른 것을 고름, Warn으로)
+- 이 PC: `ok`, powershell.exe 0.5–0.7s, 요약 "1 warning, 0 info, 0 unknown, 6 ok"
 
 ## Task 3: `check` 종료 코드 3 (spec C, SC 3)
 - [ ] `Report::exit_code`: Warn 1, Unknown만 3, 그 밖 0
