@@ -31,8 +31,24 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
         return Ok(None); // `pending()` found it, so this does not happen
     };
     // Only a fix wsl-doctor writes is read back and judged.
-    let steps = check_steps(id, &fix.steps, sys, journal)?;
-    // A cache drop leaves no state to compare; the other steps decide.
+    let steps = check_steps(fix, sys, journal)?;
+    let record = judge_steps(id, &steps, sys, journal)?;
+    Ok(Some(Resolution {
+        id,
+        check_id: fix.check_id.clone().unwrap_or_default(),
+        record,
+    }))
+}
+
+/// `Applied` if every step is as written, `Failed` if none was changed,
+/// `Unresolved` otherwise. A cache drop leaves no state to compare; the other
+/// steps decide.
+fn judge_steps(
+    id: u64,
+    steps: &[Step],
+    sys: &System,
+    journal: &Journal,
+) -> Result<EventKind, RemedyError> {
     let judged: Vec<&Step> = steps
         .iter()
         .filter(|s| !matches!(s, Step::DropCaches))
@@ -50,22 +66,15 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
             first_difference = judge(check_before(step, sys))?;
         }
     }
-    let record = match (all_written, first_difference) {
-        (true, _) => EventKind::Applied,
-        (false, None) => EventKind::Failed,
-        (false, Some(err)) => {
-            return Err(RemedyError::Unresolved {
-                id,
-                reason: err.to_string(),
-                journal: journal.path(),
-            });
-        }
-    };
-    Ok(Some(Resolution {
-        id,
-        check_id: fix.check_id.clone().unwrap_or_default(),
-        record,
-    }))
+    match (all_written, first_difference) {
+        (true, _) => Ok(EventKind::Applied),
+        (false, None) => Ok(EventKind::Failed),
+        (false, Some(err)) => Err(RemedyError::Unresolved {
+            id,
+            reason: err.to_string(),
+            journal: journal.path(),
+        }),
+    }
 }
 
 /// Records the judgment as one event, after judging again: if the state or the
@@ -218,6 +227,25 @@ mod tests {
         assert!(matches!(err, RemedyError::GitSystemEnv { .. }), "{err}");
     }
 
+    /// The `undoable` flag is part of a fix's shape: a cache drop is never
+    /// undoable, the other fixes always are.
+    #[test]
+    fn an_interrupted_fix_with_the_wrong_undoable_flag_is_refused() {
+        for (check_id, undoable, step) in [
+            ("page-cache", true, Step::DropCaches),
+            ("git-autocrlf", false, git_step()),
+        ] {
+            let (_tmp, journal) = interrupted(check_id, undoable, vec![step]);
+
+            let err = plan_resolve(&journal, &sys(Some("true"), None)).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{check_id}: {err}"
+            );
+        }
+    }
+
     #[test]
     fn without_an_interrupted_fix_there_is_nothing_to_resolve() {
         let tmp = tempfile::tempdir().unwrap();
@@ -313,14 +341,19 @@ mod tests {
             before: None,
             after: "[wsl2]\r\nmemory=8GB\r\n".into(),
         };
-        let (_tmp, journal) = interrupted("mixed", true, vec![git_step(), edit]);
+        // No V1 fix writes two steps (the journal check refuses one), so the
+        // judging itself is tested with two.
+        let steps = [git_step(), edit];
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![]);
 
         // The git value is as written, the file is still missing.
-        let git_only = plan_resolve(&journal, &sys(Some("input"), None));
+        let git_only = judge_steps(1, &steps, &sys(Some("input"), None), &journal);
         // The file is as written, the git value is still as before.
-        let file_only = plan_resolve(
-            &journal,
+        let file_only = judge_steps(
+            1,
+            &steps,
             &sys(Some("true"), Some("[wsl2]\r\nmemory=8GB\r\n")),
+            &journal,
         );
 
         assert!(

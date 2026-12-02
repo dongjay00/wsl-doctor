@@ -213,13 +213,23 @@ mod tests {
                 let fields: Vec<&str> = direct.trim_end_matches('\n').split('\t').collect();
                 let file = fields[1].strip_prefix("file:").unwrap();
                 let values = format!("{}\0", fields[2]).repeat(count);
+                let query = if fields[0] == "local" {
+                    LOCAL_VALUES_QUERY.to_owned()
+                } else {
+                    all_values_query(file)
+                };
                 runner
                     .with_stdout(DIRECT_QUERY, &nul(direct))
-                    .with_stdout(&all_values_query(file), &values)
+                    .with_stdout(&query, &values)
             }
             None => runner.with_output(DIRECT_QUERY, CommandOutput::from_bytes(Some(1), b"", b"")),
         }
     }
+
+    /// git prints a local origin as `.git/config` relative to the work tree
+    /// root, also from a subfolder; `--local` reads that file from anywhere.
+    const LOCAL_VALUES_QUERY: &str =
+        "git -C /home/user/proj config --local -z --get-all core.autocrlf";
 
     fn all_values_query(file: &str) -> String {
         format!("git -C /home/user/proj config --file {file} -z --get-all core.autocrlf")
@@ -446,6 +456,24 @@ mod tests {
             assert!(reason.contains("more than once"), "{reason}");
             assert!(reason.contains(file), "{reason}");
         }
+    }
+
+    /// The value was just found there; if the file cannot be read again,
+    /// the count is unknown, not zero.
+    #[test]
+    fn a_value_that_cannot_be_counted_is_unknown() {
+        let line = "global\tfile:/home/user/.gitconfig\ttrue\n";
+        let runner = FakeRunner::new()
+            .with_stdout(SCOPE_QUERY, &nul(line))
+            .with_stdout(DIRECT_QUERY, &nul(line))
+            .with_output(
+                &all_values_query(GITCONFIG),
+                CommandOutput::from_bytes(Some(1), b"", b""),
+            );
+
+        let r = plan_for("git-autocrlf", &snapshot(Some("true")), runner);
+
+        assert!(matches!(r, Err(Refusal::Unknown(_))), "{r:?}");
     }
 
     #[test]

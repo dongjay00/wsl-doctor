@@ -56,6 +56,44 @@ fn a_yes_typed_before_the_question_is_dropped() {
     assert!(setup.gitconfig().contains("autocrlf = true"), "unchanged");
 }
 
+/// From a subfolder of a repository whose `.git/config` sets core.autocrlf
+/// twice, the fix is refused before the preview (git would refuse to
+/// overwrite it after the `y`). Real git, temporary config, `--dry-run`.
+#[test]
+#[ignore = "runs the binary and git in a temporary repository"]
+fn a_duplicate_local_value_is_refused_from_a_subfolder() {
+    let setup = Setup::new();
+    let d = setup.dir.path();
+    std::fs::write(d.join("gitconfig"), "").unwrap();
+    let repo = d.join("repo");
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", d.join("gitconfig"))
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "--local", "core.autocrlf", "true"]);
+    git(&["config", "--local", "--add", "core.autocrlf", "true"]);
+
+    let out = std::process::Command::new(BIN)
+        .args(["fix", "git-autocrlf", "--dry-run"])
+        .current_dir(repo.join("sub"))
+        .env("GIT_CONFIG_GLOBAL", d.join("gitconfig"))
+        .env("XDG_STATE_HOME", d.join("state"))
+        .output()
+        .unwrap();
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(text.contains("more than once"), "{text}");
+}
+
 /// The user must see the preview: with stdout going to a file, nothing is
 /// asked and nothing changes.
 #[test]

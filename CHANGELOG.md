@@ -15,10 +15,12 @@ read as before.
 - `undo`, `undo --dry-run` and judging an interrupted fix check every step
   read from the journal: only `core.autocrlf` from `true` to `input` (a
   local one in an absolute repository path) or `.wslconfig` in the current
-  Windows profile are accepted, and the computed `.wslconfig` path is used
-  rather than the journal's spelling of it. Anything else, or a fix with
-  more than one `pending` record, is refused with the journal path; nothing
-  is run.
+  Windows profile are accepted, each fix only in the shape it writes (one
+  git step, one `.wslconfig` step, or one cache drop), and the computed
+  `.wslconfig` path is used rather than the journal's spelling of it.
+  Anything else, or a fix with more than one `pending` record, is refused
+  with the journal path; nothing is run. Undoing a `.wslconfig` fix thus
+  needs Windows to answer for the profile.
 - The state folder is refused if it is a symbolic link, owned by another
   user, or writable by group or others; it is checked on the opened folder
   and the journal is opened inside it, so the path cannot be swapped in
@@ -45,7 +47,7 @@ read as before.
 
 ### Newly refused
 - `sudo -E wsl-doctor fix …` with your `HOME`, a state folder on a Windows
-  drive (`/mnt/c` shows everything as `0777`), and piping `fix`/`undo`
+  drive (by default `/mnt/c` shows everything as `0777`), and piping `fix`/`undo`
   output into `tee` or `less`.
 
 ### Known limitations

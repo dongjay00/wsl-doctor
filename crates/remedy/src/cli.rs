@@ -21,7 +21,8 @@ use crate::undo::{Undone, plan_undo, undo};
 pub struct Terminal<'a> {
     pub out: &'a mut dyn Write,
     pub input: &'a mut dyn BufRead,
-    /// stdin is a terminal; without one nothing is changed.
+    /// stdin and stdout are both terminals (the user sees the preview and
+    /// types the answer); otherwise nothing is changed.
     pub interactive: bool,
     pub lang: Lang,
     /// Drops input typed before a question was shown; called right before
@@ -985,8 +986,9 @@ mod tests {
         );
         assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
 
-        // An undoable fix #1 and a newer non-undoable #2, both with a hostile
-        // check id (a hand-edited journal): the skip line and the preview print them.
+        // A newer non-undoable #2 with a hostile check id (a hand-edited
+        // journal): the skip line prints it. (#1 must be a real git-autocrlf
+        // fix to get as far as the preview.)
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();
         let git_step = crate::plan::Step::SetGitConfig {
@@ -1004,7 +1006,13 @@ mod tests {
                         id,
                         event,
                         time: 1,
-                        check_id: pending.then(|| "evil\u{1b}]0;x\u{7}".into()),
+                        check_id: pending.then(|| {
+                            if id == 1 {
+                                "git-autocrlf".into()
+                            } else {
+                                "evil\u{1b}]0;x\u{7}".into()
+                            }
+                        }),
                         undoable: pending.then_some(undoable),
                         steps: if pending { steps.clone() } else { vec![] },
                     })
@@ -1188,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn the_check_id_of_an_interrupted_fix_is_escaped() {
+    fn the_check_id_of_a_forged_interrupted_fix_is_escaped() {
         let tmp = tempfile::tempdir().unwrap();
         interrupted_fix_named(tmp.path(), "git\u{1b}[31m");
 
@@ -1202,7 +1210,9 @@ mod tests {
             None,
         );
 
-        assert!(r.out.contains("was interrupted"), "{}", r.out);
+        // A fix wsl-doctor never writes is refused; its id is still not
+        // printed raw.
+        assert!(r.out.contains("not one wsl-doctor writes"), "{}", r.out);
         assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
     }
 

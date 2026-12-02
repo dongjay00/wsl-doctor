@@ -68,7 +68,7 @@ pub fn plan_undo(journal: &Journal, sys: &System) -> Result<UndoPlan, RemedyErro
             skipped.push((*id, check_id));
             continue;
         }
-        let steps = check_steps(*id, &fix.steps, sys, journal)?;
+        let steps = check_steps(fix, sys, journal)?;
         return Ok(UndoPlan {
             id: *id,
             check_id,
@@ -463,6 +463,36 @@ mod tests {
         assert!(err.to_string().contains("Windows profile"), "{err}");
     }
 
+    /// Each fix writes one fixed shape: one git step, one file step, or one
+    /// cache drop that cannot be undone. Valid-looking steps under another
+    /// label, or more of them, are refused.
+    #[test]
+    fn steps_that_do_not_match_the_fix_they_claim_are_refused() {
+        let git = r#"{"kind":"set_git_config","scope":"local","repo":"/home/u/a","key":"core.autocrlf","from":"true","to":"input"}"#;
+        let file = format!(
+            r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":null,"after":"y"}}"#
+        );
+        let cases = [
+            ("page-cache", git.to_owned()),
+            ("git-autocrlf", format!("{git},{git}")),
+            ("git-autocrlf", file.clone()),
+            ("git-autocrlf", String::new()),
+            ("wslconfig-memory", git.to_owned()),
+            ("wslconfig-memory", format!("{file},{git}")),
+            ("something-else", git.to_owned()),
+        ];
+        for (check_id, steps) in cases {
+            let (_tmp, journal) = journal_with(check_id, &steps);
+
+            let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{check_id} [{steps}]: {err}"
+            );
+        }
+    }
+
     /// 0.1.0 never reuses an id, so a second `pending` for one is forged
     /// (and judging the first while undoing the last would disagree).
     #[test]
@@ -770,7 +800,14 @@ mod tests {
             fake_system(FakeFs::new().with_file(&wslconfig, file), runner)
         };
         apply(&plan, &reads("true", "old"), &FakeExecutor::new(), &journal).unwrap();
-        let undo_plan = plan_undo(&journal, &with_profile()).unwrap();
+        // No V1 fix writes two steps (`plan_undo` refuses one), so the plan
+        // is made here to test undoing two.
+        let undo_plan = UndoPlan {
+            id: 1,
+            check_id: "git-autocrlf".into(),
+            steps: plan.steps.clone(),
+            skipped: vec![],
+        };
         let exec = FakeExecutor::new();
 
         // git is back to before, the file is still what the fix wrote.

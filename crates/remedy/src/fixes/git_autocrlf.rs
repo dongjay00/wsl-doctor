@@ -54,7 +54,7 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
         GitScope::System => check_system_file(sys, file)?,
         GitScope::Local => {}
     }
-    check_single_value(sys, &cwd, file)?;
+    check_single_value(sys, &cwd, git_scope, file)?;
     Ok(Plan {
         check_id: "git-autocrlf",
         needs_sudo: git_scope == GitScope::System,
@@ -94,17 +94,23 @@ fn query(sys: &System, cwd: &str, no_includes: bool) -> Result<Option<String>, R
 }
 
 /// `git config <key> <value>` refuses to overwrite a key set more than once in
-/// the file, so such a fix would fail only after the preview and `y`. A relative
-/// `file` (a local `.git/config`) is relative to `cwd`, as git printed it.
-fn check_single_value(sys: &System, cwd: &str, file: &str) -> Result<(), Refusal> {
-    let args = ["-C", cwd, "config", "--file", file, "-z", "--get-all", KEY];
+/// the file, so such a fix would fail only after the preview and `y`. A local
+/// value is counted with `--local`: git prints its origin as `.git/config`
+/// relative to the work tree root, which is wrong from a subfolder. The value
+/// was just found, so a file that now holds none is unknown, not fine.
+fn check_single_value(sys: &System, cwd: &str, scope: GitScope, file: &str) -> Result<(), Refusal> {
+    let mut args = vec!["-C", cwd, "config"];
+    match scope {
+        GitScope::Local => args.push("--local"),
+        _ => args.extend(["--file", file]),
+    }
+    args.extend(["-z", "--get-all", KEY]);
     let out = sys
         .runner
         .run("git", &args, GIT_TIMEOUT)
         .map_err(|err| Refusal::Unknown(err.to_string()))?;
     let count = match out.status {
         Some(0) => out.stdout.matches('\0').count(),
-        Some(1) => 0,
         status => {
             return Err(Refusal::Unknown(format!(
                 "`git config --get-all` exited with {status:?}: {}",

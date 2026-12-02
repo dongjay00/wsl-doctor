@@ -14,25 +14,46 @@ use crate::error::RemedyError;
 use crate::journal::{Event, EventKind, Journal};
 use crate::plan::{GitScope, Step};
 
-/// Refuses fix `id` unless every step is one wsl-doctor writes, and returns
+/// Refuses the fix recorded in `fix` (its `pending` event) unless it has the
+/// shape its fix writes and every step is one wsl-doctor writes, and returns
 /// the steps to use. Asks Windows for the profile only if there is a file step.
 pub(crate) fn check_steps(
-    id: u64,
-    steps: &[Step],
+    fix: &Event,
     sys: &System,
     journal: &Journal,
 ) -> Result<Vec<Step>, RemedyError> {
+    let refuse = |reason| RemedyError::UntrustedJournal {
+        id: fix.id,
+        reason,
+        journal: journal.path(),
+    };
+    check_shape(fix).map_err(refuse)?;
     let mut profile = None;
-    steps
+    fix.steps
         .iter()
-        .map(|step| {
-            check_step(step, sys, &mut profile).map_err(|reason| RemedyError::UntrustedJournal {
-                id,
-                reason,
-                journal: journal.path(),
-            })
-        })
+        .map(|step| check_step(step, sys, &mut profile).map_err(refuse))
         .collect()
+}
+
+/// Each fix writes one fixed shape (see `fixes/`): `git-autocrlf` one git
+/// step, `wslconfig-memory` one file step (both undoable), `page-cache` one
+/// cache drop (not undoable). Anything else under any label is refused.
+fn check_shape(fix: &Event) -> Result<(), String> {
+    let check_id = fix.check_id.as_deref().unwrap_or("");
+    let fits = match (check_id, fix.steps.as_slice()) {
+        ("git-autocrlf", [Step::SetGitConfig { .. }])
+        | ("wslconfig-memory", [Step::EditFile { .. }]) => fix.undoable == Some(true),
+        ("page-cache", [Step::DropCaches]) => fix.undoable == Some(false),
+        _ => false,
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(format!(
+            "its {} step(s) are not what the {check_id:?} fix writes",
+            fix.steps.len()
+        ))
+    }
 }
 
 /// The `pending` record of fix `id`. 0.1.0 never reuses an id, so a second

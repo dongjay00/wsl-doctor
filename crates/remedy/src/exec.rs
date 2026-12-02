@@ -64,8 +64,10 @@ fn temp_path(path: &Path, n: u32) -> PathBuf {
 }
 
 /// Creates a new private temporary file next to `path`. Never opens anything already
-/// there (a file, or a link someone planted): `create_new` with `O_NOFOLLOW`,
-/// moving on to the next name when one is taken.
+/// there (a file, or a link someone planted), moving on to the next name when
+/// one is taken. `create_new` (`O_CREAT|O_EXCL`) alone already refuses a link
+/// (POSIX); `O_NOFOLLOW` is a second guard, so removing it leaves the tests
+/// green by design.
 fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
     let mut taken = None;
     for n in 0..TEMP_ATTEMPTS {

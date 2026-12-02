@@ -163,5 +163,12 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 - SC 8: v0.1.0 태그를 임시 worktree에서 빌드해 같은 시점에 비교 — `check` 텍스트(en·ko) 바이트 단위로 같음, `--json`은 실시간 메모리 숫자만 다름(구조·문구 같음)
 - 문서에 새로 거부되는 경우(`sudo -E`, drvfs 상태 폴더, `tee`/`less`)와 남는 위험(모양이 맞는 조작 step, 상위 폴더 미검사) 기록
 
+### /review (code-reviewer, 2026-12-02) — REQUEST CHANGES → 반영
+- [x] (Required) 하위 폴더에서 중복 `core.autocrlf` 검사가 빠짐(origin `.git/config`가 루트 기준) → local은 `--local --get-all`, 다시 읽지 못하면 `Unknown`. 단위 테스트 + 실제 git 하위 폴더 테스트(`confirm.rs`, CI의 ignored 실행에 포함)
+- [x] (Optional 1) 수정 종류마다 step 모양 고정(`check_shape`: git 하나·파일 하나·캐시 하나, `undoable` 포함). 여러 step을 다루는 판정·되돌리기 테스트는 내부 함수(`judge_steps`, 직접 만든 `UndoPlan`)로 옮김. 변이 4개 잡힘(`undoable` 조건 2개는 처음 살아남아 끊긴 수정 테스트 추가)
+- [x] (Optional 4) wslconfig 되돌리기에 Windows 프로필이 필요하다는 안내(README·가이드 영/한)
+- [x] (Nits) `Terminal.interactive`·`with_terminal` 주석, "기본 설정에서" `/mnt/c` 0777, `exec.rs` `O_EXCL`/`O_NOFOLLOW` 주석
+- 미룸(V2 후보): cockpit 프롬프트(메모리 값·Enter)의 입력 비우기 — 바뀌는 것은 remedy `[y/N]`(비움)을 거쳐야 함 / 보이지 않는 문자 확장(U+061C, U+2060–2064, U+180E, 줄마다의 BOM) — spec 범위 변경
+
 ### Checkpoint C: 0.2.0
 - [ ] SC 1–9 → `/review` → `/ship`
