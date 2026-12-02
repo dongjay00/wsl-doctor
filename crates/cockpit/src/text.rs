@@ -64,6 +64,29 @@ pub(crate) fn cpu(_lang: Lang) -> &'static str {
     "CPU"
 }
 
+/// The part of a graph label that says how far back it goes.
+pub(crate) fn graph_label_marker(lang: Lang) -> &'static str {
+    t(lang, "1 min", "1분")
+}
+
+/// `Memory 1 min` / `메모리 1분`.
+pub(crate) fn memory_graph(lang: Lang) -> String {
+    format!("{} {}", memory(lang), graph_label_marker(lang))
+}
+
+/// `CPU 1 min` / `CPU 1분`.
+pub(crate) fn cpu_graph(lang: Lang) -> String {
+    format!("{} {}", cpu(lang), graph_label_marker(lang))
+}
+
+/// `now 38%  peak 52%` / `지금 38%  최고 52%`.
+pub(crate) fn now_and_peak(lang: Lang, now: u8, peak: u8) -> String {
+    match lang {
+        Lang::En => format!("now {now}%  peak {peak}%"),
+        Lang::Ko => format!("지금 {now}%  최고 {peak}%"),
+    }
+}
+
 pub(crate) fn disk(lang: Lang) -> &'static str {
     t(lang, "Disk (/)", "디스크 (/)")
 }
