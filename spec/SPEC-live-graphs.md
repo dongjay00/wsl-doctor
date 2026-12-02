@@ -1,6 +1,6 @@
 # Spec Delta: live-graphs — Live 탭에 메모리·CPU의 최근 흐름
 
-Status: approved (2026-12-02)
+Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-cockpit.md`(Live 탭)에 반영
 Version: 0.3.0의 넷째(마지막) delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-cockpit.md` (Live 탭), README·가이드 (출시 후 반영)
 
@@ -60,3 +60,15 @@ Live 탭은 지금 값만 보여 준다. 메모리가 서서히 차는지, CPU�
 
 ## Open Questions
 - (없음)
+
+## 결과 (2026-12-02)
+| SC | 확인 |
+|---|---|
+| 1 | `live.rs` `history_tests`(60개 유지, 값 없는 tick, 게이지와 같은 퍼센트·반올림), `app.rs` `live_data_is_added_to_the_history` |
+| 2 | 스냅샷 `graphs_of_the_last_minute`(가득 참·몇 개·CPU 없음 × 영·한), `a_low_value_still_shows_and_missing_history_stays_blank` |
+| 3 | `graphs_show_only_with_room_for_three_processes`(16·17행 숨김, 18행 보임) |
+| 4 | 기존 Live 스냅샷 셋은 그래프 줄이 끼고 아래 빈 줄이 밀린 것뿐 |
+| 5 | 수집 경로 그대로(기존 테스트) |
+| 6 | 테스트·clippy·fmt·pty TUI 테스트·CI(PR #7), 실제 TUI에서 `Memory 1 min ▃ now 38%` |
+
+- spec에 없던 결정: 한 줄 그래프에서 낮은 값이 빈칸이 되어 "기록 없음"과 구별되지 않아, 값이 있으면 최소 `▁`로 그린다. 퍼센트 반올림은 게이지 라벨(`{:.0}`)과 같게 짝수 쪽.

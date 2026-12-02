@@ -31,6 +31,6 @@ Source spec: spec/SPEC-live-graphs.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - [ ] SC 1–6, CI 초록, pty TUI 테스트
 
 ## Task 3: 문서·spec, PR
-- [ ] CHANGELOG `[Unreleased]`, README·가이드(영·한) Live 탭 설명
-- [ ] `SPEC-cockpit.md`(Live 탭, Deferred에서 제거), `SPEC-live-graphs.md` Status: implemented
+- [x] CHANGELOG `[Unreleased]`, README·가이드(영·한) Live 탭 설명
+- [x] `SPEC-cockpit.md`(Live 탭, Deferred에서 제거), `SPEC-live-graphs.md` Status: implemented
 - [ ] PR → CI → `main`

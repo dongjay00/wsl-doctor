@@ -57,7 +57,7 @@ wsl-doctor undo [--dry-run]                        # revert the most recent fix
 
 `wsl-doctor` with no arguments opens a full-screen view with two tabs. It needs a terminal on both stdin and stdout; otherwise (`wsl-doctor < /dev/null`, `wsl-doctor | cat`) it prints the help and exits `2`.
 
-- **Live** — memory, page cache, swap, CPU, the root disk, and the 10 processes using the most memory, refreshed every second from `/proc` (no commands are run for this).
+- **Live** — memory, page cache, swap, CPU, the root disk, and the 10 processes using the most memory, refreshed every second from `/proc` (no commands are run for this). Graphs show the last minute of memory and CPU use (`now` and `peak`) when the terminal is tall enough.
 - **Doctor** — the same checks as `check`, run in the background when the UI starts, on `r`, and after a fix or undo. The list shows Warn, Info, Unknown, then Ok; the selected finding is shown in full. `[f]` marks findings `wsl-doctor fix` can fix.
 
 | Key | Action |

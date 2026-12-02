@@ -66,7 +66,7 @@ Run `wsl-doctor` with no arguments. It needs a terminal on both input and output
 
 ### Tabs
 
-- **Live** — memory, page cache, swap, CPU, the root disk (`/`), and the 10 processes using the most memory (RSS). Refreshed every second by reading `/proc`; no commands are run for this.
+- **Live** — memory, page cache, swap, CPU, the root disk (`/`), and the 10 processes using the most memory (RSS). Refreshed every second by reading `/proc`; no commands are run for this. Under the gauges, `Memory 1 min` and `CPU 1 min` graph the last minute (newest at the right, 0–100%) with the current and highest value. They appear once the terminal has room for them and three processes (18 rows or more); the history is kept only while the UI runs.
 - **Doctor** — the checks from `wsl-doctor check`. They run in the background when the UI starts, when you press `r`, and after a fix or undo, so the UI never freezes while Windows is slow to answer. The list is ordered Warn, Info, Unknown, Ok; the selected finding is shown in full (evidence and suggested action). `[f]` marks findings wsl-doctor can fix. The top right shows `checking…` or the time of the last check, followed by how long the slowest call into Windows took (`· Windows 0.5s`) or `· Windows timed out`.
 
 ### Keys
