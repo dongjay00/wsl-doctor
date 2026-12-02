@@ -52,7 +52,7 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - 스크립트의 PowerShell 조회도 probe와 달랐음(UTF-8 설정·`BasePath` 없음) → 둘 다 probe와 같게, probe 테스트(`the_latency_script_runs_the_same_windows_commands`)가 두 명령이 스크립트에 그대로 있는지 확인. 실행 8회: cmd.exe 77 ms, powershell.exe 543 ms
 
 ### Checkpoint
-- [ ] SC 1–8, CI 초록, 이 PC에서 `check`(영·한·JSON)
+- [x] SC 1–8, CI 초록(PR #6), 이 PC에서 `check`(영·한·JSON)
 
 ## Task 6: 문서·spec, PR
 - [x] CHANGELOG `[Unreleased]`(새 점검, 종료 코드 3, JSON `interop`), README·가이드 종료 코드 표·점검 표·알려진 한계

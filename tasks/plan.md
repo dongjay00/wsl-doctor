@@ -34,7 +34,7 @@ T6 문서·spec, PR → main
 - [x] Task 4: TUI 상태 줄에 Windows 지연
 - [x] Task 5: 측정 스크립트를 probe와 같은 명령으로
 ### Checkpoint
-- [ ] SC 1–8, CI, 이 PC에서 `check`
+- [x] SC 1–8, CI, 이 PC에서 `check`
 - [ ] Task 6: 문서·spec 반영, PR → `main`
 
 ## Risks and Mitigations
