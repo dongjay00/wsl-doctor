@@ -1,6 +1,6 @@
 # Spec Delta: swap-check — 새 점검 `swap-usage`
 
-Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-doctor.md`(점검 표)에 반영
+Status: implemented (2026-12-02, 0.3.0) — 결과는 `SPEC-doctor.md`(점검 표)에 반영
 Version: 0.3.0의 둘째 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-doctor.md` (점검 목록·카탈로그), `spec/SPEC-cockpit.md` (Doctor 탭 스냅샷), README·가이드 (출시 후 반영)
 

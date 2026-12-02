@@ -220,6 +220,8 @@ fn draw_graph(
             empty: ratatui::symbols::bar::ONE_EIGHTH,
             ..ratatui::symbols::bar::NINE_LEVELS
         })
+        // Coloured by the newest value on the gauges' scale (the CPU gauge
+        // uses the same one).
         .style(Style::default().fg(colour(live::level(f64::from(now) / 100.0))));
     frame.render_widget(graph, graph_area);
     frame.render_widget(
@@ -341,6 +343,40 @@ mod tests {
         assert!(
             graph.trim_end().ends_with("▁▁▁") && graph.starts_with("   "),
             "{cpu}"
+        );
+    }
+
+    /// `peak` is the highest value in the history, even one older than the
+    /// graph is wide; `now` is the newest.
+    #[test]
+    fn peak_is_the_highest_value_kept_and_now_the_newest() {
+        let cpu_line = |values: &[f32], width| {
+            let mut app = App::new(Lang::En);
+            let mut data = sample();
+            for &v in values {
+                data.snapshot.cpu_usage = Some(v);
+                app.history.push(&data);
+            }
+            app.live = Some(data);
+            let text = render(&app, width, 24).backend().to_string();
+            text.lines()
+                .find(|l| l.contains("CPU 1 min"))
+                .unwrap()
+                .to_owned()
+        };
+
+        let line = cpu_line(&[10.0, 90.0, 30.0], 80);
+        assert!(
+            line.contains("now 30%") && line.contains("peak 90%"),
+            "{line}"
+        );
+
+        let mut values = vec![5.0; 60];
+        values[0] = 70.0; // oldest kept, off the left of a 60-column graph
+        let line = cpu_line(&values, 60);
+        assert!(
+            line.contains("now 5%") && line.contains("peak 70%"),
+            "{line}"
         );
     }
 

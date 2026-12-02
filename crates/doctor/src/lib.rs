@@ -9,8 +9,8 @@ pub mod render;
 mod report;
 
 pub use checks::{
-    Check, GitAutocrlf, MntCRepo, Outcome, PageCache, SwapUsage, VhdxBloat, WslconfigMemory,
-    all_checks,
+    Check, GitAutocrlf, InteropLatency, MntCRepo, Outcome, PageCache, SwapUsage, VhdxBloat,
+    WslconfigMemory, all_checks,
 };
 pub use finding::{Evidence, EvidenceValue, Finding, Fix, Severity, unavailable_reason};
 pub use report::Report;

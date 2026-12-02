@@ -122,3 +122,8 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
 | `live-graphs` | Live 탭 메모리·CPU 스파크라인 | cockpit | — |
 
 순서: `hardening-2` → `swap-check` → `interop-latency` → `live-graphs`. 가정(승인됨): 0.3.0 한 번에 출시 / 종료 코드 추가는 minor / interop 측정은 이미 하는 호출로만 / 그래프 기록은 메모리에만(약 60초, ratatui `Sparkline`) / 저널 형식·안전 규칙 그대로.
+
+출시 리뷰(`/ship`, 2026-12-02)에서 고친 것: 줄 끝 공백이 있는 `memory`에 같은 값을 다시 쓴 수정을 `undo`가 거부하던 것, `\`+LF 줄 이어쓰기로 내용 검사를 우회하던 것(`SPEC-remedy.md`), 시간 표시는 반올림 대신 내림. 다음으로 미룬 것(CHANGELOG "Known limitations"):
+- `.wslconfig` 해석 차이 — 키가 두 번 있으면 WSL은 첫 값, wsl-doctor는 마지막 값을 읽고 고친다. 값 안의 `#`은 WSL에서 주석.
+- 이스케이프 표를 Default_Ignorable_Code_Point·Zl/Zp까지 넓히기(U+034F, U+2065, U+2028 등).
+- 저널 읽기 상한(`take(limit+1)`)을 읽기 함수 주입으로 테스트하기.

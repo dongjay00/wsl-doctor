@@ -87,17 +87,51 @@ pub(crate) fn check_recorded_edit(before: Option<&str>, after: &str) -> Result<(
         expected = set_value(&expected, "experimental", "autoMemoryReclaim", "gradual");
     }
     let memory = now.get("wsl2", "memory");
+    let valid = memory.filter(|m| parse_memory(m).as_deref() == Ok(*m));
     if memory != was.get("wsl2", "memory") {
-        let valid = memory.filter(|m| parse_memory(m).as_deref() == Ok(*m));
         let Some(memory) = valid else {
             return Err(format!("it sets memory to {memory:?}"));
         };
         expected = set_value(&expected, "wsl2", "memory", memory);
+    } else if let Some(memory) = valid {
+        // `--memory` with the value already there still rewrites the line,
+        // which drops trailing blanks.
+        let rewritten = set_value(&expected, "wsl2", "memory", memory);
+        if rewritten == after {
+            expected = rewritten;
+        }
     }
     if expected != after {
         return Err("its new .wslconfig contents are not what the fix writes".into());
     }
+    // Undo writes the replaced lines back. WSL joins a line ending in `\`
+    // with the next one, so such a line would swallow the user's next line.
+    if let Some(line) = replaced_lines(old, after).find(|line| !plain_value(line)) {
+        return Err(format!(
+            "the line it replaces, {line:?}, is not a plain key=value line"
+        ));
+    }
     Ok(())
+}
+
+/// The lines of `before` (without their line ends) that `after` no longer has.
+fn replaced_lines<'a>(before: &'a str, after: &'a str) -> impl Iterator<Item = &'a str> {
+    let content = |line: &'a str| line.trim_end_matches(['\r', '\n']);
+    let kept: Vec<&str> = after.split_inclusive('\n').map(content).collect();
+    before
+        .split_inclusive('\n')
+        .map(content)
+        .filter(move |line| !kept.contains(line))
+}
+
+/// Whether `line` is `key=value` with a value of letters, digits, dots and
+/// blanks only: nothing WSL reads as a continuation, a quote or a comment.
+fn plain_value(line: &str) -> bool {
+    line.split_once('=').is_some_and(|(_, value)| {
+        value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ' ' | '\t'))
+    })
 }
 
 /// The first control character in `text` other than a tab, an LF, or a CR
@@ -161,6 +195,13 @@ pub(crate) fn plan(
     if before.as_deref() == Some(after.as_str()) {
         return Err(Refusal::NothingToFix);
     }
+    // Every edit made must be one undo accepts back from the journal.
+    check_recorded_edit(before.as_deref(), &after).map_err(|err| {
+        Refusal::NotSupported(format!(
+            "{} cannot be changed safely, since undo would refuse this edit: {err}",
+            path.display()
+        ))
+    })?;
     Ok(Plan {
         check_id: "wslconfig-memory",
         steps: vec![Step::EditFile {
@@ -269,13 +310,19 @@ mod tests {
     #[test]
     fn every_edit_the_fix_writes_is_accepted_back_from_the_journal() {
         let bom_lf = "\u{feff}[experimental]\nautoMemoryReclaim=disabled\n";
-        let cases: [(Option<&str>, FixOptions); 6] = [
+        // The same value again on a line with trailing blanks: the fix
+        // rewrites the line (dropping them) although the value stays.
+        let trailing = "[wsl2]\r\nmemory=8GB \r\n[experimental]\r\nautoMemoryReclaim=disabled\r\n";
+        let tab = "[wsl2]\nmemory = 8GB\t\n[experimental]\nautoMemoryReclaim=disabled\n";
+        let cases: [(Option<&str>, FixOptions); 8] = [
             (Some(DISABLED), FixOptions::default()),
             (Some(DISABLED), with_memory("4gb")),
             (Some(NO_LIMIT), with_memory("8GB")),
             (None, with_memory("512mb")),
             (Some(bom_lf), FixOptions::default()),
             (Some("[wsl2]\nswap=1GB\n"), with_memory("2GB")),
+            (Some(trailing), with_memory("8GB")),
+            (Some(tab), with_memory("8gb")),
         ];
         for (contents, options) in cases {
             let tmp = tempfile::tempdir().unwrap();
@@ -314,6 +361,70 @@ mod tests {
         ] {
             let err = edit(bad).unwrap_err();
             assert!(err.contains("control character"), "{bad:?}: {err}");
+        }
+    }
+
+    /// WSL joins a line ending in `\` (before an LF) with the next one. A
+    /// recorded line the fix replaces must not do that, or undo would bring
+    /// it back and swallow the user's next line.
+    #[test]
+    fn a_replaced_line_must_not_run_on_into_the_next() {
+        for before in [
+            "[wsl2]\nmemory=1GB\\\n[experimental]\nnetworkingMode=mirrored\n",
+            "[experimental]\nautoMemoryReclaim=x\\\n[wsl2]\nkernel=C:\\\\k\n",
+            "[wsl2]\nmemory=\"1GB\n[experimental]\nnetworkingMode=mirrored\n",
+        ] {
+            let after = set_value(before, "wsl2", "memory", "4GB");
+            let after = set_value(&after, "experimental", "autoMemoryReclaim", "gradual");
+
+            let err = check_recorded_edit(Some(before), &after).unwrap_err();
+
+            assert!(err.contains("replaces"), "{before:?}: {err}");
+        }
+    }
+
+    /// 64 KiB is the most accepted back, on either side.
+    #[test]
+    fn recorded_contents_of_exactly_64_kib_are_accepted() {
+        let sized = |len: usize, value: &str| {
+            let head = format!("[wsl2]\nmemory={value}\n#");
+            format!("{head}{}\n", "x".repeat(len - head.len() - 1))
+        };
+        let limit = 64 * 1024;
+
+        assert_eq!(
+            check_recorded_edit(Some(&sized(limit, "8GB")), &sized(limit, "4GB")),
+            Ok(())
+        );
+        for (before, after) in [
+            (sized(limit + 1, "8GB"), sized(limit + 1, "4GB")),
+            (sized(limit, "8GB"), sized(limit + 1, "64GB")),
+        ] {
+            let err = check_recorded_edit(Some(&before), &after).unwrap_err();
+            assert!(err.contains("64 KiB"), "{err}");
+        }
+    }
+
+    /// A file undo would refuse is never edited: the fix checks its own edit
+    /// the way undo will.
+    #[test]
+    fn the_fix_refuses_an_edit_it_could_not_undo() {
+        let big = format!("{DISABLED}#{}\r\n", "x".repeat(64 * 1024));
+        for contents in [
+            "[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=disabled\x0c\r\n",
+            "[wsl2]\nmemory=1GB\\\n[experimental]\nautoMemoryReclaim=disabled\n",
+            big.as_str(),
+        ] {
+            let r = plan(
+                &snapshot(Some(contents)),
+                &sys(Some(contents)),
+                &with_memory("4GB"),
+            );
+
+            assert!(
+                matches!(&r, Err(Refusal::NotSupported(reason)) if reason.contains("undo")),
+                "{contents:.60?}: {r:?}"
+            );
         }
     }
 

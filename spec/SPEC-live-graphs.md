@@ -1,6 +1,6 @@
 # Spec Delta: live-graphs — Live 탭에 메모리·CPU의 최근 흐름
 
-Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-cockpit.md`(Live 탭)에 반영
+Status: implemented (2026-12-02, 0.3.0) — 결과는 `SPEC-cockpit.md`(Live 탭)에 반영
 Version: 0.3.0의 넷째(마지막) delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-cockpit.md` (Live 탭), README·가이드 (출시 후 반영)
 

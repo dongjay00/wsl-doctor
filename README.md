@@ -24,7 +24,7 @@ OK      interop-latency   Windows answered in time.
 1 warning, 0 info, 0 unknown, 6 ok
 ```
 
-Status: **0.2.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work. 0.2 treats the journal and the state folder as untrusted input (see Safety and [CHANGELOG](CHANGELOG.md)).
+Status: **0.3.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work. 0.3 adds the `swap-usage` and `interop-latency` checks, Live graphs and exit code `3` for incomplete results (see [CHANGELOG](CHANGELOG.md)).
 
 `check` only reads your system. `fix` changes something only after showing exactly what it will do and getting a `y` from you in a terminal; `undo` reverts the last fix.
 
