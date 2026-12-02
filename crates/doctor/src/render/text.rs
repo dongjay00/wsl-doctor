@@ -18,6 +18,8 @@ pub fn format_value(value: &EvidenceValue) -> String {
         EvidenceValue::Ratio(r) => format!("{r:.2}x"),
         EvidenceValue::Text(text) => escape_control(text).into_owned(),
         EvidenceValue::Bool(b) => b.to_string(),
+        EvidenceValue::Millis(ms) => format!("{:.1}s", *ms as f64 / 1000.0),
+        EvidenceValue::Count(n) => n.to_string(),
     }
 }
 
@@ -234,6 +236,14 @@ mod tests {
     use crate::finding::Fix;
 
     #[test]
+    fn times_and_counts_are_shown_plainly() {
+        assert_eq!(format_value(&EvidenceValue::Millis(544)), "0.5s");
+        assert_eq!(format_value(&EvidenceValue::Millis(1500)), "1.5s");
+        assert_eq!(format_value(&EvidenceValue::Millis(10_049)), "10.0s");
+        assert_eq!(format_value(&EvidenceValue::Count(3)), "3");
+    }
+
+    #[test]
     fn bytes_are_shown_in_gib_with_one_decimal() {
         assert_eq!(
             format_value(&EvidenceValue::Bytes(162_636_234_752)),
@@ -420,6 +430,42 @@ mod tests {
     #[test]
     fn english_report_layout() {
         insta::assert_snapshot!(render_text(&sample_report(), Lang::En));
+    }
+
+    /// `interop-latency` as shown, each outcome in both languages.
+    #[test]
+    fn interop_latency_lines_in_both_languages() {
+        use crate::checks::{Check, InteropLatency, healthy_snapshot};
+        use probe::{InteropCall, InteropCalls, StaticSnapshot};
+        let run = |calls: &[(&str, u64, bool)]| {
+            InteropLatency.run(&StaticSnapshot {
+                interop: InteropCalls {
+                    calls: calls
+                        .iter()
+                        .map(|&(program, elapsed_ms, timed_out)| InteropCall {
+                            program: program.into(),
+                            elapsed_ms,
+                            timed_out,
+                        })
+                        .collect(),
+                },
+                ..healthy_snapshot()
+            })
+        };
+        let report = Report {
+            findings: vec![
+                run(&[("cmd.exe", 2004, true), ("powershell.exe", 3010, true)]),
+                run(&[("cmd.exe", 80, false), ("powershell.exe", 1720, false)]),
+                run(&[("cmd.exe", 107, false), ("powershell.exe", 544, false)]),
+                run(&[]),
+            ],
+        };
+
+        insta::assert_snapshot!(format!(
+            "{}\n{}",
+            render_text(&report, Lang::En),
+            render_text(&report, Lang::Ko)
+        ));
     }
 
     /// `swap-usage` as shown: each outcome's summary, evidence and action

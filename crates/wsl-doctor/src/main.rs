@@ -27,6 +27,9 @@ struct Cli {
 #[derive(Subcommand, Debug, PartialEq, Eq)]
 enum Command {
     /// Check for common WSL2 problems. Exits 1 if any warning is found.
+    #[command(
+        after_help = "Exit codes:\n  0: no warning\n  1: at least one warning\n  2: wsl-doctor itself failed\n  3: no warning, but some checks could not be done (see UNKNOWN; run again)"
+    )]
     Check {
         /// Print machine-readable JSON instead of text (independent of language).
         #[arg(long)]

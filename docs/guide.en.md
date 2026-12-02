@@ -45,8 +45,10 @@ OK      swap-usage        Swap is not under pressure.
 OK      wslconfig-memory  WSL memory settings look fine.
         evidence: memory = 12GB
 OK      git-autocrlf      core.autocrlf is not set to true.
+OK      interop-latency   Windows answered in time.
+        evidence: slowest of 2 calls: powershell.exe 0.5s
 
-1 warning, 0 info, 0 unknown, 5 ok
+1 warning, 0 info, 0 unknown, 6 ok
 ```
 
 Each finding has a level:
@@ -65,7 +67,7 @@ Run `wsl-doctor` with no arguments. It needs a terminal on both input and output
 ### Tabs
 
 - **Live** — memory, page cache, swap, CPU, the root disk (`/`), and the 10 processes using the most memory (RSS). Refreshed every second by reading `/proc`; no commands are run for this.
-- **Doctor** — the checks from `wsl-doctor check`. They run in the background when the UI starts, when you press `r`, and after a fix or undo, so the UI never freezes while Windows is slow to answer. The list is ordered Warn, Info, Unknown, Ok; the selected finding is shown in full (evidence and suggested action). `[f]` marks findings wsl-doctor can fix. The top right shows `checking…` or the time of the last check.
+- **Doctor** — the checks from `wsl-doctor check`. They run in the background when the UI starts, when you press `r`, and after a fix or undo, so the UI never freezes while Windows is slow to answer. The list is ordered Warn, Info, Unknown, Ok; the selected finding is shown in full (evidence and suggested action). `[f]` marks findings wsl-doctor can fix. The top right shows `checking…` or the time of the last check, followed by how long the slowest call into Windows took (`· Windows 0.5s`) or `· Windows timed out`.
 
 ### Keys
 
@@ -107,6 +109,7 @@ The terminal must be at least 60×16. A smaller one shows only a notice until yo
 |---|---|---|---|
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled` in `.wslconfig`. Info when no `[wsl2] memory` limit is set. | Memory WSL used for cache is never returned to Windows. Without a limit WSL may use up to half of Windows memory. | Edit `.wslconfig` (then run `wsl --shutdown` from Windows) |
 | `page-cache` | Page cache is 30% or more of WSL memory **and** reclaim is disabled. | Windows cannot get that memory back. Always comes together with a `wslconfig-memory` warning. | Free the cache now |
+| `interop-latency` | Never warns; Info when a call into Windows timed out or took 1.5 s or more. | How far the other results can be trusted: a timed-out call leaves its checks `UNKNOWN`. | — (run again) |
 | `swap-usage` | 25% or more of swap (and at least 512 MiB) is in use **and** less than 10% of WSL memory is available. Info when that much swap is in use but memory is available again. | WSL is short of memory and leans on swap, which slows everything down. Pages stay in swap after a shortage, so swap use alone is not a problem. | — (close memory-heavy programs — the Live tab lists them — or raise `[wsl2] memory`) |
 | `git-autocrlf` | `core.autocrlf = true`. | Files are checked out with CRLF inside WSL, which breaks shell scripts. | Set it to `input` |
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`). Info if it is not a repository. | File access from WSL2 to Windows drives is slow. | — (moving a repository is your call) |
@@ -192,13 +195,15 @@ LANG=ko_KR.UTF-8 wsl-doctor          # the UI in Korean
 
 | Command | `0` | `1` | `2` |
 |---|---|---|---|
-| `check` | No warnings (Info and Unknown do not count) | At least one warning | wsl-doctor itself failed |
+| `check` | No warnings, every check done (Info does not count) | At least one warning | wsl-doctor itself failed |
 | `fix`, `undo` | Done, or nothing to do | You declined | Refused or failed |
 | `wsl-doctor` (UI) | Quit normally | — | Not a terminal (help printed), or the UI failed |
 
+`check` also exits `3` when there is no warning but some checks could not be done (`UNKNOWN`): the results are incomplete, usually because Windows did not answer. Run it again.
+
 ## Troubleshooting
 
-**Findings are `UNKNOWN` with a `timeout` reason.** Calls from WSL into Windows (`cmd.exe`, `powershell.exe`) sometimes stall for several seconds. `vhdx-bloat`, `wslconfig-memory` and `page-cache` need them, so they can turn Unknown — which can hide a real warning. Run the check again (`r` in the UI). `python3 -I scripts/interop_latency.py` measures how often this happens on your machine.
+**Findings are `UNKNOWN` with a `timeout` reason.** Calls from WSL into Windows (`cmd.exe`, `powershell.exe`) sometimes stall for several seconds. `vhdx-bloat`, `wslconfig-memory` and `page-cache` need them, so they can turn Unknown — which can hide a real warning. `check` then exits `3`, the `interop-latency` check names the call that timed out, and the UI's top line shows `Windows timed out`. Run the check again (`r` in the UI). `python3 -I scripts/interop_latency.py` measures how often this happens on your machine.
 
 **"fix #N was interrupted".** A fix was stopped halfway (for example Ctrl-C at the `sudo` password prompt). The next `fix` or `undo` looks at the current state first:
 

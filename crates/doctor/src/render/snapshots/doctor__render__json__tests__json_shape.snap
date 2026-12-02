@@ -114,6 +114,9 @@ expression: "render_json(&sample_report(), &healthy_snapshot()).unwrap()"
       "cwd": "/home/user/proj",
       "git_root": "/home/user/proj",
       "on_windows_mount": false
+    },
+    "interop": {
+      "calls": []
     }
   }
 }

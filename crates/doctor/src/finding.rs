@@ -51,6 +51,10 @@ pub enum EvidenceValue {
     Ratio(f64),
     Text(String),
     Bool(bool),
+    /// A duration in milliseconds.
+    Millis(u64),
+    /// How many of something.
+    Count(u64),
 }
 
 /// The result of one check. Carries no human text: renderers look up

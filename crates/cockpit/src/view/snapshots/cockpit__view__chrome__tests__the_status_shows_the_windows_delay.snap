@@ -1,0 +1,14 @@
+---
+source: crates/cockpit/src/view/chrome.rs
+expression: shown
+---
+" wsl-doctor    1 Live  [2 Doctor]               checked 14:02:31 · Windows 0.5s "
+" wsl-doctor    1 Live  [2 Doctor]               checked 14:02:31 · Windows 1.7s "
+" wsl-doctor    1 Live  [2 Doctor]          checked 14:02:31 · Windows timed out "
+" wsl-doctor    1 Live  [2 Doctor]                              checked 14:02:31 "
+" wsl-doctor    1 Live  [2 Doctor]                              checked 14:02:31 "
+" wsl-doctor    1 실시간  [2 진단]             진단 시각 14:02:31 · Windows 0.5s " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (47, " "), (49, " "), (52, " "), (54, " ")]
+" wsl-doctor    1 실시간  [2 진단]             진단 시각 14:02:31 · Windows 1.7s " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (47, " "), (49, " "), (52, " "), (54, " ")]
+" wsl-doctor    1 실시간  [2 진단]        진단 시각 14:02:31 · Windows 시간 초과 " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (42, " "), (44, " "), (47, " "), (49, " "), (71, " "), (73, " "), (76, " "), (78, " ")]
+" wsl-doctor    1 실시간  [2 진단]                            진단 시각 14:02:31 " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (62, " "), (64, " "), (67, " "), (69, " ")]
+" wsl-doctor    1 실시간  [2 진단]                            진단 시각 14:02:31 " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (62, " "), (64, " "), (67, " "), (69, " ")]

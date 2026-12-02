@@ -157,6 +157,13 @@ mod tests {
                 git_root: Some("/mnt/c/src/app".into()),
                 on_windows_mount: true,
             },
+            interop: probe::InteropCalls {
+                calls: vec![probe::InteropCall {
+                    program: "powershell.exe".into(),
+                    elapsed_ms: 3000,
+                    timed_out: true,
+                }],
+            },
             ..healthy_snapshot()
         }
     }
@@ -176,7 +183,13 @@ mod tests {
     fn every_check_warns_on_the_troubled_snapshot() {
         let report = crate::run_all(&troubled_snapshot());
 
-        for f in &report.findings {
+        // interop-latency is never a warning (it says how far the others can
+        // be trusted); here it reports the timed-out call.
+        for f in report
+            .findings
+            .iter()
+            .filter(|f| f.check_id != "interop-latency")
+        {
             assert_eq!(
                 f.severity,
                 Severity::Warn,
@@ -185,6 +198,20 @@ mod tests {
                 f.outcome
             );
         }
+    }
+
+    #[test]
+    fn interop_latency_reports_the_timed_out_call_on_the_troubled_snapshot() {
+        let report = crate::run_all(&troubled_snapshot());
+
+        let f = report
+            .findings
+            .iter()
+            .find(|f| f.check_id == "interop-latency");
+        assert_eq!(
+            f.map(|f| (f.severity, f.outcome)),
+            Some((Severity::Info, "timed-out"))
+        );
     }
 
     #[test]

@@ -24,11 +24,11 @@ fn check(args: &[&str], lang: &str) -> std::process::Output {
 
 #[test]
 #[ignore = "runs the real binary against this machine"]
-fn text_report_ends_with_a_summary_and_exits_zero_or_one() {
+fn text_report_ends_with_a_summary_and_exits_zero_one_or_three() {
     let out = check(&[], "C.UTF-8");
 
     let code = out.status.code();
-    assert!(matches!(code, Some(0 | 1)), "{code:?}");
+    assert!(matches!(code, Some(0 | 1 | 3)), "{code:?}");
     let text = String::from_utf8(out.stdout).unwrap();
     let last = text.lines().last().unwrap_or_default();
     assert!(last.contains("warning") && last.ends_with(" ok"), "{text}");

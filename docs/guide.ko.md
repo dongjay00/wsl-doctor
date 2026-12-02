@@ -40,7 +40,7 @@ WARN    vhdx-bloat        WSL 디스크 파일이 실제 사용량보다 59.6 Gi
         조치: 줄이는 방법이 공식 문서에 없습니다. 다른 방법을 쓰기 전에 WSL 디스크 공간 문서를 확인하고, 먼저 백업하세요(wsl --export).
 OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있습니다.
 ...
-경고 1개, 정보 0개, 확인 불가 0개, 정상 5개
+경고 1개, 정보 0개, 확인 불가 0개, 정상 6개
 ```
 
 결과마다 수준이 붙습니다.
@@ -59,7 +59,7 @@ OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있�
 ### 탭
 
 - **실시간** — 메모리, 페이지 캐시, 스왑, CPU, 루트 디스크(`/`), 메모리(RSS)를 많이 쓰는 프로세스 10개. `/proc`을 읽어 1초마다 갱신하며, 이를 위해 명령을 실행하지 않습니다.
-- **진단** — `wsl-doctor check`와 같은 점검. UI가 시작할 때, `r`을 눌렀을 때, 고치기·되돌리기 뒤에 백그라운드에서 돌기 때문에 Windows 응답이 느려도 UI가 멈추지 않습니다. 목록은 경고, 정보, 확인 불가, 정상 순서이고, 선택한 결과는 근거와 조치까지 자세히 나옵니다. `[f]`는 wsl-doctor가 고칠 수 있는 결과입니다. 오른쪽 위에 `진단 중…` 또는 마지막 진단 시각이 나옵니다.
+- **진단** — `wsl-doctor check`와 같은 점검. UI가 시작할 때, `r`을 눌렀을 때, 고치기·되돌리기 뒤에 백그라운드에서 돌기 때문에 Windows 응답이 느려도 UI가 멈추지 않습니다. 목록은 경고, 정보, 확인 불가, 정상 순서이고, 선택한 결과는 근거와 조치까지 자세히 나옵니다. `[f]`는 wsl-doctor가 고칠 수 있는 결과입니다. 오른쪽 위에 `진단 중…` 또는 마지막 진단 시각이 나오고, 그 뒤에 가장 느린 Windows 호출 시간(`· Windows 0.5s`)이나 `· Windows 시간 초과`가 붙습니다.
 
 ### 키
 
@@ -101,6 +101,7 @@ OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있�
 |---|---|---|---|
 | `wslconfig-memory` | `.wslconfig`의 `autoMemoryReclaim`이 `disabled`. `[wsl2] memory` 한도가 없으면 정보 | WSL이 캐시로 쓴 메모리를 Windows에 돌려주지 않습니다. 한도가 없으면 WSL이 Windows 메모리의 절반까지 쓸 수 있습니다 | `.wslconfig` 편집(이후 Windows에서 `wsl --shutdown`) |
 | `page-cache` | 페이지 캐시가 WSL 메모리의 30% 이상 **그리고** 회수가 꺼져 있음 | Windows가 그 메모리를 되찾지 못합니다. 항상 `wslconfig-memory` 경고와 함께 나옵니다 | 지금 캐시 비우기 |
+| `interop-latency` | 경고는 내지 않음. Windows 호출이 시간 초과됐거나 1.5초 이상 걸리면 정보 | 다른 결과를 얼마나 믿을 수 있는지: 시간 초과된 호출의 점검은 `UNKNOWN`이 됩니다 | — (다시 실행) |
 | `swap-usage` | 스왑의 25% 이상(그리고 512 MiB 이상)을 쓰고 **그리고** 사용 가능한 WSL 메모리가 10% 미만. 스왑은 그만큼 쓰지만 메모리에 다시 여유가 있으면 정보 | 메모리가 모자라 스왑에 기대고 있어서 전체가 느려집니다. 메모리가 모자랐던 뒤에도 페이지는 스왑에 남으므로 스왑 사용만으로는 문제가 아닙니다 | — (메모리를 많이 쓰는 프로그램 닫기 — Live 탭에 나옵니다 — 또는 `[wsl2] memory` 늘리기) |
 | `git-autocrlf` | `core.autocrlf = true` | WSL 안에서 파일이 CRLF로 체크아웃되어 셸 스크립트가 깨집니다 | `input`으로 변경 |
 | `mnt-c-repo` | 현재 디렉터리가 Windows 드라이브(`/mnt/c/…`)에 있는 git 저장소. 저장소가 아니면 정보 | WSL2에서 Windows 드라이브의 파일 접근은 느립니다 | — (저장소를 옮길지는 사용자 판단) |
@@ -186,13 +187,15 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 
 | 명령 | `0` | `1` | `2` |
 |---|---|---|---|
-| `check` | 경고 없음(정보·확인 불가는 세지 않음) | 경고가 하나 이상 | wsl-doctor 자체 실패 |
+| `check` | 경고 없음, 모든 점검 완료(정보는 세지 않음) | 경고가 하나 이상 | wsl-doctor 자체 실패 |
 | `fix`, `undo` | 완료, 또는 할 일 없음 | 사용자가 거절 | 거부 또는 실패 |
 | `wsl-doctor`(UI) | 정상 종료 | — | 터미널이 아님(도움말 출력) 또는 UI 실패 |
 
+`check`는 경고는 없지만 일부 점검을 하지 못했을 때(`UNKNOWN`) `3`으로 끝납니다. 결과가 불완전하다는 뜻이고, 보통 Windows가 응답하지 않았기 때문입니다. 다시 실행하세요.
+
 ## 문제 해결
 
-**결과가 `UNKNOWN`이고 이유에 `timeout`이 있어요.** WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)이 가끔 몇 초씩 멈춥니다. `vhdx-bloat`, `wslconfig-memory`, `page-cache`는 이 호출이 필요해서 확인 불가가 될 수 있고, 그러면 실제 경고가 가려질 수 있습니다. 다시 진단하세요(UI에서는 `r`). 이 PC에서 얼마나 자주 멈추는지는 `python3 -I scripts/interop_latency.py`로 잴 수 있습니다.
+**결과가 `UNKNOWN`이고 이유에 `timeout`이 있어요.** WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)이 가끔 몇 초씩 멈춥니다. `vhdx-bloat`, `wslconfig-memory`, `page-cache`는 이 호출이 필요해서 확인 불가가 될 수 있고, 그러면 실제 경고가 가려질 수 있습니다. 이때 `check`는 `3`으로 끝나고, `interop-latency` 점검이 시간 초과된 호출을 알려 주며, UI 맨 윗줄에는 `Windows 시간 초과`가 나옵니다. 다시 진단하세요(UI에서는 `r`). 이 PC에서 얼마나 자주 멈추는지는 `python3 -I scripts/interop_latency.py`로 잴 수 있습니다.
 
 **"fix #N was interrupted"(수정이 중간에 끊김).** 수정이 도중에 멈췄습니다(예: `sudo` 비밀번호 프롬프트에서 Ctrl-C). 다음 `fix`나 `undo`는 먼저 현재 상태를 봅니다.
 

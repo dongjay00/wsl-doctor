@@ -36,7 +36,8 @@ mod tests {
         assert_eq!(ids, expected);
     }
 
-    /// The report order; `swap-usage` sits with the other memory check.
+    /// The report order; `swap-usage` sits with the other memory check, and
+    /// `interop-latency`, which explains the others, comes last.
     #[test]
     fn the_checks_and_their_order() {
         let ids: Vec<_> = all_checks().iter().map(|c| c.id()).collect();
@@ -49,7 +50,8 @@ mod tests {
                 "swap-usage",
                 "wslconfig-memory",
                 "git-autocrlf",
-                "vhdx-bloat"
+                "vhdx-bloat",
+                "interop-latency"
             ]
         );
     }
@@ -94,7 +96,7 @@ mod tests {
         for id in ["mnt-c-repo", "page-cache", "git-autocrlf"] {
             assert_eq!(severity(id), Some(Severity::Ok), "{id}");
         }
-        assert_eq!(report.exit_code(), 0);
+        assert_eq!(report.exit_code(), 3, "incomplete: some checks are Unknown");
         let en = render::render_text(&report, render::Lang::En);
         let ko = render::render_text(&report, render::Lang::Ko);
         assert_eq!(en.matches("could not check").count(), 2, "{en}");

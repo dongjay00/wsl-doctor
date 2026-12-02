@@ -28,7 +28,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 └──────────────────────────────────────────────────────────────┘
  1/2/Tab 탭  ↑↓ 선택  f 고치기  u 되돌리기  r 다시 진단  q 종료
 ```
-- 맨 윗줄: 이름, 탭, 오른쪽에 Doctor 진단 상태(`checking…` / 마지막 진단 시각 `checked 14:02:31` / 실패 이유).
+- 맨 윗줄: 이름, 탭, 오른쪽에 Doctor 진단 상태(`checking…` / 마지막 진단 시각 `checked 14:02:31` / 실패 이유). (0.3, interop-latency) 진단 시각 뒤에 보고서의 `interop-latency` 결과로 `· Windows 0.5s`(가장 느린 호출) 또는 `· Windows timed out`(Unknown 색), Windows 호출이 없었으면 없음. 탭 옆에 자리가 모자라면(60열) 시간 초과만 보이고 지연은 생략해 탭 이름을 지킨다.
 - 맨 아랫줄: 현재 탭에서 쓸 수 있는 키(Live: `1/2/Tab`·`u`·`r`·`q`, Doctor: 여기에 `↑↓`·`f`), 또는 마지막 동작의 한 줄 결과(예: `f: vhdx-bloat has no fix — see the action text`). 결과 줄은 다음 키 입력까지 보인다.
 - 언어: `check`와 같은 규칙(`LC_ALL` → `LC_MESSAGES` → `LANG`, `ko`로 시작하면 한국어). 모든 화면 문구에 en/ko.
 - 색: 심각도별(Warn 노랑, Info 파랑, Unknown 회색, Ok 초록), 게이지는 70% 이상 노랑·90% 이상 빨강. 색이 없어도 라벨(`WARN` 등)과 숫자로 읽을 수 있어야 한다.

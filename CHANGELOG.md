@@ -7,12 +7,23 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A seventh check, `interop-latency` (never a warning): Info when a call into
+  Windows timed out, so some checks could not be done, or took 1.5 s or
+  more. `--json` gains `snapshot.interop.calls` (each Windows call's
+  program, `elapsed_ms` and `timed_out`); no other key changes.
+- The terminal UI's top line shows how long Windows took
+  (`checked 14:02:31 · Windows 0.5s`) or `Windows timed out`.
 - A sixth check, `swap-usage` (read-only, no fix): Warn when at least a
   quarter of swap and 512 MiB are in use while under 10% of WSL memory is
   available; Info when that much swap is in use but memory is available
   again. As a warning it makes `check` exit `1`, like the other checks.
 
 ### Changed
+- `check` exits `3` when there is no warning but some checks could not be
+  done (`UNKNOWN`, e.g. during a Windows stall); it used to exit `0` and
+  could hide a warning. A warning still gives `1`. `check --help` lists the
+  codes.
+- `scripts/interop_latency.py` measures the exact commands probe runs.
 - A `.wslconfig` step read back from the journal (by `undo` or when judging
   an interrupted fix) must be exactly the fix's own edit of its `before`:
   only `[experimental] autoMemoryReclaim=gradual` and a valid

@@ -81,6 +81,7 @@ pub enum Probed<T> {
 
 묶음 함수:
 - `static_snapshot(&System, cwd) -> StaticSnapshot` — doctor용, 위 전부(cpu·top 제외)
+  - (0.3, interop-latency) `StaticSnapshot.interop: InteropCalls { calls: Vec<InteropCall { program, elapsed_ms, timed_out }> }` — 그 스냅샷의 Windows 호출(`cmd.exe`, `powershell.exe`)을 순서대로. 이미 하는 호출을 `windows::run_ok`에서 재므로 호출이 늘지 않는다. 시작하지 못한 프로그램(Spawn 오류)은 기록하지 않는다. `System`에 `clock`(테스트가 설정)과 `interop_log`가 있고, 스냅샷은 시작 때 기록을 비운다.
 - `live_snapshot(&System, prev: Option<&CpuSample>, n) -> LiveSnapshot` — cockpit용, memory + cpu + top_processes. **Windows 명령을 호출하지 않는다.**
 
 모든 스냅샷 타입은 `serde::Serialize`(doctor의 `--json` 출력용).

@@ -18,8 +18,10 @@ OK      swap-usage        Swap is not under pressure.
 OK      wslconfig-memory  WSL memory settings look fine.
         evidence: memory = 12GB
 OK      git-autocrlf      core.autocrlf is not set to true.
+OK      interop-latency   Windows answered in time.
+        evidence: slowest of 2 calls: powershell.exe 0.5s
 
-1 warning, 0 info, 0 unknown, 5 ok
+1 warning, 0 info, 0 unknown, 6 ok
 ```
 
 Status: **0.2.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work. 0.2 treats the journal and the state folder as untrusted input (see Safety and [CHANGELOG](CHANGELOG.md)).
@@ -126,9 +128,10 @@ LANG=ko_KR.UTF-8 wsl-doctor check
 
 | Code | Meaning |
 |---|---|
-| `0` | No warnings (Info and Unknown findings do not count) |
+| `0` | No warnings, and every check could be done (Info findings do not count) |
 | `1` | At least one warning |
 | `2` | `wsl-doctor` itself failed (e.g. it could not write its output, or bad arguments) |
+| `3` | No warnings, but some checks could not be done (`UNKNOWN`, e.g. Windows did not answer): the results are incomplete — run again |
 
 If stdout is closed before the program starts (`>&-`), output is discarded and the exit code still follows the report.
 
@@ -138,6 +141,7 @@ If stdout is closed before the program starts (`>&-`), output is discarded and t
 |---|---|---|
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`), where file access from WSL2 is slow. Outside a repository it is only Info. | — (moving a repository is your call) |
 | `page-cache` | Page cache is ≥ 30% of WSL memory **and** `autoMemoryReclaim` is `disabled`, so Windows cannot get that memory back. | Free the cache from inside WSL |
+| `interop-latency` | Never warns. Info when a call into Windows timed out (some checks could not be done) or took 1.5 s or more. It runs last and tells how far the other results can be trusted. | — |
 | `swap-usage` | At least a quarter of swap (and 512 MiB) is in use **and** under 10% of WSL memory is available: WSL is short of memory and slow. Info when that much swap is in use but memory is available again (pages stay in swap after a shortage). | — (advice only: close memory-heavy programs, or raise `[wsl2] memory`) |
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled`. Info when no `[wsl2] memory` limit is set (WSL may then use up to half of Windows memory). | Edit `.wslconfig` from inside WSL (then run `wsl --shutdown` on Windows) |
 | `git-autocrlf` | `core.autocrlf = true`, which checks files out with CRLF inside WSL and breaks shell scripts. | `git config` change inside WSL |
@@ -151,7 +155,7 @@ A `page-cache` warning always comes with a `wslconfig-memory` warning: both are 
 
 A check reports `UNKNOWN` (with the reason) when the information it needs could not be collected — for example outside WSL2, or when a Windows command times out.
 
-**Known limitation:** calls from WSL into Windows (`cmd.exe`, `powershell.exe`) occasionally stall for several seconds. During such a stall `vhdx-bloat`, `wslconfig-memory` and `page-cache` can turn Unknown, which can hide a real warning and make the exit code `0`. Check the `unknown` count in the summary line (or `summary.unknown` in JSON), and run again if it is not zero. `scripts/interop_latency.py` measures how often these stalls happen on your machine.
+**Windows stalls:** calls from WSL into Windows (`cmd.exe`, `powershell.exe`) occasionally stall for several seconds. During such a stall `vhdx-bloat`, `wslconfig-memory` and `page-cache` can turn Unknown, which can hide a real warning. `check` then exits `3` (not `0`), and the `interop-latency` check says which call was slow or timed out; run again. `scripts/interop_latency.py` measures how often these stalls happen on your machine.
 
 ## JSON output
 
@@ -162,13 +166,14 @@ A check reports `UNKNOWN` (with the reason) when the information it needs could 
       "evidence": { "vhdx_file_size": 162636234752, "root_disk_used": 98850000000, "slack": 63786234752, "ratio": 1.65 },
       "fix": "none", "unknown_reason": null }
   ],
-  "summary": { "warn": 1, "info": 0, "unknown": 0, "ok": 4 },
+  "summary": { "warn": 1, "info": 0, "unknown": 0, "ok": 6 },
   "snapshot": { "…": "the raw data collected from the system" }
 }
 ```
 
 - `severity`: `ok`, `info`, `warn`, `unknown`. `fix`: `none`, `in_wsl`.
-- Sizes are bytes; `*_percent` values are 0–100; `ratio` is a multiple.
+- Sizes are bytes; `*_percent` values are 0–100; `ratio` is a multiple; `*_ms` values are milliseconds.
+- `snapshot.interop.calls` lists each call into Windows with `program`, `elapsed_ms` and `timed_out`.
 - `check_id` and `outcome` are stable identifiers; there is no human-readable text in the JSON.
 - An evidence key is guaranteed only if the check declares it for that outcome (see `Check::outcomes()` in `crates/doctor`); other keys may be absent. For example, `page-cache` with outcome `ok` has `reclaim_enabled` only when `.wslconfig` could be read.
 

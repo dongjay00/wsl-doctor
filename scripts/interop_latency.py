@@ -14,15 +14,13 @@ import subprocess
 import sys
 import time
 
-LXSS_QUERY = (
-    r"Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | "
-    r"ForEach-Object { $p = Get-ItemProperty $_.PSPath; "
-    r"[pscustomobject]@{Name=$p.DistributionName} } | ConvertTo-Json -Compress"
-)
+# The same commands as probe (crates/probe/src/{windows,vhdx}.rs); a probe
+# test checks that they stay the same.
+LXSS_QUERY = r"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | ForEach-Object { $p = Get-ItemProperty $_.PSPath; [pscustomobject]@{Name=$p.DistributionName; Base=$p.BasePath} } | ConvertTo-Json -Compress"
 
 # (command, probe timeout in seconds)
 SEQUENCE = [
-    (["cmd.exe", "/v:on", "/c", "echo !USERPROFILE!"], 2),
+    (["cmd.exe", "/d", "/v:on", "/c", "echo !USERPROFILE!"], 2),
     (["wslpath", "-u", r"C:\Users"], 2),
     (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", LXSS_QUERY], 3),
     (["wslpath", "-u", r"C:\Windows"], 2),

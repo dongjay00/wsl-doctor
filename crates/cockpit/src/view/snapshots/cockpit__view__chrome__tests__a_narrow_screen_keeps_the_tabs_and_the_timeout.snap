@@ -1,0 +1,8 @@
+---
+source: crates/cockpit/src/view/chrome.rs
+expression: shown
+---
+" wsl-doctor    1 Live  [2 Doctor]         Windows timed out "
+" wsl-doctor    1 Live  [2 Doctor]          checked 14:02:31 "
+" wsl-doctor    1 실시간  [2 진단]         Windows 시간 초과 " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (51, " "), (53, " "), (56, " "), (58, " ")]
+" wsl-doctor    1 실시간  [2 진단]        진단 시각 14:02:31 " Hidden by multi-width symbols: [(18, " "), (20, " "), (22, " "), (29, " "), (31, " "), (42, " "), (44, " "), (47, " "), (49, " ")]

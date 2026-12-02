@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::error::{ProbeError, Probed};
-use crate::sys::System;
+use crate::sys::{InteropCall, System};
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -69,7 +69,23 @@ pub(crate) fn run_ok(
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, ProbeError> {
-    let out = sys.runner.run(program, args, timeout)?;
+    let out = if program.ends_with(".exe") {
+        // A call into Windows: time it for the interop record.
+        let started = (sys.clock)();
+        let result = sys.runner.run(program, args, timeout);
+        let elapsed = (sys.clock)().saturating_sub(started);
+        // A program that could not start (e.g. not on PATH) gave no answer.
+        if !matches!(result, Err(ProbeError::Spawn { .. })) {
+            sys.interop_log.record(InteropCall {
+                program: program.to_owned(),
+                elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                timed_out: matches!(result, Err(ProbeError::Timeout { .. })),
+            });
+        }
+        result?
+    } else {
+        sys.runner.run(program, args, timeout)?
+    };
     if !out.success() {
         return Err(ProbeError::CommandFailed {
             program: program.to_owned(),

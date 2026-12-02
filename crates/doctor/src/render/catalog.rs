@@ -43,6 +43,46 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
             None,
             None,
         ),
+        (Lang::En, "interop-latency", "timed-out") => msg(
+            "Windows did not answer in time ({timeouts} of {calls} calls), so some checks could not be done.",
+            Some("slowest: {slowest_program} {slowest_ms}"),
+            Some("Run the check again in a moment (r in the UI); such stalls usually pass."),
+        ),
+        (Lang::En, "interop-latency", "slow") => msg(
+            "Windows answered slowly; the results are complete, but the next run may time out.",
+            Some("slowest of {calls} calls: {slowest_program} {slowest_ms}"),
+            None,
+        ),
+        (Lang::En, "interop-latency", "ok") => msg(
+            "Windows answered in time.",
+            Some("slowest of {calls} calls: {slowest_program} {slowest_ms}"),
+            None,
+        ),
+        (Lang::En, "interop-latency", "not-used") => msg(
+            "No call into Windows was made (not WSL2, interop disabled, or the Windows programs were not found).",
+            None,
+            None,
+        ),
+        (Lang::Ko, "interop-latency", "timed-out") => msg(
+            "Windows가 제때 응답하지 않아(호출 {calls}번 중 {timeouts}번) 일부 점검을 하지 못했습니다.",
+            Some("가장 느린 호출: {slowest_program} {slowest_ms}"),
+            Some("잠시 뒤 다시 진단하세요(UI에서는 r). 이런 멈춤은 보통 곧 지나갑니다."),
+        ),
+        (Lang::Ko, "interop-latency", "slow") => msg(
+            "Windows 응답이 느립니다. 결과는 완전하지만 다음 실행에서는 시간 초과가 날 수 있습니다.",
+            Some("가장 느린 호출: {slowest_program} {slowest_ms} (호출 {calls}번)"),
+            None,
+        ),
+        (Lang::Ko, "interop-latency", "ok") => msg(
+            "Windows가 제때 응답했습니다.",
+            Some("가장 느린 호출: {slowest_program} {slowest_ms} (호출 {calls}번)"),
+            None,
+        ),
+        (Lang::Ko, "interop-latency", "not-used") => msg(
+            "Windows를 부르지 않았습니다(WSL2가 아니거나, interop이 꺼져 있거나, Windows 프로그램을 찾지 못함).",
+            None,
+            None,
+        ),
         (Lang::En, "swap-usage", "memory-pressure") => msg(
             "WSL is short of memory and is using swap, which slows everything down.",
             Some(

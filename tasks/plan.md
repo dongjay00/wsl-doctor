@@ -1,39 +1,50 @@
-# Implementation Plan: swap-check (0.3.0의 둘째 delta)
+# Implementation Plan: interop-latency (0.3.0의 셋째 delta)
 
-Source spec: spec/SPEC-swap-check.md
+Source spec: spec/SPEC-interop-latency.md
 
 ## Overview
-새 읽기 전용 점검 `swap-usage`를 doctor에 더한다. 판정과 문구(T1) → 점검 목록에 등록하고 바뀌는 스냅샷 정리(T2) → 문서·머지(T3). probe는 바꾸지 않는다(`MemInfo`에 `swap_total`·`swap_free`·`available`·`total`이 이미 있음). 브랜치 `v0.3-swap-check`.
+Windows 호출이 멈춰 결과가 불완전해지는 것을 알린다. 아래(probe 기록)부터 위(점검 → 종료 코드 → TUI)로: T1 probe가 Windows 호출 시간을 기록 → T2 새 점검 `interop-latency` → T3 `check` 종료 코드 3 → T4 TUI 상태 줄 → T5 측정 스크립트 `/d` → T6 문서·머지. 브랜치 `v0.3-interop-latency`.
 
-이전 계획: `tasks/archive/hardening-2-{plan,todo}.md`.
+이전 계획: `tasks/archive/swap-check-{plan,todo}.md`.
 
 ## Architecture Decisions
-- **기존 점검과 같은 모양.** `checks/swap_usage.rs`에 `SwapUsage: Check`(순수 함수), outcomes·evidence 선언, `render/catalog.rs`에 영·한 문구. `page-cache`처럼 비율은 정수 비교(`u128`).
-- **등록은 따로.** T1은 점검을 만들고 직접 테스트만 한다. `all_checks()`에 넣으면 doctor·cockpit 스냅샷과 고정된 목록(`cockpit/src/testing.rs` `SHOWN`)이 바뀌므로 T2에서 한꺼번에, 새 줄 말고는 바뀌지 않음을 확인하며.
-- **위치는 `page-cache` 다음**(메모리 점검끼리). 출력 정렬은 Severity 순 그대로.
+- **기록은 러너를 감싸서.** `static_snapshot` 안에서 `System.runner`를 기록용 러너로 감싸 `cmd.exe`·`powershell.exe` 호출의 프로그램·걸린 시간·시간 초과를 모은다. probe의 개별 함수(`windows_profile`, `vhdx`)는 바뀌지 않고, 호출 횟수도 그대로다.
+- **시간은 주입한다.** 실제 기다림 없이 테스트하도록 시간을 재는 함수를 주입한다(실제: `Instant`, 테스트: 가짜 러너가 지연을 흉내 내는 가짜 시계). 구체적인 모양은 T1에서 기존 `System`/`FakeRunner` 구조에 맞춰 정한다.
+- **`StaticSnapshot.interop`은 추가만.** JSON의 `snapshot`에 `interop` 키가 생기고 기존 키는 그대로. JSON 스냅샷 diff는 추가 외 변화가 없는지 줄 단위로 읽는다.
+- **점검은 마지막 줄에.** 다른 결과를 설명하는 점검이라 `all_checks()` 끝(`vhdx-bloat` 다음).
+- **종료 코드는 `Report` 한 곳.** `Report::exit_code`: Warn → 1, Unknown(Warn 없음) → 3, 그 밖 0. 바이너리의 실패 2는 그대로.
+- **TUI는 보고서의 `interop-latency` 결과를 읽는다.** (Task 4에서 바꿈: 처음엔 `DoctorDone`에 요약을 따로 싣기로 했으나, 같은 정보가 이미 결과의 outcome·evidence에 있다.)
+- **메모리·안전 제약 그대로.** 일부러 interop을 멈추게 하지 않는다, 모든 실행에 timeout.
 
 ## Dependency Graph
 ```
-T1 판정 + 문구 (doctor)
- └─ T2 all_checks 등록, 스냅샷·고정 목록 갱신 (doctor, cockpit, remedy 테스트)
-     (Checkpoint: SC 1–7, 이 PC에서 check)
-     └─ T3 문서·spec 반영, PR → main
+T1 probe 기록 (InteropCalls, JSON에 추가)
+ ├─ T2 점검 interop-latency (doctor)
+ │   └─ T3 종료 코드 3 (doctor Report, 바이너리 도움말)
+ └─ T4 TUI 상태 줄 (cockpit, DoctorDone)
+T5 측정 스크립트 /d (독립)
+   (Checkpoint: SC 1–8, CI)
+T6 문서·spec, PR → main
 ```
 
 ## Task List
-- [x] Task 1: `swap-usage` 판정과 문구
-- [x] Task 2: 점검 목록에 등록, 스냅샷 갱신
+- [x] Task 1: probe가 Windows 호출 시간을 기록
+- [x] Task 2: 새 점검 `interop-latency`
+- [x] Task 3: `check` 종료 코드 3
+- [x] Task 4: TUI 상태 줄에 Windows 지연
+- [x] Task 5: 측정 스크립트를 probe와 같은 명령으로
 ### Checkpoint
-- [ ] SC 1–7, CI, 이 PC에서 `check`에 `swap-usage`가 보임
-- [ ] Task 3: 문서·spec 반영, PR → `main`
+- [x] SC 1–8, CI, 이 PC에서 `check`
+- [ ] Task 6: 문서·spec 반영, PR → `main`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
 |---|---|---|
-| 경계 계산 실수(퍼센트·바이트) | Med | 경계마다 바로 아래·정확히·위 테스트, 정수 비교 |
-| 스냅샷 갱신에 다른 점검의 변화가 섞임 | Med | 스냅샷 diff를 줄 단위로 읽고 새 줄 외 변화 없음을 확인(SC 5) |
-| 이 점검 때문에 `check` 종료 코드가 바뀜 | Low | 의도된 변경, CHANGELOG에 기록 |
-| 압박 상태를 실제로 만들고 싶어짐 | High | 금지(메모리 제약) — 판정은 fixture로만 |
+| 기록 때문에 호출이 늘거나 순서가 바뀜 | High | FakeRunner 호출 기록을 0.2와 비교하는 테스트(SC 2) |
+| 시간 재기가 테스트를 느리게/불안정하게 함 | Med | 시간 주입, 실제 대기 없음 |
+| JSON 계약 변경 | Med | 추가만, 기존 스냅샷 diff 확인, CHANGELOG |
+| 종료 코드 3이 스크립트를 깨뜨림 | Med | 사용자 결정(기본 3), CHANGELOG·도움말·문서에 명시 |
+| 멈춤을 재현하고 싶어짐 | High | 금지 — 가짜 러너로만 |
 
 ## Open Questions
 - (없음)
