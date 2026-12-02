@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The terminal UI's Live tab graphs the last minute of memory and CPU use
+  (`now` and `peak`), when the terminal is tall enough (18 rows or more).
+  The history is kept in memory only.
 - A seventh check, `interop-latency` (never a warning): Info when a call into
   Windows timed out, so some checks could not be done, or took 1.5 s or
   more. `--json` gains `snapshot.interop.calls` (each Windows call's

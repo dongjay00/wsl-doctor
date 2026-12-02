@@ -44,6 +44,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 - **Top processes:** RSS 내림차순 10개 — `PID  NAME  RSS`. 높이가 모자라면 들어가는 만큼만.
 - 항목이 `Unavailable`이면 그 자리에 `unavailable: <reason>`. 다른 항목은 계속 갱신한다.
 - 수집: `probe::live_snapshot(&sys, prev, 10)` + `probe::root_disk(&sys)`. **Windows 명령을 부르지 않는다.**
+- (0.3, `spec/SPEC-live-graphs.md`) **그래프:** `App.history`(`live::LiveHistory`)가 최근 60 tick의 메모리·CPU %를 든다(값 없는 tick은 더하지 않음, 메모리에만). 게이지 아래 `Memory 1 min`·`CPU 1 min` 스파크라인(눈금 0–100, 최신이 오른쪽, 짧으면 왼쪽 빈칸, 없으면 `—`, 낮은 값도 `▁`)과 `now N%  peak N%`. 퍼센트는 게이지 라벨과 같은 함수(`live::percent`, 짝수 쪽 반올림). 본문 높이 ≥ 14일 때만(최소 크기 화면은 그대로).
 
 ### Doctor 탭
 - 왼쪽(또는 좁으면 위): 결과 목록, `Severity::DISPLAY_ORDER` 순서. 한 줄 = `라벨  check_id  요약`. 고칠 수 있는 항목에는 `[f]` 표시.
@@ -135,8 +136,8 @@ pub fn summary_line(report: &Report, lang: Lang) -> String;
 - 주기적 Doctor 자동 재진단 — Windows 호출 비용, `r`로 충분
 - 마우스, 테마·설정 파일, 키 재지정
 - 프로세스 정렬 바꾸기·종료(kill) — 조종석이 시스템을 바꾸는 경로가 늘어남
-- 메모리·CPU 시간 그래프(히스토리) — V1은 현재 값만
-- Windows interop 지연 표시 — capability map의 V2 점검 후보와 함께
+- ~~메모리·CPU 시간 그래프(히스토리)~~ — 0.3에서 구현(`spec/SPEC-live-graphs.md`)
+- ~~Windows interop 지연 표시~~ — 0.3에서 구현(`spec/SPEC-interop-latency.md`)
 
 ## Open Questions
 - (없음 — 위 사용자 결정으로 정리. Top N=10, 최소 60×16, 게이지 70/90% 색 경계는 제안값이며 리뷰에서 바꿀 수 있음)

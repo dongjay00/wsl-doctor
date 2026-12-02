@@ -134,6 +134,8 @@ pub struct App {
     pub lang: Lang,
     /// The latest Live data; `None` until the first collection.
     pub live: Option<LiveData>,
+    /// Recent memory and CPU percentages for the Live graphs.
+    pub history: crate::live::LiveHistory,
     pub doctor: DoctorState,
     /// The last action's result, shown until the next key.
     pub notice: Option<Notice>,
@@ -179,6 +181,7 @@ impl App {
             tab: Tab::Live,
             lang,
             live: None,
+            history: crate::live::LiveHistory::default(),
             doctor: DoctorState::default(),
             notice: None,
         }
@@ -283,6 +286,7 @@ pub fn update(app: &mut App, event: Event) -> Vec<Effect> {
         Event::Key(key) => key,
         Event::Tick => return vec![Effect::RefreshLive],
         Event::Live(data) => {
+            app.history.push(&data);
             app.live = Some(*data);
             return Vec::new();
         }
@@ -387,6 +391,18 @@ mod tests {
             vec![]
         );
         assert_eq!(app.live, Some(data));
+    }
+
+    #[test]
+    fn live_data_is_added_to_the_history() {
+        let mut app = App::new(Lang::En);
+        let data = crate::live::tests_support::sample();
+
+        update(&mut app, Event::Live(Box::new(data.clone())));
+        update(&mut app, Event::Live(Box::new(data)));
+
+        assert_eq!(app.history.memory(), [38, 38]);
+        assert_eq!(app.history.cpu(), [12, 12]);
     }
 
     // --- Doctor ---

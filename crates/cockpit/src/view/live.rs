@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Text};
-use ratatui::widgets::{Cell, Gauge, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Gauge, Paragraph, RenderDirection, Row, Sparkline, Table};
 
 use crate::app::App;
 use crate::live::{self, LARGE_CACHE, Level, LiveData};
@@ -19,18 +19,50 @@ const LABEL: u16 = 12;
 /// Width of the figures column ("5.2 GiB / 15.6 GiB  ≥30%").
 const FIGURES: u16 = 26;
 
+/// The gauges, the blank line under them, and the least of the process list
+/// (heading, column names, three processes) kept when graphs are added.
+const GAUGES: u16 = 5;
+const MIN_PROCESSES: u16 = 5;
+/// The two graph rows and a blank line after them.
+const GRAPHS: u16 = 3;
+
 pub(super) fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let lang = app.lang;
     let Some(data) = &app.live else {
         frame.render_widget(Paragraph::new(text::collecting(lang)), area);
         return;
     };
-    let [gauges, _, procs] = Layout::vertical([
-        Constraint::Length(5),
+    // The graphs only where three processes still fit below them, so the
+    // smallest screens look as before.
+    let graphs_height = if area.height >= GAUGES + 1 + GRAPHS + MIN_PROCESSES {
+        GRAPHS
+    } else {
+        0
+    };
+    let [gauges, _, graphs, procs] = Layout::vertical([
+        Constraint::Length(GAUGES),
         Constraint::Length(1),
+        Constraint::Length(graphs_height),
         Constraint::Min(0),
     ])
     .areas(area);
+    if graphs_height > 0 {
+        let [memory_row, cpu_row, _] = Layout::vertical([Constraint::Length(1); 3]).areas(graphs);
+        draw_graph(
+            frame,
+            memory_row,
+            &text::memory_graph(lang),
+            app.history.memory(),
+            lang,
+        );
+        draw_graph(
+            frame,
+            cpu_row,
+            &text::cpu_graph(lang),
+            app.history.cpu(),
+            lang,
+        );
+    }
     let rows: [Rect; 5] = Layout::vertical([Constraint::Length(1); 5]).areas(gauges);
     let memory = &data.snapshot.memory;
     let lines = [
@@ -130,7 +162,7 @@ fn draw_row(frame: &mut Frame, area: Rect, label: &str, row: Figure, lang: docto
         Figure::Gauge { ratio, figures } => {
             let gauge = Gauge::default()
                 .ratio(ratio)
-                .label(format!("{:.0}%", ratio * 100.0))
+                .label(format!("{}%", live::percent(ratio)))
                 .gauge_style(Style::default().fg(colour(live::level(ratio))));
             frame.render_widget(gauge, gauge_area);
             frame.render_widget(Line::from(figures), figures_area);
@@ -151,6 +183,49 @@ fn draw_row(frame: &mut Frame, area: Rect, label: &str, row: Figure, lang: docto
             );
         }
     }
+}
+
+/// One graph row: label, the history as a sparkline on a fixed 0–100% scale
+/// (newest at the right; a short history leaves the left blank), then the
+/// current and highest values. `—` when there is no history yet.
+fn draw_graph(
+    frame: &mut Frame,
+    area: Rect,
+    label: &str,
+    values: &[u8],
+    lang: doctor::render::Lang,
+) {
+    let [label_area, graph_area, figures_area] = Layout::horizontal([
+        Constraint::Length(LABEL),
+        Constraint::Min(10),
+        Constraint::Length(FIGURES),
+    ])
+    .spacing(1)
+    .areas(area);
+    frame.render_widget(Line::from(label.to_owned()), label_area);
+    let (Some(&now), Some(&peak)) = (values.last(), values.iter().max()) else {
+        frame.render_widget(Line::from("—"), graph_area);
+        return;
+    };
+    // Newest first, drawn right to left: the newest value is at the right edge.
+    let newest_first: Vec<u64> = values.iter().rev().map(|&v| u64::from(v)).collect();
+    let graph = Sparkline::default()
+        .data(&newest_first)
+        .max(100)
+        .direction(RenderDirection::RightToLeft)
+        // On one row a low value (an idle CPU) would round to an empty cell
+        // and look like no data; recorded values show at least `▁`, cells
+        // with no value at all stay blank.
+        .bar_set(ratatui::symbols::bar::Set {
+            empty: ratatui::symbols::bar::ONE_EIGHTH,
+            ..ratatui::symbols::bar::NINE_LEVELS
+        })
+        .style(Style::default().fg(colour(live::level(f64::from(now) / 100.0))));
+    frame.render_widget(graph, graph_area);
+    frame.render_widget(
+        Line::from(text::now_and_peak(lang, now, peak)),
+        figures_area,
+    );
 }
 
 fn mib(bytes: u64) -> String {
@@ -202,10 +277,87 @@ mod tests {
     use crate::live::tests_support::{GIB, sample};
     use crate::view::testing::render;
 
+    /// The Live tab after one tick of `data` (as `update` records it).
     fn app_with(lang: Lang, data: LiveData) -> App {
         let mut app = App::new(lang);
+        app.history.push(&data);
         app.live = Some(data);
         app
+    }
+
+    /// The Live tab after `ticks` seconds: memory climbing 20%→79% in steps
+    /// of 1, CPU idle with a spike every 10 ticks.
+    fn app_after(lang: Lang, ticks: u64, cpu: bool) -> App {
+        let mut app = App::new(lang);
+        let mut data = sample();
+        for t in 0..ticks {
+            mem(&mut data).available = 16 * GIB - (16 * GIB * (20 + t % 60) / 100);
+            data.snapshot.cpu_usage = cpu.then_some(if t % 10 == 9 { 90.0 } else { 5.0 });
+            app.history.push(&data);
+        }
+        app.live = Some(data);
+        app
+    }
+
+    /// Spec live-graphs B: the last minute under the gauges, newest at the
+    /// right; a short history leaves the left blank; none shows `—`.
+    #[test]
+    fn graphs_of_the_last_minute() {
+        let mut shown = String::new();
+        for lang in Lang::ALL {
+            for (ticks, cpu) in [(60, true), (5, true), (5, false)] {
+                let screen = render(&app_after(lang, ticks, cpu), 80, 24);
+                let text = screen.backend().to_string();
+                for line in text
+                    .lines()
+                    .filter(|l| l.contains(text::graph_label_marker(lang)))
+                {
+                    shown.push_str(line);
+                    shown.push('\n');
+                }
+            }
+        }
+        insta::assert_snapshot!(shown);
+    }
+
+    /// A low value still draws (`▁`) so an idle CPU is not mistaken for no
+    /// data; cells without a value stay blank.
+    #[test]
+    fn a_low_value_still_shows_and_missing_history_stays_blank() {
+        let text = render(&app_after(Lang::En, 3, true), 80, 24)
+            .backend()
+            .to_string();
+        let cpu = text.lines().find(|l| l.contains("CPU 1 min")).unwrap();
+        // Between the label and the figures: blanks, then the three values.
+        let graph = cpu
+            .split("CPU 1 min")
+            .nth(1)
+            .unwrap()
+            .split("now")
+            .next()
+            .unwrap();
+
+        assert_eq!(graph.trim(), "▁▁▁", "{cpu}");
+        assert!(
+            graph.trim_end().ends_with("▁▁▁") && graph.starts_with("   "),
+            "{cpu}"
+        );
+    }
+
+    /// The graphs need room for three processes below them; otherwise (the
+    /// smallest screens) the tab is as before.
+    #[test]
+    fn graphs_show_only_with_room_for_three_processes() {
+        let has_graphs = |height| {
+            let text = render(&app_after(Lang::En, 10, true), 80, height)
+                .backend()
+                .to_string();
+            text.contains("1 min")
+        };
+
+        assert!(!has_graphs(16), "the smallest screen");
+        assert!(!has_graphs(17));
+        assert!(has_graphs(18));
     }
 
     fn mem(data: &mut LiveData) -> &mut MemInfo {

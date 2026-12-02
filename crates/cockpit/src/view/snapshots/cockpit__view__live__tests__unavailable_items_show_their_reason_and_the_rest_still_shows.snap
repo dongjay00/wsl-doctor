@@ -1,6 +1,5 @@
 ---
 source: crates/cockpit/src/view/live.rs
-assertion_line: 238
 expression: "render(&app_with(Lang::En, data), 80, 24).backend()"
 ---
 " wsl-doctor   [1 Live]  2 Doctor                                                "
@@ -11,11 +10,11 @@ expression: "render(&app_with(Lang::En, data), 80, 24).backend()"
 "│CPU          █████            12%                                             │"
 "│Disk (/)     ███               9%                   92.0 GiB / 1007.0 GiB     │"
 "│                                                                              │"
+"│Memory 1 min —                                                                │"
+"│CPU 1 min                                         ▁ now 12%  peak 12%         │"
+"│                                                                              │"
 "│Processes using the most memory (RSS)                                         │"
 "│unavailable: permission denied                                                │"
-"│                                                                              │"
-"│                                                                              │"
-"│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"

@@ -1,0 +1,16 @@
+---
+source: crates/cockpit/src/view/live.rs
+expression: shown
+---
+"│Memory 1 min ▃▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▄▄▄▄▅▅▅▅▅▅▅▅▅▅▅▅▆▆▆▆▆ now 79%  peak 79%         │"
+"│CPU 1 min    ▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇ now 90%  peak 90%         │"
+"│Memory 1 min                                  ▁▁▁▁▁ now 24%  peak 24%         │"
+"│CPU 1 min                                     ▁▁▁▁▁ now 5%  peak 5%           │"
+"│Memory 1 min                                  ▁▁▁▁▁ now 24%  peak 24%         │"
+"│CPU 1 min    —                                                                │"
+"│메모리 1분   ▃▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▄▄▄▄▅▅▅▅▅▅▅▅▅▅▅▅▆▆▆▆▆ 지금 79%  최고 79%        │" Hidden by multi-width symbols: [(2, " "), (4, " "), (6, " "), (10, " "), (54, " "), (56, " "), (64, " "), (66, " ")]
+"│CPU 1분      ▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇ 지금 90%  최고 90%        │" Hidden by multi-width symbols: [(7, " "), (54, " "), (56, " "), (64, " "), (66, " ")]
+"│메모리 1분                                    ▁▁▁▁▁ 지금 24%  최고 24%        │" Hidden by multi-width symbols: [(2, " "), (4, " "), (6, " "), (10, " "), (54, " "), (56, " "), (64, " "), (66, " ")]
+"│CPU 1분                                       ▁▁▁▁▁ 지금 5%  최고 5%          │" Hidden by multi-width symbols: [(7, " "), (54, " "), (56, " "), (63, " "), (65, " ")]
+"│메모리 1분                                    ▁▁▁▁▁ 지금 24%  최고 24%        │" Hidden by multi-width symbols: [(2, " "), (4, " "), (6, " "), (10, " "), (54, " "), (56, " "), (64, " "), (66, " ")]
+"│CPU 1분      —                                                                │" Hidden by multi-width symbols: [(7, " ")]

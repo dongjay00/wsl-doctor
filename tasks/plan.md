@@ -1,50 +1,40 @@
-# Implementation Plan: interop-latency (0.3.0의 셋째 delta)
+# Implementation Plan: live-graphs (0.3.0의 넷째 delta)
 
-Source spec: spec/SPEC-interop-latency.md
+Source spec: spec/SPEC-live-graphs.md
 
 ## Overview
-Windows 호출이 멈춰 결과가 불완전해지는 것을 알린다. 아래(probe 기록)부터 위(점검 → 종료 코드 → TUI)로: T1 probe가 Windows 호출 시간을 기록 → T2 새 점검 `interop-latency` → T3 `check` 종료 코드 3 → T4 TUI 상태 줄 → T5 측정 스크립트 `/d` → T6 문서·머지. 브랜치 `v0.3-interop-latency`.
+Live 탭에 메모리·CPU의 최근 60초 흐름을 스파크라인 두 줄로 보여 준다. 상태(T1, 순수한 `update`) → 그리기(T2, 스냅샷) → 문서·머지(T3). 브랜치 `v0.3-live-graphs`. 이 delta가 끝나면 V2 넷이 모두 `main`에 들어가고, `/review` → `/ship`으로 0.3.0.
 
-이전 계획: `tasks/archive/swap-check-{plan,todo}.md`.
+이전 계획: `tasks/archive/interop-latency-{plan,todo}.md`.
 
 ## Architecture Decisions
-- **기록은 러너를 감싸서.** `static_snapshot` 안에서 `System.runner`를 기록용 러너로 감싸 `cmd.exe`·`powershell.exe` 호출의 프로그램·걸린 시간·시간 초과를 모은다. probe의 개별 함수(`windows_profile`, `vhdx`)는 바뀌지 않고, 호출 횟수도 그대로다.
-- **시간은 주입한다.** 실제 기다림 없이 테스트하도록 시간을 재는 함수를 주입한다(실제: `Instant`, 테스트: 가짜 러너가 지연을 흉내 내는 가짜 시계). 구체적인 모양은 T1에서 기존 `System`/`FakeRunner` 구조에 맞춰 정한다.
-- **`StaticSnapshot.interop`은 추가만.** JSON의 `snapshot`에 `interop` 키가 생기고 기존 키는 그대로. JSON 스냅샷 diff는 추가 외 변화가 없는지 줄 단위로 읽는다.
-- **점검은 마지막 줄에.** 다른 결과를 설명하는 점검이라 `all_checks()` 끝(`vhdx-bloat` 다음).
-- **종료 코드는 `Report` 한 곳.** `Report::exit_code`: Warn → 1, Unknown(Warn 없음) → 3, 그 밖 0. 바이너리의 실패 2는 그대로.
-- **TUI는 보고서의 `interop-latency` 결과를 읽는다.** (Task 4에서 바꿈: 처음엔 `DoctorDone`에 요약을 따로 싣기로 했으나, 같은 정보가 이미 결과의 outcome·evidence에 있다.)
-- **메모리·안전 제약 그대로.** 일부러 interop을 멈추게 하지 않는다, 모든 실행에 timeout.
+- **기록은 `App`에, 순수하게.** `LiveHistory { memory, cpu }`(각각 최대 60개의 0–100 정수)를 `App`이 들고, `update`의 `Event::Live` 처리에서 더한다. 런타임·수집 경로는 바뀌지 않는다.
+- **퍼센트는 게이지와 같은 계산.** 메모리 사용률·CPU 사용률은 게이지가 쓰는 함수(`view/live.rs`·`live.rs`의 기존 계산)를 재사용하거나 그쪽으로 옮겨 한 곳에서 계산한다 — 그래프와 게이지가 다른 숫자를 보이지 않게.
+- **ratatui `Sparkline`, 눈금 0–100 고정.** 칸보다 기록이 길면 최근 것부터, 짧으면 왼쪽을 비운다(빈칸은 값이 없다는 뜻 — 0으로 그리지 않음).
+- **작은 화면에서는 숨김.** 높이 조건 하나로 결정해 최소 크기(60×16) 화면은 0.2.0과 같다.
 
 ## Dependency Graph
 ```
-T1 probe 기록 (InteropCalls, JSON에 추가)
- ├─ T2 점검 interop-latency (doctor)
- │   └─ T3 종료 코드 3 (doctor Report, 바이너리 도움말)
- └─ T4 TUI 상태 줄 (cockpit, DoctorDone)
-T5 측정 스크립트 /d (독립)
-   (Checkpoint: SC 1–8, CI)
-T6 문서·spec, PR → main
+T1 LiveHistory (app.rs, 순수)
+ └─ T2 스파크라인 두 줄 (view/live.rs, text.rs, 스냅샷)
+     (Checkpoint: SC 1–6, CI, pty TUI 테스트)
+     └─ T3 문서·spec, PR → main
 ```
 
 ## Task List
-- [x] Task 1: probe가 Windows 호출 시간을 기록
-- [x] Task 2: 새 점검 `interop-latency`
-- [x] Task 3: `check` 종료 코드 3
-- [x] Task 4: TUI 상태 줄에 Windows 지연
-- [x] Task 5: 측정 스크립트를 probe와 같은 명령으로
+- [x] Task 1: 최근 60개 기록(`LiveHistory`)
+- [x] Task 2: Live 탭에 그래프 두 줄
 ### Checkpoint
-- [x] SC 1–8, CI, 이 PC에서 `check`
-- [ ] Task 6: 문서·spec 반영, PR → `main`
+- [x] SC 1–6, CI, pty TUI 테스트
+- [x] Task 3: 문서·spec 반영, PR → `main`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
 |---|---|---|
-| 기록 때문에 호출이 늘거나 순서가 바뀜 | High | FakeRunner 호출 기록을 0.2와 비교하는 테스트(SC 2) |
-| 시간 재기가 테스트를 느리게/불안정하게 함 | Med | 시간 주입, 실제 대기 없음 |
-| JSON 계약 변경 | Med | 추가만, 기존 스냅샷 diff 확인, CHANGELOG |
-| 종료 코드 3이 스크립트를 깨뜨림 | Med | 사용자 결정(기본 3), CHANGELOG·도움말·문서에 명시 |
-| 멈춤을 재현하고 싶어짐 | High | 금지 — 가짜 러너로만 |
+| 그래프와 게이지가 다른 퍼센트를 보임 | Med | 계산 한 곳, 같은 입력으로 같은 값 테스트 |
+| 기존 Live 스냅샷이 크게 바뀜 | Med | 새 줄 외 변화 없음을 diff로 확인, 최소 크기 화면은 그대로 |
+| 빈 기록을 0으로 그림(오해) | Low | 값이 없으면 더하지 않음, 기록 없음은 `—` |
+| 터미널 폭에 따라 그래프 칸 계산이 깨짐(넘침·패닉) | Med | 좁은 폭·넓은 폭 스냅샷, 폭 0 근처 테스트 |
 
 ## Open Questions
 - (없음)
