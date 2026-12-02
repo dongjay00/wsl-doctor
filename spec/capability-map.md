@@ -110,3 +110,15 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
 - "Fix all" 일괄 수정 — 위험
 - WSL1, 여러 배포판 동시 진단
 - **Windows interop 응답 시간 점검 (doctor check 후보)** — 개발 중 직접 겪음: `cmd.exe`/`powershell.exe` 호출이 특정 시간대에 몰려 2~3초 넘게 멈춘다(`scripts/interop_latency.py`로 측정). V2에서 점검 항목으로 검토
+
+## V2 (0.3.0) — 승인 2026-12-02
+기존 모듈(probe, doctor, remedy, cockpit)을 바꾸는 delta spec 넷. 각각 spec → plan → build → `main` 머지, 넷이 끝나면 `/review` → `/ship`으로 0.3.0 한 번에 출시.
+
+| Spec id | 내용 | 건드리는 모듈 | 의존 |
+|---|---|---|---|
+| `hardening-2` | 0.2 리뷰 남은 보강: 보이지 않는 문자, `.wslconfig` 되돌리기 제한·크기 상한, TUI 프롬프트 입력 비우기, 저널 크기 상한, 테스트 둘 | doctor, remedy, cockpit | — |
+| `swap-check` | 새 점검 `swap-usage`(읽기 전용, 조치 문구만) | probe, doctor | — |
+| `interop-latency` | "결과 불완전" 종료 코드, interop 응답 시간 측정, TUI 지연 표시 | probe, doctor, cockpit, 바이너리 | — |
+| `live-graphs` | Live 탭 메모리·CPU 스파크라인 | cockpit | — |
+
+순서: `hardening-2` → `swap-check` → `interop-latency` → `live-graphs`. 가정(승인됨): 0.3.0 한 번에 출시 / 종료 코드 추가는 minor / interop 측정은 이미 하는 호출로만 / 그래프 기록은 메모리에만(약 60초, ratatui `Sparkline`) / 저널 형식·안전 규칙 그대로.
