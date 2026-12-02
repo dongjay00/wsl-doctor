@@ -256,6 +256,26 @@ mod tests {
         assert!(matches!(probed, Probed::Ok(_)), "{probed:?}");
     }
 
+    /// With no distribution registered, the query prints nothing (or an
+    /// empty list): unavailable, and no path is converted.
+    #[test]
+    fn empty_registry_output_is_unavailable_without_converting_paths() {
+        for output in ["", "\r\n", "[]", "null"] {
+            let runner = FakeRunner::new().with_stdout(&query_key(), output);
+
+            let probed = vhdx(
+                &fake_system(FakeFs::new(), runner.clone()),
+                &wsl2("Ubuntu-24.04"),
+            );
+
+            assert!(
+                matches!(probed, Probed::Unavailable { .. }),
+                "{output:?}: {probed:?}"
+            );
+            assert_eq!(runner.calls(), vec![query_key()], "{output:?}");
+        }
+    }
+
     #[test]
     fn malformed_json_is_unavailable() {
         let runner = FakeRunner::new().with_stdout(&query_key(), "[{\"Name\": ");

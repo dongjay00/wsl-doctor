@@ -235,11 +235,9 @@ impl Default for TerminalEvents {
 
 impl Events for TerminalEvents {
     fn next(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
-        let now = Instant::now();
-        let Some(wait) = key_wait(now, self.next_tick, timeout) else {
-            // Skip missed ticks instead of firing them in a burst.
-            self.next_tick = now + TICK;
-            return Ok(Some(Event::Tick));
+        let wait = match self.wait(Instant::now(), timeout) {
+            Wait::Tick => return Ok(Some(Event::Tick)),
+            Wait::Key(wait) => wait,
         };
         if !event::poll(wait)? {
             return Ok(None);
@@ -255,6 +253,29 @@ impl Events for TerminalEvents {
             event::read()?;
         }
         Ok(())
+    }
+}
+
+/// What [`TerminalEvents::next`] does at a given moment.
+#[derive(Debug, PartialEq, Eq)]
+enum Wait {
+    Tick,
+    /// Wait this long for a key.
+    Key(Duration),
+}
+
+impl TerminalEvents {
+    /// The tick if it is due at `now`, the next one then a full [`TICK`]
+    /// later (missed ticks are skipped, not fired in a burst); otherwise how
+    /// long to wait for a key.
+    fn wait(&mut self, now: Instant, timeout: Duration) -> Wait {
+        match key_wait(now, self.next_tick, timeout) {
+            Some(wait) => Wait::Key(wait),
+            None => {
+                self.next_tick = now + TICK;
+                Wait::Tick
+            }
+        }
     }
 }
 
@@ -447,6 +468,7 @@ mod tests {
     struct FakeScreen {
         log: Log,
         fail_suspend: bool,
+        fail_resume: bool,
     }
 
     impl FakeScreen {
@@ -454,6 +476,7 @@ mod tests {
             Self {
                 log: Rc::clone(log),
                 fail_suspend: false,
+                fail_resume: false,
             }
         }
     }
@@ -468,12 +491,15 @@ mod tests {
         }
         fn resume(&mut self) -> io::Result<()> {
             note(&self.log, "resume");
+            if self.fail_resume {
+                return Err(io::Error::other("terminal gone"));
+            }
             Ok(())
         }
     }
 
     /// Records what it printed; answers each question from `answers`, then
-    /// with an empty line.
+    /// with an empty line. The answer [`READ_FAILS`] is a failed read.
     struct FakeConsole {
         log: Log,
         answers: VecDeque<String>,
@@ -485,9 +511,14 @@ mod tests {
         }
         fn ask(&mut self, prompt: &str) -> io::Result<String> {
             note(&self.log, format!("ask {prompt}"));
-            Ok(self.answers.pop_front().unwrap_or_else(|| "\n".into()))
+            match self.answers.pop_front() {
+                Some(answer) if answer == READ_FAILS => Err(io::Error::other("stdin closed")),
+                answer => Ok(answer.unwrap_or_else(|| "\n".into())),
+            }
         }
     }
+
+    const READ_FAILS: &str = "<read fails>";
 
     /// Plays back a script; `None` entries are quiet polls. Fails when it
     /// runs out. Records drains in `log`.
@@ -693,6 +724,26 @@ mod tests {
         );
     }
 
+    /// After a stall (a slow draw, a suspended terminal) one tick fires and
+    /// the next is a full tick later: missed ticks are not fired in a burst.
+    #[test]
+    fn missed_ticks_are_skipped() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut events = TerminalEvents {
+            next_tick: t0 + TICK,
+        };
+        let stalled = t0 + TICK * 5 + ms(500);
+
+        assert_eq!(events.wait(stalled, ms(250)), Wait::Tick);
+        assert_eq!(events.wait(stalled, ms(250)), Wait::Key(ms(250)));
+        assert_eq!(
+            events.wait(stalled + TICK - ms(1), ms(250)),
+            Wait::Key(ms(1))
+        );
+        assert_eq!(events.wait(stalled + TICK, ms(250)), Wait::Tick);
+    }
+
     #[test]
     fn the_key_wait_ends_when_the_tick_is_due() {
         let t0 = Instant::now();
@@ -874,6 +925,27 @@ mod tests {
         );
     }
 
+    /// The thread can also die outside the checks (here: reading the clock),
+    /// without sending anything. That too ends the run instead of leaving the
+    /// tab "checking…" for good.
+    #[test]
+    fn a_check_thread_that_dies_without_answering_ends_the_run() {
+        let mut checks = DoctorThread::new(fake_system(), Ok("/home/u".into()), || {
+            panic!("clock panics on purpose")
+        });
+
+        checks.start(4);
+        let done = wait(&mut checks);
+
+        assert_eq!(done.generation, 4);
+        let reason = done.result.unwrap_err();
+        assert!(
+            reason.starts_with("the checks stopped unexpectedly"),
+            "{reason}"
+        );
+        assert!(checks.poll().is_none(), "answered once");
+    }
+
     #[test]
     fn a_formatted_panic_message_is_kept_and_an_odd_one_is_left_out() {
         let formatted: Box<dyn std::any::Any + Send> = Box::new(format!("bad {}", 1));
@@ -941,6 +1013,24 @@ mod tests {
         code: i32,
         fail_suspend: bool,
     ) -> Run {
+        let screen = |log: &Log| FakeScreen {
+            fail_suspend,
+            ..FakeScreen::new(log)
+        };
+        let (run, result) = hand_over_on(report, keys, answers, code, screen);
+        result.unwrap();
+        run
+    }
+
+    /// `hand_over_with` on the screen `screen` makes, returning the loop's
+    /// result instead of expecting success.
+    fn hand_over_on(
+        report: doctor::Report,
+        keys: &[Key],
+        answers: &[&str],
+        code: i32,
+        screen: impl Fn(&Log) -> FakeScreen,
+    ) -> (Run, io::Result<i32>) {
         let log = Log::default();
         let mut app = App::new(Lang::En);
         app.tab = Tab::Doctor;
@@ -952,10 +1042,7 @@ mod tests {
             }),
             ..FakeServices::default()
         };
-        let mut screen = FakeScreen {
-            log: Rc::clone(&log),
-            fail_suspend,
-        };
+        let mut screen = screen(&log);
         let mut console = FakeConsole {
             log: Rc::clone(&log),
             answers: answers.iter().map(|a| a.to_string()).collect(),
@@ -980,7 +1067,7 @@ mod tests {
         };
         let mut draws = Vec::new();
 
-        run_loop(
+        let result = run_loop(
             &mut app,
             &mut |app, full| {
                 draws.push((full, app.notice.clone()));
@@ -989,12 +1076,11 @@ mod tests {
             &mut events,
             &mut services,
             &mut handover,
-        )
-        .unwrap();
+        );
 
         let mut log = log.borrow().clone();
         log.extend(services.started.iter().map(|g| format!("start {g}")));
-        Run { log, draws }
+        (Run { log, draws }, result)
     }
 
     fn fix_request(check_id: &str, memory: Option<&str>) -> String {
@@ -1117,6 +1203,53 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// A failed read is no answer: nothing is made up and run, and the TUI
+    /// still comes back.
+    #[test]
+    fn a_failed_memory_prompt_read_cancels_and_still_returns() {
+        let run = hand_over_with(
+            no_memory_limit(),
+            &[Key::Char('f')],
+            &[READ_FAILS],
+            0,
+            false,
+        );
+
+        assert!(
+            !run.log.iter().any(|l| l.starts_with("flow")),
+            "{:?}",
+            run.log
+        );
+        assert!(run.log.contains(&"resume".to_string()), "{:?}", run.log);
+        assert!(run.log.contains(&"drain".to_string()), "{:?}", run.log);
+        assert!(matches!(
+            run.draws[1].1,
+            Some(Notice::Flow {
+                outcome: Outcome::Cancelled,
+                ..
+            })
+        ));
+    }
+
+    /// If the TUI cannot take the terminal back, the loop ends with that
+    /// error (the caller's `Restore` puts the terminal right) instead of
+    /// drawing into a terminal it does not hold.
+    #[test]
+    fn a_failed_resume_ends_the_loop_with_the_error() {
+        let screen = |log: &Log| FakeScreen {
+            fail_resume: true,
+            ..FakeScreen::new(log)
+        };
+
+        let (run, result) =
+            hand_over_on(crate::testing::report(), &[Key::Char('u')], &[], 0, screen);
+
+        assert_eq!(result.unwrap_err().to_string(), "terminal gone");
+        assert_eq!(run.log[..4], ["suspend", "flow Undo", ENTER, "resume"]);
+        assert!(!run.log.contains(&"drain".to_string()), "{:?}", run.log);
+        assert_eq!(run.draws.len(), 1, "nothing drawn after the failed resume");
     }
 
     #[test]

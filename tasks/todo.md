@@ -126,12 +126,14 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 **Files:** `crates/remedy/src/{fixes/git_autocrlf.rs,undo.rs,apply.rs,cli.rs}`
 
 ## Task 7: 테스트 보강 (spec G17)
-- [ ] 죽은 진단 스레드(N), 메모리 입력 읽기 실패(C4), resume 실패
-- [ ] 한국어 진단 탭(결과 있음)·결과 줄 스냅샷
-- [ ] tick 건너뛰기(순수 함수로 빼서)
-- [ ] probe 빈 입력 파서(`/proc/<pid>/status`, `VmRSS` 단위 없음, 빈 lxss JSON)
+- [x] 죽은 진단 스레드(N), 메모리 입력 읽기 실패(C4), resume 실패
+- [x] 한국어 진단 탭(결과 있음)·결과 줄 스냅샷 — 이미 있음(`621e4dd`의 `both`·`a_notice_replaces_the_key_hints`가 en/ko 모두 고정), 추가 없음
+- [x] tick 건너뛰기(순수 함수로 빼서)
+- [x] probe 빈 입력 파서(`/proc/<pid>/status`, `VmRSS` 단위 없음, 빈 lxss JSON)
 
 **Files:** `crates/cockpit/src/{runtime.rs,view/doctor.rs,view/chrome.rs}`, `crates/probe/src/{process.rs,vhdx.rs}`
+
+- 변이 6개 모두 잡힘: N(끊긴 채널을 "진행 중"으로 — 기존 테스트는 `catch_unwind` 안의 패닉이라 못 잡았음, `clock` 패닉으로 채널만 끊기게 해 잡음), C4(읽기 실패에 값 지어내기), resume 오류 무시, 밀린 tick 몰아 내기(`wait`로 빼서), `kB` 단위 검사 빼기
 
 ## Task 8: 불안정 요인과 LCS (spec G18, G19)
 - [ ] `pgrep -f` 대신 자식 PID로 확인
