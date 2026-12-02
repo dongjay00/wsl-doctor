@@ -48,7 +48,8 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - 기존 스냅샷 변화 없음(고정 보고서에 이 결과가 없으므로), 새 스냅샷 둘. 변이 5개 잡힘. pty TUI 테스트 통과
 
 ## Task 5: 측정 스크립트 (spec E)
-- [ ] `scripts/interop_latency.py`가 `cmd.exe /d /v:on /c …`
+- [x] `scripts/interop_latency.py`가 `cmd.exe /d /v:on /c …`
+- 스크립트의 PowerShell 조회도 probe와 달랐음(UTF-8 설정·`BasePath` 없음) → 둘 다 probe와 같게, probe 테스트(`the_latency_script_runs_the_same_windows_commands`)가 두 명령이 스크립트에 그대로 있는지 확인. 실행 8회: cmd.exe 77 ms, powershell.exe 543 ms
 
 ### Checkpoint
 - [ ] SC 1–8, CI 초록, 이 PC에서 `check`(영·한·JSON)

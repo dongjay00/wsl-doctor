@@ -276,6 +276,20 @@ mod tests {
         }
     }
 
+    /// `scripts/interop_latency.py` measures the very commands probe runs.
+    #[test]
+    fn the_latency_script_runs_the_same_windows_commands() {
+        let script = include_str!("../../../scripts/interop_latency.py");
+        let profile = crate::windows::PROFILE_QUERY
+            .iter()
+            .map(|a| format!("\"{a}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        assert!(script.contains(&format!("[{profile}]")), "{profile}");
+        assert!(script.contains(LXSS_QUERY), "the Lxss query differs");
+    }
+
     #[test]
     fn malformed_json_is_unavailable() {
         let runner = FakeRunner::new().with_stdout(&query_key(), "[{\"Name\": ");
