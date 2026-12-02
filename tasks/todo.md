@@ -28,9 +28,9 @@ Source spec: spec/SPEC-live-graphs.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - 변이 5개 잡힘(경계, 방향, 눈금, 낮은 값 빈칸, 뒤집기 빼기). 실제 TUI(pty)에서 `Memory 1 min ▃ now 38%`, 첫 tick CPU `—` 확인
 
 ### Checkpoint
-- [ ] SC 1–6, CI 초록, pty TUI 테스트
+- [x] SC 1–6, CI 초록(PR #7), pty TUI 테스트
 
 ## Task 3: 문서·spec, PR
 - [x] CHANGELOG `[Unreleased]`, README·가이드(영·한) Live 탭 설명
 - [x] `SPEC-cockpit.md`(Live 탭, Deferred에서 제거), `SPEC-live-graphs.md` Status: implemented
-- [ ] PR → CI → `main`
+- [x] PR → CI → `main` (PR #7)
