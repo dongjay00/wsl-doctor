@@ -135,9 +135,10 @@ fn fill(template: &str, finding: &Finding) -> String {
 /// Makes system-sourced text safe for a terminal: newlines, tabs and other
 /// control characters (C0, DEL, C1) become visible escapes such as `\n` or
 /// `\x1b`, so they cannot move the cursor, start an escape sequence, or break
-/// the one-line layout. Bidi controls and zero-width characters become
-/// `\u{...}`, so text cannot read differently from what it is. A BOM is kept
-/// as the first character, where callers handle it.
+/// the one-line layout. Invisible characters ([`INVISIBLE`]: bidi controls,
+/// zero-width and other format characters, Hangul fillers, variation
+/// selectors) become `\u{...}`, so text cannot read differently from what it
+/// is. A BOM is kept as the first character, where callers handle it.
 pub fn escape_control(text: &str) -> Cow<'_, str> {
     let needs_escape = |(i, c): (usize, char)| c.is_control() || is_invisible(i, c);
     if !text.char_indices().any(needs_escape) {
@@ -157,11 +158,56 @@ pub fn escape_control(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Bidi embedding/override/isolate controls, zero-width characters and marks,
-/// and a BOM anywhere but at byte `0`.
+/// Characters that show nothing (or change how the text around them shows):
+/// every format character (Unicode 15.0 general category Cf — bidi controls,
+/// zero-width joiners and spaces, tag characters, ...), plus the Hangul
+/// fillers and the variation selectors, which are not Cf but render empty.
+/// Sorted, non-overlapping, inclusive.
+const INVISIBLE: &[(char, char)] = &[
+    ('\u{00AD}', '\u{00AD}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{06DD}', '\u{06DD}'),
+    ('\u{070F}', '\u{070F}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08E2}', '\u{08E2}'),
+    ('\u{115F}', '\u{1160}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{3164}', '\u{3164}'),
+    ('\u{FE00}', '\u{FE0F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFA0}', '\u{FFA0}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+    ('\u{E0100}', '\u{E01EF}'),
+];
+
+/// An [`INVISIBLE`] character at byte `i`; a BOM only past byte `0`.
 fn is_invisible(i: usize, c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}'..='\u{200f}')
-        || (c == '\u{feff}' && i > 0)
+    if c == '\u{feff}' {
+        return i > 0;
+    }
+    INVISIBLE
+        .binary_search_by(|&(first, last)| {
+            if last < c {
+                std::cmp::Ordering::Less
+            } else if first > c {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
 }
 
 fn unknown_text(reason: &str, lang: Lang) -> String {
@@ -229,9 +275,97 @@ mod tests {
         assert_eq!(escape_control("\u{feff}\u{feff}"), "\u{feff}\\u{feff}");
         // Neighbours of the escaped ranges are left alone.
         assert_eq!(
-            escape_control("\u{2029}\u{202f}\u{2065}\u{206a}\u{2010}"),
-            "\u{2029}\u{202f}\u{2065}\u{206a}\u{2010}"
+            escape_control("\u{2029}\u{202f}\u{2065}\u{2070}\u{2010}"),
+            "\u{2029}\u{202f}\u{2065}\u{2070}\u{2010}"
         );
+    }
+
+    /// Spec hardening-2 A1: every format character (Unicode 15.0 category
+    /// Cf, checked against Python's `unicodedata`), the Hangul fillers and
+    /// the variation selectors. Written out here apart from the code's
+    /// table, so a typo in either shows.
+    const SPEC_INVISIBLE: [(u32, u32); 26] = [
+        (0x00AD, 0x00AD),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x115F, 0x1160),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x2064),
+        (0x2066, 0x206F),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+        (0xE0100, 0xE01EF),
+    ];
+
+    #[test]
+    fn every_invisible_range_is_escaped_at_both_ends_and_not_beyond() {
+        let listed = |c: u32| SPEC_INVISIBLE.iter().any(|&(a, b)| (a..=b).contains(&c));
+        for &(first, last) in &SPEC_INVISIBLE {
+            for c in [first, last] {
+                let ch = char::from_u32(c).unwrap();
+                // After `x`, so a U+FEFF is not the first character.
+                assert_eq!(
+                    escape_control(&format!("x{ch}")),
+                    format!("x\\u{{{c:x}}}"),
+                    "U+{c:04X}"
+                );
+            }
+            for c in [first - 1, last + 1] {
+                let Some(ch) = char::from_u32(c).filter(|ch| !ch.is_control()) else {
+                    continue;
+                };
+                if listed(c) {
+                    continue;
+                }
+                let text = format!("x{ch}");
+                assert_eq!(escape_control(&text), text, "U+{c:04X} is not escaped");
+            }
+        }
+    }
+
+    /// The code's table is the spec's list, in order (binary search needs it
+    /// sorted and non-overlapping).
+    #[test]
+    fn the_invisible_table_is_the_spec_list_in_order() {
+        let table: Vec<(u32, u32)> = INVISIBLE
+            .iter()
+            .map(|&(a, b)| (u32::from(a), u32::from(b)))
+            .collect();
+
+        assert_eq!(table, SPEC_INVISIBLE);
+        assert!(
+            table.windows(2).all(|w| w[0].1 < w[1].0),
+            "sorted, no overlap"
+        );
+    }
+
+    /// Hangul text, including the jamo next to the fillers, is unchanged.
+    #[test]
+    fn hangul_text_next_to_the_fillers_is_unchanged() {
+        for text in [
+            "사용자 한글",
+            "\u{1100}\u{1161}",
+            "\u{3163}\u{3165}",
+            "\u{ff9f}\u{ffa1}",
+        ] {
+            assert_eq!(escape_control(text), text);
+        }
     }
 
     #[test]
