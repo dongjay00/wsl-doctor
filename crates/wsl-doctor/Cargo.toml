@@ -4,15 +4,18 @@ version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 description = "Diagnose and fix common WSL2 problems"
+readme = "../../README.md"
+keywords = ["wsl", "wsl2", "diagnostics", "tui", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
-cockpit = { path = "../cockpit" }
-doctor = { path = "../doctor" }
-probe = { path = "../probe" }
-remedy = { path = "../remedy" }
+cockpit = { package = "wsl-doctor-cockpit", path = "../cockpit", version = "0.3.0" }
+doctor = { package = "wsl-doctor-doctor", path = "../doctor", version = "0.3.0" }
+probe = { package = "wsl-doctor-probe", path = "../probe", version = "0.3.0" }
+remedy = { package = "wsl-doctor-remedy", path = "../remedy", version = "0.3.0" }
 # tcflush before each [y/N] (already in Cargo.lock via crossterm).
 rustix = { version = "1.1", features = ["termios"] }
 

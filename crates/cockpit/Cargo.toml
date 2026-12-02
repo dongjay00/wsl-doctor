@@ -1,20 +1,26 @@
 [package]
-name = "cockpit"
+name = "wsl-doctor-cockpit"
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 description = "Terminal UI for wsl-doctor: live resources and checks with fixes"
+keywords = ["wsl", "wsl2", "tui"]
+categories = ["command-line-utilities"]
+
+[lib]
+# The module id stays the library name (spec/capability-map.md).
+name = "cockpit"
 
 [dependencies]
-doctor = { path = "../doctor" }
-probe = { path = "../probe" }
+doctor = { package = "wsl-doctor-doctor", path = "../doctor", version = "0.3.0" }
+probe = { package = "wsl-doctor-probe", path = "../probe", version = "0.3.0" }
 ratatui = "0.30"
 
 [dev-dependencies]
 insta = "1.49"
-probe = { path = "../probe", features = ["testing"] }
+probe = { package = "wsl-doctor-probe", path = "../probe", version = "0.3.0", features = ["testing"] }
 
 [lints]
 workspace = true

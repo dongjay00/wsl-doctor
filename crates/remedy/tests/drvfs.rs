@@ -1,6 +1,6 @@
 //! Real-system check: atomic writes on the Windows drive (drvfs), where
 //! `.wslconfig` lives. Ignored by default; run with
-//! `cargo test -p remedy --test drvfs -- --ignored`.
+//! `cargo test -p wsl-doctor-remedy --test drvfs -- --ignored`.
 //!
 //! Works only inside a fresh folder under the Windows %TEMP% and removes it
 //! afterwards. It never touches `.wslconfig`.

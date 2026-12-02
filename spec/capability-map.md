@@ -103,6 +103,13 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
 - **Ask first:** 새 의존성 추가 / 수정(fix) 동작을 실제 시스템에서 처음 실행 / `~/.local/state/wsl-doctor/` 외 경로에 쓰기 / spec 범위 변경
 - **Never:** `wsl --shutdown`·vhdx 압축·Windows 관리자 작업을 직접 실행 / 사용자 확인 없이 파일·설정 변경 / 테스트에서 실제 시스템 상태 변경 / 실패하는 테스트를 지우거나 `#[ignore]`로 숨기기 / fixture에 실제 사용자 이름·토큰 남기기
 
+### Distribution (2026-12-03 추가)
+- crates.io에 5개 crate를 배포한다(ADR-0008). 패키지 이름은 `wsl-doctor-<module-id>`(`wsl-doctor-probe`, `wsl-doctor-doctor`, `wsl-doctor-remedy`, `wsl-doctor-cockpit`)와 바이너리 `wsl-doctor`. `probe`·`doctor`·`remedy`·`cockpit`은 crates.io에서 이미 다른 사람이 쓰는 이름이다.
+- 모듈 id, 디렉터리, 라이브러리 이름(`[lib] name`)은 그대로다. 코드는 `use probe::…`를 계속 쓴다. `cargo -p`에는 패키지 이름을 쓴다(`cargo test -p wsl-doctor-probe`).
+- 다섯 crate는 버전을 함께 올리고, 의존 순서대로 배포한다: probe → doctor → remedy → cockpit → wsl-doctor. `cargo publish --workspace`가 이 순서를 따른다.
+- 배포 전 확인: `cargo publish --workspace --dry-run --target x86_64-unknown-linux-gnu`(Linux에서. macOS에서는 바이너리 링크 단계만 실패한다). 실제 `cargo publish`는 되돌릴 수 없으므로(yank만 가능) 사람이 실행한다.
+- 사전 빌드한 정적 바이너리(GitHub release)는 그대로 유지한다.
+
 ## Out of Scope (Deferred, V2+)
 - 웹 대시보드 — 엔진 분리 후 같은 엔진 위에 추가
 - Windows 쪽 vmmem 수치 대조 — 관리자 권한 필요(사전 조사로 확인)

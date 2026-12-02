@@ -33,11 +33,10 @@ Status: **0.3.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with
 Requires Rust 1.99+ (edition 2024), on WSL2.
 
 ```
-git clone <this repository> && cd wsl-doctor
-cargo install --path crates/wsl-doctor
+cargo install --locked wsl-doctor
 ```
 
-Or run without installing: `cargo run -p wsl-doctor -- check`.
+From a clone: `cargo install --locked --path crates/wsl-doctor`, or run without installing: `cargo run -p wsl-doctor -- check`.
 
 Prebuilt static binaries (x86_64) are attached to each [release](https://github.com/dongjay00/wsl-doctor/releases): unpack, check the `.sha256`, and put `wsl-doctor` on your `PATH`.
 

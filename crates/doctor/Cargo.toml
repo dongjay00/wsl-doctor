@@ -1,14 +1,20 @@
 [package]
-name = "doctor"
+name = "wsl-doctor-doctor"
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 description = "WSL2 checks over probe snapshots for wsl-doctor"
+keywords = ["wsl", "wsl2", "diagnostics"]
+categories = ["development-tools"]
+
+[lib]
+# The module id stays the library name (spec/capability-map.md).
+name = "doctor"
 
 [dependencies]
-probe = { path = "../probe" }
+probe = { package = "wsl-doctor-probe", path = "../probe", version = "0.3.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Ready for crates.io: `cargo install --locked wsl-doctor`. The library
+  crates are published as `wsl-doctor-probe`, `wsl-doctor-doctor`,
+  `wsl-doctor-remedy` and `wsl-doctor-cockpit` (the short names are taken on
+  crates.io); their library names, and so the code, are unchanged. Use the
+  new names with `cargo -p`.
+
 ## [0.3.0] - 2026-12-02
 
 Two new checks, a graph of the last minute in the terminal UI, and a new
