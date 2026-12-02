@@ -62,6 +62,9 @@ WSL이 메모리가 모자라 스왑을 쓰고 있으면 느려진다. 지금은
 - `/proc/swaps`의 장치별 정보, `swappiness` 점검 — 이득 작음
 - Windows 쪽 메모리(vmmem) 대조 — 관리자 권한
 
+## Decisions (2026-12-02)
+- 기준값은 제안대로: 스왑 사용 25% 이상 + 512 MiB 이상, MemAvailable 10% 미만이면 Warn(`memory-pressure`).
+- 지금은 여유가 있는 예전 압박의 흔적은 Info(`swap-in-use`)로 알린다(종료 코드 영향 없음).
+
 ## Open Questions
-1. 기준값 제안: 스왑 사용 25% 이상 + 512 MiB 이상, MemAvailable 10% 미만이면 Warn. 이대로 갈까요? (이 PC: 스왑 8 GiB → 2 GiB 이상 쓰면 "많이 씀", 메모리 11.7 GiB → 사용 가능 1.2 GiB 미만이면 "압박")
-2. `swap-in-use`(Info)를 둘까요, 아니면 압박일 때만 알리고 나머지는 `ok`로 둘까요? Info는 종료 코드에 영향이 없지만 `check` 출력에 남습니다.
+- (없음)
