@@ -15,10 +15,14 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - 변이: 호출 빼기·크기 상한·최종 비교·memory 검증 → 잡힘. `gradual` 검사 빼기, reclaim 값을 `after`에서 가져오기는 각각 살아남음(서로를 최종 비교가 덮음 — 의도된 이중 방어), 둘을 함께 빼면 잡힘
 
 ## Task 2: 저널 크기 상한 (spec C, SC 5)
-- [ ] 4 MiB 초과 → `JournalTooLarge { path, size }`, 종료 코드 2, `--dry-run`에서도
-- [ ] 읽기는 상한+1 바이트까지만, 테스트는 작은 상한 주입
+- [x] 4 MiB 초과 → `JournalTooLarge { path, size }`, 종료 코드 2, `--dry-run`에서도
+- [x] 읽기는 상한+1 바이트까지만, 테스트는 작은 상한 주입
 
 **Files:** `crates/remedy/src/{journal.rs,error.rs,cli.rs}`
+
+- `events()` → `events_up_to(MAX_JOURNAL)`, `take(limit + 1)`로 읽고 넘으면 `JournalTooLarge { path, size, limit }`. 처음엔 읽은 바이트 수(limit+1)를 크기로 알렸음 — 테스트가 우연히 limit = size−1이라 못 잡음 → 실제 크기(`metadata`)를 알리고 상한보다 훨씬 큰 파일로 테스트
+- CLI: 4 MiB+1(빈 줄만 — 상한이 없으면 빈 저널로 읽혀 계속 진행) → `fix --dry-run`·`undo` 모두 종료 코드 2, 경로. 실제 바이너리로 5 MiB 확인
+- 변이 4개 잡힘(상한 없음, 하나 차이, 크기를 읽은 바이트로, `events()`가 상한 없이)
 
 ## Task 3: 보이지 않는 문자 확장 (spec A1–2, SC 1)
 - [ ] Cf 전체(Unicode 15.0 표) + 한글 채움 문자 + 이형 선택자 → `\u{...}`

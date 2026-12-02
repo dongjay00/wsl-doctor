@@ -16,6 +16,10 @@ use crate::plan::Step;
 
 const FILE: &str = "journal.jsonl";
 
+/// The largest journal read: far above any real one, small enough to read
+/// into memory without thinking twice.
+const MAX_JOURNAL: u64 = 4 * 1024 * 1024;
+
 /// The state directory: `$XDG_STATE_HOME/wsl-doctor`, else
 /// `$HOME/.local/state/wsl-doctor`. A relative value of either is ignored
 /// (XDG Base Directory spec): it would depend on the current directory.
@@ -84,18 +88,36 @@ impl Journal {
         }
     }
 
-    /// Every event, in order. Fails on the first unreadable line.
+    /// Every event, in order. Fails on the first unreadable line, and on a
+    /// journal over [`MAX_JOURNAL`] bytes (not read).
     pub fn events(&self) -> Result<Vec<Event>, RemedyError> {
-        let Some(mut file) = self.open_file(Access::Read, &mut || {})? else {
+        self.events_up_to(MAX_JOURNAL)
+    }
+
+    /// [`events`](Self::events) with `limit` in bytes. Reads at most one byte
+    /// past it, so a file that grows meanwhile is not read whole either.
+    fn events_up_to(&self, limit: u64) -> Result<Vec<Event>, RemedyError> {
+        use std::io::Read;
+        let Some(file) = self.open_file(Access::Read, &mut || {})? else {
             return Ok(Vec::new());
         };
+        let io_error = |source| RemedyError::Journal {
+            path: self.path(),
+            source,
+        };
+        let on_disk = file.metadata().map_err(io_error)?.len();
         let mut text = String::new();
-        std::io::Read::read_to_string(&mut file, &mut text).map_err(|source| {
-            RemedyError::Journal {
+        file.take(limit.saturating_add(1))
+            .read_to_string(&mut text)
+            .map_err(io_error)?;
+        let read = text.len() as u64;
+        if read > limit {
+            return Err(RemedyError::JournalTooLarge {
                 path: self.path(),
-                source,
-            }
-        })?;
+                size: on_disk.max(read),
+                limit,
+            });
+        }
         text.lines()
             .enumerate()
             .filter(|(_, line)| !line.trim().is_empty())
@@ -589,6 +611,29 @@ mod tests {
 
         assert_eq!(journal.pending().unwrap(), Some(2));
         assert_eq!(journal.next_id().unwrap(), 3);
+    }
+
+    /// A journal larger than the limit is not read into memory; one at the
+    /// limit is read as before. (A small limit stands in for 4 MiB.)
+    #[test]
+    fn a_journal_over_the_size_limit_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        let line = format!("{}\n", serde_json::to_string(&event(1)).unwrap());
+        std::fs::write(journal.path(), &line).unwrap();
+        let size = line.len() as u64;
+
+        assert_eq!(journal.events_up_to(size).unwrap(), vec![event(1)]);
+        let just_over = journal.events_up_to(size - 1).unwrap_err();
+        let err = journal.events_up_to(10).unwrap_err();
+
+        assert!(matches!(just_over, RemedyError::JournalTooLarge { .. }));
+
+        assert!(
+            matches!(err, RemedyError::JournalTooLarge { size: s, .. } if s == size),
+            "{err}"
+        );
+        assert!(err.to_string().contains("journal.jsonl"), "{err}");
     }
 
     #[test]

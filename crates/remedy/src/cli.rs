@@ -1236,6 +1236,43 @@ mod tests {
         assert!(r.out.contains("journal.jsonl"), "{}", r.out);
     }
 
+    /// Over 4 MiB the journal is not read: `fix` (even `--dry-run`) and
+    /// `undo` stop with its path. The file is blank lines, so read anyway it
+    /// would look empty and the commands would go on.
+    #[test]
+    fn a_journal_over_4_mib_is_refused_with_its_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        Journal::open(tmp.path()).unwrap();
+        std::fs::write(
+            tmp.path().join("journal.jsonl"),
+            "\n".repeat(4 * 1024 * 1024 + 1),
+        )
+        .unwrap();
+
+        let fixed = fix(
+            "git-autocrlf",
+            true,
+            "",
+            true,
+            &FakeExecutor::new(),
+            tmp.path(),
+            None,
+        );
+        let undone = undo_run(
+            true,
+            "",
+            tmp.path(),
+            &git_sys(Some("input")),
+            &FakeExecutor::new(),
+        );
+
+        for r in [fixed, undone] {
+            assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+            assert!(r.out.contains("too large"), "{}", r.out);
+            assert!(r.out.contains("journal.jsonl"), "{}", r.out);
+        }
+    }
+
     #[test]
     fn undo_says_which_newer_fixes_it_skips() {
         let tmp = tempfile::tempdir().unwrap();

@@ -55,6 +55,17 @@ pub enum RemedyError {
     /// profile is unknown, e.g. during an interop stall). Nothing was run.
     #[error("cannot check fix #{id} right now: {reason}; nothing was run, try again in a moment")]
     CannotCheckNow { id: u64, reason: String },
+    /// The journal is larger than any real one (a fix records at most two
+    /// 64 KiB `.wslconfig` texts); it is not read. Nothing was run.
+    #[error(
+        "the journal at {} is too large ({size} bytes, over {limit} bytes); nothing was run. Check it, or move it away to start a new one",
+        path.display()
+    )]
+    JournalTooLarge {
+        path: PathBuf,
+        size: u64,
+        limit: u64,
+    },
     /// The state directory or journal file could have been planted or be
     /// changed by someone else. Nothing was read or changed.
     #[error("{} is not safe to use: {reason}; nothing was changed", path.display())]
