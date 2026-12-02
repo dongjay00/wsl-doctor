@@ -22,21 +22,11 @@ pub struct RealExecutor;
 
 impl Executor for RealExecutor {
     fn write_file_atomic(&self, path: &Path, contents: &str) -> io::Result<()> {
-        let (tmp, mut file) = create_temp(path)?;
-        // The new file is private, unless it replaces one: that keeps its mode.
-        let keep = std::fs::metadata(path)
-            .ok()
-            .map(|m| std::fs::Permissions::from_mode(m.permissions().mode() & 0o777));
         // Flush the data before the rename so a crash cannot leave the new name
         // pointing at an empty file.
-        keep.map_or(Ok(()), |mode| file.set_permissions(mode))
-            .and_then(|()| file.write_all(contents.as_bytes()))
-            .and_then(|()| file.sync_all())
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(&tmp);
-            })?;
-        std::fs::rename(&tmp, path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
+        replace_via_temp(path, |file| {
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()
         })
     }
 
@@ -47,6 +37,23 @@ impl Executor for RealExecutor {
     fn run_interactive(&self, program: &str, args: &[&str]) -> io::Result<ExitStatus> {
         Command::new(program).args(args).status()
     }
+}
+
+/// Replaces `path` with a new file that `fill` writes: a temporary file next
+/// to it, renamed into place only if everything succeeded. On any failure the
+/// temporary file is removed and `path` is left as it was.
+fn replace_via_temp(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let (tmp, mut file) = create_temp(path)?;
+    // The new file is private, unless it replaces one: that keeps its mode.
+    let keep = std::fs::metadata(path)
+        .ok()
+        .map(|m| std::fs::Permissions::from_mode(m.permissions().mode() & 0o777));
+    keep.map_or(Ok(()), |mode| file.set_permissions(mode))
+        .and_then(|()| fill(&mut file))
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
 }
 
 /// How many temporary names `write_file_atomic` tries.
@@ -179,6 +186,24 @@ mod tests {
             "keep"
         );
         assert_eq!(entries(tmp.path()), vec!["taken"]);
+    }
+
+    /// A write that fails halfway (disk full, I/O error) leaves the file as
+    /// it was and no temporary file behind.
+    #[test]
+    fn a_failed_write_leaves_the_file_alone_and_no_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wslconfig");
+        std::fs::write(&path, "old").unwrap();
+
+        let r = replace_via_temp(&path, |file| {
+            file.write_all(b"half")?;
+            Err(io::Error::other("disk full"))
+        });
+
+        assert_eq!(r.unwrap_err().to_string(), "disk full");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        assert_eq!(entries(tmp.path()), vec![".wslconfig"]);
     }
 
     /// Something already at a temporary name, a link above all, is never

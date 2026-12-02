@@ -1,183 +1,73 @@
-# Tasks: 0.2 — 보안 보강과 남은 리뷰 항목
+# hardening-2 할 일
 
-Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
+Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-hardening-2`
 
-**공통 Verification (모든 Task):** `cargo test --workspace`(timeout), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, 바뀐 조건마다 변이 실험(500MB 미만), 커밋 뒤 바이너리 재빌드. 실제 `fix`/`undo`는 하지 않음(임시 HOME·`--dry-run`만).
+## Task 1: `.wslconfig` 단계 내용 검증 (spec B, SC 3–4)
+- [x] `before`/`after` 각각 64 KiB 이하, 넘으면 `UntrustedJournal`
+- [x] `after` == `before`에 수정의 편집만 적용한 결과(reclaim이 바뀌면 `gradual`, memory가 바뀌면 `parse_memory` 통과) — 아니면 `UntrustedJournal`
+- [x] 실제 `apply`로 만든 저널(BOM·CRLF, 새 파일, reclaim만, memory만, 둘 다)은 통과
+- [x] 다른 키, 줄 추가·삭제, `gradual` 아닌 reclaim, 잘못된 memory, 큰 내용은 `plan_undo`·`plan_resolve` 모두 거부, Executor 0회
 
----
+**Files:** `crates/remedy/src/{validate.rs,fixes/wslconfig_memory.rs,undo.rs,resolve.rs}`
 
-## Phase 1: 보안 핵심
+- `check_recorded_edit`(fixes/wslconfig_memory.rs): 64 KiB 상한, `before`에 수정의 편집(`set_value`로 reclaim=`gradual`, `parse_memory`를 그대로 통과하는 memory)을 다시 적용해 `after`와 바이트 비교. `validate.rs` 경로 확인 뒤 호출
+- 실제 `plan`→`apply`로 만든 저널 6가지(CRLF reclaim, reclaim+memory, memory만, 새 파일, BOM+LF, LF) 모두 통과. 기존 테스트 픽스처 셋은 수정이 쓸 수 없는 `after`("y" 등)라 실제 편집으로 바꿈
+- 변이: 호출 빼기·크기 상한·최종 비교·memory 검증 → 잡힘. `gradual` 검사 빼기, reclaim 값을 `after`에서 가져오기는 각각 살아남음(서로를 최종 비교가 덮음 — 의도된 이중 방어), 둘을 함께 빼면 잡힘
 
-## Task 1: 저널 step 검증
+## Task 2: 저널 크기 상한 (spec C, SC 5)
+- [x] 4 MiB 초과 → `JournalTooLarge { path, size }`, 종료 코드 2, `--dry-run`에서도
+- [x] 읽기는 상한+1 바이트까지만, 테스트는 작은 상한 주입
 
-**Description:** 저널에서 읽은 step이 V1 수정이 만들 수 있는 것인지 `plan_undo`·`plan_resolve`에서 확인한다. 아니면 이유와 저널 경로로 거부(종료 코드 2), Executor 호출 없음.
+**Files:** `crates/remedy/src/{journal.rs,error.rs,cli.rs}`
 
-**Acceptance criteria:**
-- [x] `SetGitConfig`: key `core.autocrlf`, to `input`, from 대소문자 무시 `true`, local이면 `repo` 절대 경로 — 아니면 거부
-- [x] `EditFile`: path == 지금 계산한 `<프로필>/.wslconfig`, 프로필 모르면 거부
-- [x] 0.1.0이 실제로 쓰는 세 모양은 그대로 통과(픽스처), `undo`·`undo --dry-run`·끊긴 수정 판정 모두 적용 (SC 1)
-- [x] 미리보기의 저널 값 이스케이프를 테스트로 고정
+- `events()` → `events_up_to(MAX_JOURNAL)`, `take(limit + 1)`로 읽고 넘으면 `JournalTooLarge { path, size, limit }`. 처음엔 읽은 바이트 수(limit+1)를 크기로 알렸음 — 테스트가 우연히 limit = size−1이라 못 잡음 → 실제 크기(`metadata`)를 알리고 상한보다 훨씬 큰 파일로 테스트
+- CLI: 4 MiB+1(빈 줄만 — 상한이 없으면 빈 저널로 읽혀 계속 진행) → `fix --dry-run`·`undo` 모두 종료 코드 2, 경로. 실제 바이너리로 5 MiB 확인
+- 변이 4개 잡힘(상한 없음, 하나 차이, 크기를 읽은 바이트로, `events()`가 상한 없이)
 
-**Files:** `crates/remedy/src/{undo.rs,resolve.rs,error.rs}`, 새 `crates/remedy/src/validate.rs`(또는 fixes 옆), `cli.rs` 테스트
+## Task 3: 보이지 않는 문자 확장 (spec A1–2, SC 1)
+- [x] Cf 전체(Unicode 15.0 표) + 한글 채움 문자 + 이형 선택자 → `\u{...}`
+- [x] 범위마다 첫·끝·바깥 한 칸 테스트, 맨 앞 BOM 규칙 그대로
 
-**Estimated scope:** Medium
+**Files:** `crates/doctor/src/render/text.rs`
 
-**Notes (구현):**
-- `validate.rs`의 `check_steps`를 `plan_undo`(선택된 수정)와 `plan_resolve`(끊긴 수정)에서 부름. `plan_undo`에 `sys` 인자 추가. 파일 step이 있을 때만 Windows 프로필을 물음(git만이면 interop 호출 없음 — 테스트).
-- 오류 `UntrustedJournal { id, reason, journal }`: 이유와 저널 경로, "nothing was run".
-- 0.1.0이 디스크에 쓰는 JSON 그대로(git 3범위·대소문자, 파일 새로 만듦·편집)를 픽스처로 고정.
-- 기존 테스트 둘이 V1이 안 쓰는 모양(`from: None`, `core.other`)이라 바꿈: unset은 `undo()`에 직접 계획을 넘겨 시험, 일부만 되돌아간 경우는 git+파일 두 step으로.
-- 테스트용 `FakeRunner::with_windows_profile`(probe testing) — `PROFILE_QUERY` 상수를 공유해 Task 5의 `cmd.exe /d` 변경 때 한 곳만 바뀜.
-- 변이 9개 모두 잡힘(키, to, from, 상대 repo, local 아닌 repo, 경로, 프로필 모름, 두 호출 지점). 실제 바이너리 `undo --dry-run` + 조작된 저널(임시 상태 폴더) → 거부, 종료 2, 저널 그대로.
+- `INVISIBLE` 범위 표(26개, Cf 15.0 + 한글 채움 문자 + 이형 선택자) + 이진 탐색. 테스트는 spec 목록을 따로 적어 범위마다 첫·끝은 바뀌고 바깥 한 칸은 그대로인지, 코드 표가 그 목록과 같고 정렬됐는지 확인. 기존 테스트의 "바깥" 예 U+206A는 Cf라 U+2070으로 바꿈
+- 변이 4개 잡힘(범위 하나 빼기, U+206F→2069, 이진 탐색 방향 뒤집기, 맨 앞 BOM 이스케이프). 셸 함수의 변이 집계가 빈칸으로 나오는 문제 → 파이썬 드라이버(`scratchpad/mut.py`)로 재실행
 
-## Task 2: 상태 폴더·저널 파일 보강
+## Task 4: 미리보기의 줄 맨 앞 BOM (spec A3, SC 2)
+- [x] 파일 첫 줄 BOM은 지금처럼 숨김, 둘째 줄부터는 `\u{feff}`(스냅샷)
+- [x] `diff_lines`·trim/cap은 건드리지 않음, 작은 입력만
 
-**Description:** 상대 `XDG_STATE_HOME` 무시. 이미 있는 상태 폴더가 링크·남의 소유·group/other 쓰기 가능이면 거부. 저널 파일은 `O_NOFOLLOW`로 열고 링크면 거부. remedy에 `rustix` 직접 의존성.
+**Files:** `crates/remedy/src/render.rs`
 
-**Acceptance criteria:**
-- [x] `state_dir(Some("rel/path"), Some(home))` → `home/.local/state/wsl-doctor`
-- [x] 링크 폴더, 0o777 폴더, 링크 저널 → 거부, 링크 대상 그대로 (SC 2)
-- [x] 정상 폴더(0700, 내 소유)와 0.1.0이 만든 저널은 그대로 동작
+- `show_line`: 파일 첫 줄(주소로 판별)은 BOM 하나만 빼고, 그 밖의 줄 맨 앞 BOM은 `\u{feff}`. 섹션 머리말 문맥 줄도 같은 규칙(전에는 BOM을 모두 지움). 0.2.0은 첫 줄의 BOM도 그대로(보이지 않는 문자로) 내보냈음 — 테스트로 확인
+- 기존 스냅샷 변화 없음. `diff_lines`·trim/cap 손대지 않음, 작은 입력만
+- 변이 4개 잡힘(첫 줄 판별 항상 거짓·항상 참, BOM 반복 처리 빼기, 첫 줄의 BOM을 모두 빼기)
 
-**Files:** `crates/remedy/{Cargo.toml,src/journal.rs,src/error.rs}`
+## Task 5: TUI 프롬프트 입력 비우기 (spec D, SC 6)
+- [x] `cockpit::run`에 비우기 훅, `PlainConsole::ask`가 묻기 직전에 호출
+- [x] 바이너리가 `tcflush` 훅을 넘김
+- [x] 가짜 훅으로 순서 테스트 — pty 테스트는 넣지 않음(아래)
 
-**Estimated scope:** Small–Medium
+**Files:** `crates/cockpit/src/{lib.rs,runtime.rs}`, `crates/wsl-doctor/src/main.rs`, `crates/wsl-doctor/tests/no_args.rs`
 
-**Notes (구현):**
-- `check_dir(dir, euid)`: 링크·디렉터리 아님·남의 소유·group/other 쓰기 가능 → `UnsafeState`(경로·이유, "nothing was changed"). `open`(만들기 전·후), `events`, `append` 모두에서. 없는 폴더는 통과(읽을 것 없음).
-- 저널 파일은 읽기·쓰기 모두 `O_NOFOLLOW`. `ELOOP`은 `UnsafeState`("symbolic link")로.
-- `O_NOFOLLOW` 변환을 컴파일 시간 상수로(처음 쓴 `unwrap_or(i32::MAX)`는 변환 실패 시 모든 플래그를 켜는 위험한 폴백이라 바꿈).
-- `rustix`(fs, process) 직접 의존성: `--offline` 빌드 통과, `Cargo.lock`은 remedy 의존 목록 한 줄만 바뀜.
-- 변이 7개 모두 잡힘. 링크 폴더 변이는 처음엔 살아남음("디렉터리 아님" 검사가 대신 거부) → 이유 문구까지 확인하게 테스트 보강.
-- 이 PC는 아직 실제 상태 폴더가 없음(`~/.local/state`는 755, 내 소유) — 만들 때 0700으로 생겨 검사 통과.
+- `cockpit::run(lang, flush_input, flow)`, `PlainConsole`이 `ask_on`(입출력 주입 가능)으로 프롬프트 → 비우기 → 읽기. 바이너리는 remedy와 같은 `flush_stdin`(`tcflush`)을 넘김
+- 변이 2개 잡힘(비우기 빼기, 프롬프트 전에 비우기). 기존 pty `u` 테스트 통과
+- pty 테스트 미추가(SC 6 "가능하면"): crossterm은 대기 중인 키를 한 번에 자기 버퍼로 읽으므로, 실제로 터미널 큐에 남는 키를 만들려면 TUI가 넘긴 뒤 프롬프트 전의 짧은 틈에 입력해야 함 → 시간에 기대는 불안정한 테스트가 됨. 바이너리 쪽 연결(`flush_stdin` 전달)은 읽기로만 확인
 
-## Task 3: 원자적 쓰기 임시 파일
+## Task 6: 테스트 빈틈 (spec E, SC 7)
+- [x] 원자적 쓰기의 쓰기·권한·이름 바꾸기 실패 → 임시 파일 없음(실패 주입)
+- [x] CLI: 0777 상태 폴더로 `fix --dry-run`·`undo` → `EXIT_FAILED`, `not safe to use`, 미리보기 없음, Executor 0회
 
-**Description:** 임시 파일을 `create_new` + `O_NOFOLLOW`로, 이름 `.<name>.wsl-doctor-<pid>-<n>.tmp`, 이미 있으면 몇 번 다른 이름으로 재시도.
+**Files:** `crates/remedy/src/{exec.rs,cli.rs}`
 
-**Acceptance criteria:**
-- [x] 임시 이름 자리에 링크·파일을 미리 둬도 그 대상은 안 바뀜, 쓰기는 다른 이름으로 성공 (SC 3)
-- [x] 실패 시 임시 파일 남지 않음, 기존 inode 교체 테스트 그대로 통과
+- `replace_via_temp(path, fill)`로 권한·쓰기·sync·rename을 한 사슬로, 실패하면 임시 파일 삭제. 테스트는 `fill`이 반쯤 쓰고 실패 → 원래 파일 그대로, 임시 파일 없음(rename 실패는 기존 테스트)
+- CLI: 0777 상태 폴더로 `fix --dry-run`·`undo` → 종료 코드 2, `not safe to use`, 미리보기 없음, Executor 0회, 저널 안 만듦(기존 동작, 테스트만 추가)
+- 변이: 임시 파일 정리 빼기·`fill` 실패 무시·0o022 검사 빼기 → 잡힘(마지막은 저널·CLI 테스트 둘 다 실패 — 파이썬 드라이버 집계가 1로 나와 손으로 재확인)
 
-**Files:** `crates/remedy/src/exec.rs`
+### Checkpoint A
+- [x] SC 1–8, 테스트·clippy·fmt·CI 초록(PR #4), `check` 텍스트가 0.2.0 릴리스 바이너리와 바이트 단위로 같음(en·ko, 2회)
 
-**Estimated scope:** Small
-
-**Notes (구현):**
-- `create_temp`: `.<name>.wsl-doctor-<pid>-<n>.tmp`를 `create_new` + `O_NOFOLLOW`로, 이미 있으면 다음 이름(최대 8번), 다 차 있으면 `AlreadyExists`로 아무것도 안 바꿈. `NO_FOLLOW` 상수는 `no_follow.rs`로 옮겨 저널과 공유.
-- 변이: create(따라감)·첫 충돌에서 멈춤 → 잡힘. `O_NOFOLLOW`만 뺀 변이는 살아남음 — `create_new`(`O_CREAT|O_EXCL`)가 POSIX상 이미 링크를 따라가지 않으므로 예상대로(이중 방어, spec대로 유지).
-- 실제 drvfs(Windows `%TEMP%`의 새 폴더) 원자적 쓰기 테스트 통과.
-
-## Task 4: 확인 입력
-
-**Description:** `[y/N]` 직전에 입력 버퍼를 비우는 훅(`Terminal`에, 바이너리가 `tcflush`로 채움). 바꾸는 흐름은 stdin·stdout 모두 터미널일 때만.
-
-**Acceptance criteria:**
-- [x] 흐름이 묻기 직전 훅을 부른다(가짜 훅으로 순서 테스트), 모든 확인 지점(fix, undo, 끊긴 수정 기록)
-- [x] pty에서 미리 친 `y\n`은 답이 되지 않음 (SC 4)
-- [x] stdout이 파일이면 바꾸지 않고 "터미널 필요"(기존 문구), `--dry-run`은 그대로
-- [x] TUI `u` 흐름 pty 테스트 그대로 통과
-
-**Files:** `crates/remedy/src/cli.rs`, `crates/wsl-doctor/{src/main.rs,tests/no_args.rs 또는 새 pty 테스트}`
-
-**Estimated scope:** Medium
-
-**Notes (구현):**
-- `Terminal.flush_input: &mut dyn FnMut()`를 `confirm`이 질문을 쓴 직후·답을 읽기 직전에 부름. 바이너리는 `rustix::termios::tcflush(stdin, IFlush)`(wsl-doctor 크레이트에 rustix `termios` 직접 의존성 — 승인된 rustix 범위, `--offline` 빌드, Cargo.lock 한 줄).
-- `interactive = stdin && stdout이 터미널`(`with_terminal`).
-- 단위 테스트: 미리 큐에 있던 `y`는 버려짐(거절), 질문 뒤에 친 `y`는 답(적용) — 비우기가 읽기 "전"임을 고정.
-- pty 테스트(`tests/confirm.rs`, CI에도 추가): `sleep 2` 동안 `y`를 쳐서 입력 큐에 남긴 뒤 질문 후 `n` → 종료 1, 임시 git 설정 그대로. stdout을 파일로 → 묻지 않고 종료 2. pty 헬퍼는 `tests/common`으로 옮김.
-- 변이 3개 모두 잡힘: tcflush 제거(pty — 미리 친 y가 실제로 적용됨, 임시 파일만), stdin만 확인(pty), confirm의 비우기 제거(단위+pty). TUI `u` pty 테스트 그대로 통과.
-
-### Checkpoint A: 보안 핵심
-- [x] SC 1–4, 공통 Verification, CI 초록(PR #3: fmt·clippy·test(pty 포함)·audit·release-build)
-- [x] 독립 리뷰(security-auditor, HEAD `b06321f`): **통과** — Critical/High/Medium 0, Low 2, Info 7. v0.1.0 Low 4건 모두 해결 확인(조작된 저널로 쓰기·sudo에 닿는 경로를 실제 바이너리 `--dry-run`·임시 설정으로 시도 → 모두 실행 전 거부)
-
-## Task 4b: Checkpoint A 리뷰 반영 (spec B·A 보강)
-- [x] (Low) 상태 폴더를 경로가 아니라 **파일 디스크립터**로 확인하고 그 fd 기준으로 저널을 연다(`open(dir, DIRECTORY|NOFOLLOW)` → `fstat` → `openat`) — 검사와 열기 사이 바꿔치기 차단
-- [x] (Low) 상대 `HOME`도 무시(절대 경로만) → 상태 폴더 없음 안내
-- [x] (Info) 같은 id의 `pending`이 둘이면 `UntrustedJournal`(0.1.0은 안 씀; 지금 resolve는 첫째, undo는 마지막을 봄)
-- [x] (Info) 검증 뒤 undo 계획의 `.wslconfig` 경로를 저널 표기 대신 **계산한 경로**로(미리보기도 정규 표기)
-- [x] (Info) `UndoPlan`을 `plan_undo`만 만들 수 있게(필드 비공개) 또는 `undo()`에서 다시 검증
-- [x] (Info) 임시 파일 `.mode(0o600)`, 저널은 일반 파일만(FIFO면 거부, `O_NONBLOCK`로 열고 확인)
-
-**Files:** `crates/remedy/src/{journal.rs,undo.rs,resolve.rs,validate.rs,exec.rs}`, `crates/wsl-doctor/src/main.rs`(HOME)
-
-**Task 9에 추가할 문서:** 새로 거부되는 경우(`sudo -E`로 사용자 HOME, drvfs 위 상태 폴더 0777, stdout을 `tee`/`less`로), 남는 위험(모양이 맞는 조작 step은 미리보기+`y` 뒤 실행될 수 있음 — 서명은 spec에서 미룸)
-
----
-
-## Phase 2: 보강과 정리
-
-## Task 5: 작은 보강 (spec E)
-- [x] `sudo git -C / config --system …`(apply·undo 둘 다, 실행 인자 테스트)
-- [x] `cmd.exe /d /v:on /c …`
-- [x] 이스케이프: bidi(U+202A–202E, U+2066–2069)·폭 없는 문자(U+200B–200F, 중간 U+FEFF) → `\u{…}`, 줄 첫 BOM 규칙 그대로
-- [x] `wslpath` 값은 `X:\` 또는 `\\`로 시작
-- [x] `--memory` 1MB–1TB
-
-**Files:** `crates/remedy/src/apply.rs`, `crates/probe/src/{windows.rs,vhdx.rs}`, `crates/doctor/src/render/text.rs`, `crates/remedy/src/fixes/wslconfig_memory.rs`
-
-## Task 6: 정확성 (spec F)
-- [x] 중복 `core.autocrlf` → 미리보기 전 거부(`--file <origin> --get-all`)
-- [x] system scope 되돌리기·판정 시점에 `GIT_CONFIG_SYSTEM`/`NOSYSTEM` 확인, `/etc/gitconfig`에서 읽기
-- [x] `--memory` 미적용 안내의 현재 한도를 다시 읽은 파일에서
-
-**Files:** `crates/remedy/src/{fixes/git_autocrlf.rs,undo.rs,apply.rs,cli.rs}`
-
-## Task 7: 테스트 보강 (spec G17)
-- [x] 죽은 진단 스레드(N), 메모리 입력 읽기 실패(C4), resume 실패
-- [x] 한국어 진단 탭(결과 있음)·결과 줄 스냅샷 — 이미 있음(`621e4dd`의 `both`·`a_notice_replaces_the_key_hints`가 en/ko 모두 고정), 추가 없음
-- [x] tick 건너뛰기(순수 함수로 빼서)
-- [x] probe 빈 입력 파서(`/proc/<pid>/status`, `VmRSS` 단위 없음, 빈 lxss JSON)
-
-**Files:** `crates/cockpit/src/{runtime.rs,view/doctor.rs,view/chrome.rs}`, `crates/probe/src/{process.rs,vhdx.rs}`
-
-- 변이 5개 모두 잡힘: N(끊긴 채널을 "진행 중"으로 — 기존 테스트는 `catch_unwind` 안의 패닉이라 못 잡았음, `clock` 패닉으로 채널만 끊기게 해 잡음), C4(읽기 실패에 값 지어내기), resume 오류 무시, 밀린 tick 몰아 내기(`wait`로 빼서), `kB` 단위 검사 빼기
-
-## Task 8: 불안정 요인과 LCS (spec G18, G19)
-- [x] `pgrep -f` 대신 자식 PID로 확인
-- [x] pty 테스트: 고정 1초 대신 화면에 표지가 나올 때까지 대기(상한 있음)
-- [x] root로 돌면 권한 기반 테스트 건너뛰고 출력
-- [x] LCS 표를 평평한 `Vec` 하나로(작은 입력으로만 검증)
-
-**Files:** `crates/probe/src/sys.rs`, `crates/wsl-doctor/tests/no_args.rs`, `crates/remedy/src/{journal.rs,apply.rs,undo.rs,render.rs}` 테스트
-
-- 자식 PID: `sh -c 'echo $$ > 파일; exec sleep 7'`로 PID를 받아 `/proc/<pid>/stat`에 `(sleep)`이 없는지 확인(좀비도 잡음). 변이: kill 빼기·wait 빼기 → 둘 다 잡힘
-- pty: 단계마다 표지(`1 Live`, `Press Enter to return`, `Apply? [y/N]` 등)가 나올 때까지 대기(상한 8초, `script -f`로 즉시 기록), 끝은 고정 1초 대신 종료 대기. 5회 연속 통과, TUI 테스트 4초대 → 0.1초. `tcflush` 빼기 변이 여전히 잡힘
-- root: `unshare -r`(사용자 네임스페이스의 root)로 실제 재현 — 권한 기반 테스트 5개 실패 → `permissions_do_not_bind`로 건너뛰고 stderr에 이유 출력, 다른 크레이트는 root로도 모두 통과
-- LCS: 표를 `Vec` 하나로(`at(i, j) = i * (m + 1) + j`). 작은 입력의 정확한 결과를 고정하는 테스트 추가. 열 우선 변이는 살아남음(그것도 올바른 배치라 정상), 행 폭 `m` 변이는 처음엔 살아남아 작은 입력 탐색으로 찾은 `[a,a,a]→[a,b]` 사례를 넣어 잡음. 큰 입력·trim/cap 변이는 하지 않음(메모리 제약)
-
-### Checkpoint B
-- [x] SC 5–8, CI 초록 (`b9105c1`)
-
----
-
-## Phase 3: 마무리
-
-## Task 9: 문서·버전·spec 반영
-- [x] 버전 0.2.0(모든 크레이트), `CHANGELOG.md` 0.2.0
-- [x] README·`docs/guide.{en,ko}.md`: 새 거부 조건, 상태 폴더 규칙, 확인 입력
-- [x] `SPEC-remedy.md`·`SPEC-probe.md`·`SPEC-cockpit.md`에 결과 반영, `SPEC-hardening.md` Status: implemented
-
-- SC 8: v0.1.0 태그를 임시 worktree에서 빌드해 같은 시점에 비교 — `check` 텍스트(en·ko) 바이트 단위로 같음, `--json`은 실시간 메모리 숫자만 다름(구조·문구 같음)
-- 문서에 새로 거부되는 경우(`sudo -E`, drvfs 상태 폴더, `tee`/`less`)와 남는 위험(모양이 맞는 조작 step, 상위 폴더 미검사) 기록
-
-### /review (code-reviewer, 2026-12-02) — REQUEST CHANGES → 반영
-- [x] (Required) 하위 폴더에서 중복 `core.autocrlf` 검사가 빠짐(origin `.git/config`가 루트 기준) → local은 `--local --get-all`, 다시 읽지 못하면 `Unknown`. 단위 테스트 + 실제 git 하위 폴더 테스트(`confirm.rs`, CI의 ignored 실행에 포함)
-- [x] (Optional 1) 수정 종류마다 step 모양 고정(`check_shape`: git 하나·파일 하나·캐시 하나, `undoable` 포함). 여러 step을 다루는 판정·되돌리기 테스트는 내부 함수(`judge_steps`, 직접 만든 `UndoPlan`)로 옮김. 변이 4개 잡힘(`undoable` 조건 2개는 처음 살아남아 끊긴 수정 테스트 추가)
-- [x] (Optional 4) wslconfig 되돌리기에 Windows 프로필이 필요하다는 안내(README·가이드 영/한)
-- [x] (Nits) `Terminal.interactive`·`with_terminal` 주석, "기본 설정에서" `/mnt/c` 0777, `exec.rs` `O_EXCL`/`O_NOFOLLOW` 주석
-- 미룸(V2 후보): cockpit 프롬프트(메모리 값·Enter)의 입력 비우기 — 바뀌는 것은 remedy `[y/N]`(비움)을 거쳐야 함 / 보이지 않는 문자 확장(U+061C, U+2060–2064, U+180E, 줄마다의 BOM) — spec 범위 변경
-
-### /ship (2026-12-02) — GO, 세 리뷰어 모두 출시 의견(Critical·Required·High·Medium 0)
-- code-reviewer: 출시. security-auditor: Low 3 · Info 5, `cargo audit` 0건. test-engineer: 직접 변이 45개 중 40개 잡힘
-- [x] interop 멈춤을 조작 저널로 보고하던 것 → `CannotCheckNow`("cannot check fix #N right now … try again"), 저널 조작 경고와 분리
-- [x] CHANGELOG: 이스케이프 범위를 정확히, 알려진 한계에 system 범위 조작 step·나머지 보이지 않는 문자·TUI 프롬프트 추가, `--memory` 상한을 `1048576MB`(`1024GB`)로 표기(안내 문구도)
-- [x] 살아남은 변이 잡기: 한 글자 뒤 BOM, 드라이브 없는 `\Users` 경로
-- [x] 사소한 것: `no_follow.rs` 주석, check id 없는 기록의 메시지, `check_shape`에 여러 step 처리를 남긴 이유, pty 대기 상한 20초(전체 25초), 시간 초과 테스트는 `/proc/<pid>`가 없음을 확인
-- [x] `cargo clean` 후 깨끗한 빌드로 전체 테스트·pty 3회·clippy·fmt 통과(변이 실험 중 남은 빌드 배제)
-- 미룸(V2): 보이지 않는 문자 확장(Cf 전체 등), `.wslconfig` 되돌리기를 바뀐 키로 제한·크기 상한, TUI 프롬프트 입력 비우기, 저널 크기 상한, `check --json`의 C1 문자, 쓰기 실패 시 임시 파일 정리 테스트, CLI 수준 unsafe-state 테스트
-
-### Checkpoint C: 0.2.0
-- [x] SC 1–9 → `/review` → `/ship`
+## Task 7: 문서·spec 반영, PR
+- [x] CHANGELOG `[Unreleased]`, README·가이드(영·한)에서 바뀐 거부 조건
+- [x] `SPEC-remedy.md`·`SPEC-doctor.md`·`SPEC-cockpit.md` 반영, `SPEC-hardening-2.md` Status: implemented
+- [ ] PR → CI → `main` 머지

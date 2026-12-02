@@ -94,7 +94,7 @@ fn tui() -> ExitCode {
     }
     // The TUI steps aside while these run on the plain terminal.
     let mut flow = |request| run_command(tui_command(request));
-    match cockpit::run(lang(), &mut flow) {
+    match cockpit::run(lang(), &mut flush_stdin, &mut flow) {
         Ok(code) => exit(code),
         Err(err) => fail(&format!("the terminal UI failed: {err}")),
     }
@@ -181,9 +181,7 @@ fn with_terminal(f: impl FnOnce(&mut Terminal<'_>) -> i32) -> i32 {
     let mut input = stdin.lock();
     // Drop keys typed before the question showed (e.g. while the snapshot was
     // collected, or in the TUI). Nothing to drop if stdin is not a terminal.
-    let mut flush_input = || {
-        let _ = rustix::termios::tcflush(std::io::stdin(), rustix::termios::QueueSelector::IFlush);
-    };
+    let mut flush_input = flush_stdin;
     let mut term = Terminal {
         out: &mut out,
         input: &mut input,
@@ -192,6 +190,13 @@ fn with_terminal(f: impl FnOnce(&mut Terminal<'_>) -> i32) -> i32 {
         flush_input: &mut flush_input,
     };
     f(&mut term)
+}
+
+/// Drops keys typed into the terminal but not read yet (nothing to drop if
+/// stdin is not a terminal), so an answer is only what is typed after the
+/// question shows.
+fn flush_stdin() {
+    let _ = rustix::termios::tcflush(std::io::stdin(), rustix::termios::QueueSelector::IFlush);
 }
 
 fn journal_dir() -> Option<PathBuf> {

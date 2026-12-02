@@ -52,6 +52,45 @@ pub(crate) fn current_memory(snapshot: &StaticSnapshot, sys: &System) -> Option<
         .map(str::to_owned)
 }
 
+/// The largest `.wslconfig` (before or after) accepted back from the journal.
+/// Real files are a few hundred bytes.
+const MAX_RECORDED: usize = 64 * 1024;
+
+/// Whether a recorded edit (from the journal, not trusted) is one this fix
+/// makes: `after` must be `before` (empty if the fix created the file) with
+/// only the fix's edits applied, in the same way [`plan`] applies them —
+/// `[experimental] autoMemoryReclaim=gradual` and a valid `[wsl2] memory`.
+pub(crate) fn check_recorded_edit(before: Option<&str>, after: &str) -> Result<(), String> {
+    let old = before.unwrap_or_default();
+    if old.len() > MAX_RECORDED || after.len() > MAX_RECORDED {
+        return Err(format!(
+            "its .wslconfig contents are larger than {} KiB",
+            MAX_RECORDED / 1024
+        ));
+    }
+    let (was, now) = (WslConfig::parse(old), WslConfig::parse(after));
+    let mut expected = old.to_owned();
+    let reclaim = now.get("experimental", "autoMemoryReclaim");
+    if reclaim != was.get("experimental", "autoMemoryReclaim") {
+        if reclaim != Some("gradual") {
+            return Err(format!("it sets autoMemoryReclaim to {reclaim:?}"));
+        }
+        expected = set_value(&expected, "experimental", "autoMemoryReclaim", "gradual");
+    }
+    let memory = now.get("wsl2", "memory");
+    if memory != was.get("wsl2", "memory") {
+        let valid = memory.filter(|m| parse_memory(m).as_deref() == Ok(*m));
+        let Some(memory) = valid else {
+            return Err(format!("it sets memory to {memory:?}"));
+        };
+        expected = set_value(&expected, "wsl2", "memory", memory);
+    }
+    if expected != after {
+        return Err("its new .wslconfig contents are not what the fix writes".into());
+    }
+    Ok(())
+}
+
 /// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding. The
 /// file is read again and judged again: the edit replaces exactly what is there
 /// now, and a value the user set since the check is never overwritten.
@@ -200,6 +239,32 @@ mod tests {
             panic!("expected one EditFile step: {plan:?}");
         };
         (path, before.as_deref(), after.as_str())
+    }
+
+    /// Every edit this fix makes, recorded by `apply`, is accepted back from
+    /// the journal by `plan_undo` (its content check rebuilds the same edit).
+    #[test]
+    fn every_edit_the_fix_writes_is_accepted_back_from_the_journal() {
+        let bom_lf = "\u{feff}[experimental]\nautoMemoryReclaim=disabled\n";
+        let cases: [(Option<&str>, FixOptions); 6] = [
+            (Some(DISABLED), FixOptions::default()),
+            (Some(DISABLED), with_memory("4gb")),
+            (Some(NO_LIMIT), with_memory("8GB")),
+            (None, with_memory("512mb")),
+            (Some(bom_lf), FixOptions::default()),
+            (Some("[wsl2]\nswap=1GB\n"), with_memory("2GB")),
+        ];
+        for (contents, options) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let journal = Journal::open(tmp.path()).unwrap();
+            let p = plan(&snapshot(contents), &sys(contents), &options).unwrap();
+            apply(&p, &sys(contents), &FakeExecutor::new(), &journal).unwrap();
+            let (_, _, after) = edit(&p);
+
+            let undo_plan = plan_undo(&journal, &sys(Some(after)));
+
+            assert!(undo_plan.is_ok(), "{contents:?} {options:?}: {undo_plan:?}");
+        }
     }
 
     #[test]

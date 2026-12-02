@@ -257,13 +257,15 @@ mod tests {
 
     const WSLCONFIG: &str = "/mnt/c/Users/u/.wslconfig";
 
+    /// The fix's own edit of `before`: `[wsl2] memory=8GB`.
     fn file_plan(before: Option<&str>) -> Plan {
+        let after = crate::wslconfig_edit::set_value(before.unwrap_or(""), "wsl2", "memory", "8GB");
         Plan {
             check_id: "wslconfig-memory",
             steps: vec![Step::EditFile {
                 path: WSLCONFIG.into(),
                 before: before.map(Into::into),
-                after: "[wsl2]\nmemory=8GB\n".into(),
+                after,
             }],
             needs_sudo: false,
             needs_wsl_restart: true,
@@ -389,9 +391,17 @@ mod tests {
             let (_tmp, journal) = journal_with("git-autocrlf", step);
             assert!(plan_undo(&journal, &with_profile()).is_ok(), "{step}");
         }
-        for before in ["null", r#""[wsl2]\r\nmemory=8GB\r\n""#] {
+        // As 0.1.0 writes them: a new file with a memory limit, and reclaim
+        // set to gradual in an existing file.
+        for (before, after) in [
+            ("null", r#""[wsl2]\r\nmemory=8GB\r\n""#),
+            (
+                r#""[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=disabled\r\n""#,
+                r#""[wsl2]\r\nmemory=8GB\r\n[experimental]\r\nautoMemoryReclaim=gradual\r\n""#,
+            ),
+        ] {
             let step = format!(
-                r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":{before},"after":"[experimental]\r\nautoMemoryReclaim=gradual\r\n"}}"#
+                r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":{before},"after":{after}}}"#
             );
             let (_tmp, journal) = journal_with("wslconfig-memory", &step);
             assert!(plan_undo(&journal, &with_profile()).is_ok(), "{step}");
@@ -443,6 +453,69 @@ mod tests {
                 "{path}: {err}"
             );
         }
+    }
+
+    /// A `.wslconfig` step from the journal must be exactly the fix's edit
+    /// of `before`: only `autoMemoryReclaim=gradual` and a valid `memory`.
+    /// Then undo (which runs only while the file equals `after`) can change
+    /// nothing but those two lines.
+    #[test]
+    fn a_wslconfig_step_with_other_contents_is_refused() {
+        let step = |before: Option<&str>, after: &str| {
+            serde_json::to_string(&Step::EditFile {
+                path: format!("{PROFILE}/.wslconfig").into(),
+                before: before.map(Into::into),
+                after: after.into(),
+            })
+            .unwrap()
+        };
+        let big = format!("[wsl2]\r\n{}memory=8GB\r\n", "# padding\r\n".repeat(6000));
+        let forged = [
+            // Another key added.
+            step(
+                Some("[wsl2]\r\nmemory=8GB\r\n"),
+                "[wsl2]\r\nmemory=4GB\r\nkernel=C:\\k\r\n",
+            ),
+            // Another line removed.
+            step(
+                Some("[wsl2]\r\nswap=0\r\nmemory=8GB\r\n"),
+                "[wsl2]\r\nmemory=4GB\r\n",
+            ),
+            // Reclaim set to something other than `gradual`.
+            step(
+                Some("[experimental]\r\nautoMemoryReclaim=disabled\r\n"),
+                "[experimental]\r\nautoMemoryReclaim=dropCache\r\n",
+            ),
+            // A memory value the fix never writes.
+            step(
+                Some("[wsl2]\r\nmemory=8GB\r\n"),
+                "[wsl2]\r\nmemory=08GB\r\n",
+            ),
+            step(
+                Some("[wsl2]\r\nmemory=8GB\r\n"),
+                "[wsl2]\r\nmemory=2048GB\r\n",
+            ),
+            // A new file with more than the fix writes.
+            step(None, "[wsl2]\r\nmemory=8GB\r\nkernel=C:\\k\r\n"),
+            // Too large (over 64 KiB), even if the edit itself is right.
+            step(Some(&big), &big.replace("memory=8GB", "memory=4GB")),
+        ];
+        for steps in forged {
+            let (_tmp, journal) = journal_with("wslconfig-memory", &steps);
+
+            let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{err}"
+            );
+        }
+        // The same shape with the fix's own edit is accepted.
+        let (_tmp, journal) = journal_with(
+            "wslconfig-memory",
+            &step(Some("[wsl2]\r\nmemory=8GB\r\n"), "[wsl2]\r\nmemory=4GB\r\n"),
+        );
+        assert!(plan_undo(&journal, &with_profile()).is_ok());
     }
 
     /// Without the profile (an interop stall) the path cannot be judged.
@@ -532,8 +605,9 @@ mod tests {
             "/mnt/c//Users/u/.wslconfig",
             "/mnt/c/Users/u/.wslconfig/",
         ] {
-            let step =
-                format!(r#"{{"kind":"edit_file","path":"{spelling}","before":null,"after":"y"}}"#);
+            let step = format!(
+                r#"{{"kind":"edit_file","path":"{spelling}","before":null,"after":"[wsl2]\r\nmemory=8GB\r\n"}}"#
+            );
             let (_tmp, journal) = journal_with("wslconfig-memory", &step);
 
             let plan = plan_undo(&journal, &with_profile()).unwrap();

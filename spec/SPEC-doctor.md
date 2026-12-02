@@ -146,7 +146,7 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 ```
 - 크기는 GiB 소수 첫째 자리, 비율은 소수 둘째 자리, 퍼센트는 정수.
 - Unknown은 요약 문구 대신 `could not check: <reason>`(한국어: `확인할 수 없음: <reason>`)을 보여준다. reason은 probe의 영어 문자열이다.
-- **시스템에서 온 텍스트(경로, 설정 값, git origin, Unknown reason)는 터미널에 그대로 쓰지 않는다.** 줄바꿈·탭·C0/C1 제어 문자·DEL은 `\n`, `\t`, `\x1b` 같은 보이는 표기로 바꾼다(터미널 제어 시퀀스 주입과 레이아웃 깨짐 방지 — 리뷰 후 추가). (0.2) bidi 제어 문자(U+202A–202E, U+2066–2069)와 폭 없는 문자(U+200B–200F, 맨 앞이 아닌 U+FEFF)는 `\u{202e}`처럼 바꾼다. 맨 앞 BOM은 호출하는 쪽 규칙대로 둔다. JSON은 serde_json이 이스케이프하므로 그대로 둔다.
+- **시스템에서 온 텍스트(경로, 설정 값, git origin, Unknown reason)는 터미널에 그대로 쓰지 않는다.** 줄바꿈·탭·C0/C1 제어 문자·DEL은 `\n`, `\t`, `\x1b` 같은 보이는 표기로 바꾼다(터미널 제어 시퀀스 주입과 레이아웃 깨짐 방지 — 리뷰 후 추가). (0.2) bidi 제어 문자(U+202A–202E, U+2066–2069)와 폭 없는 문자(U+200B–200F, 맨 앞이 아닌 U+FEFF)는 `\u{202e}`처럼 바꾼다. 맨 앞 BOM은 호출하는 쪽 규칙대로 둔다. (0.3, hardening-2) 보이지 않는 문자 전체로 넓힌다: Unicode 15.0 일반 범주 Cf 전부, 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0), 이형 선택자(U+FE00–FE0F, U+E0100–E01EF) — `text.rs`의 정렬된 범위 표 `INVISIBLE`(이진 탐색, 새 의존성 없음). JSON은 serde_json이 이스케이프하므로 그대로 둔다.
 - `action`에 나오는 `wsl-doctor fix <id>`는 `remedy` 모듈이 만든다. V1 doctor 단계에서는 문구에만 나오고, 명령이 아직 없을 수 있다.
 
 ### JSON (`wsl-doctor check --json`)
