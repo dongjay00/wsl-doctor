@@ -1,6 +1,6 @@
 # Spec Delta: hardening-2 — 0.2 리뷰에서 남은 보강
 
-Status: proposed
+Status: approved (2026-12-02)
 Version: 0.3.0의 첫 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-remedy.md`, `spec/SPEC-doctor.md`, `spec/SPEC-cockpit.md` (출시 후 반영)
 

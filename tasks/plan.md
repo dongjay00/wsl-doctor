@@ -1,73 +1,53 @@
-# Implementation Plan: 0.2 — 보안 보강과 남은 리뷰 항목
+# Implementation Plan: hardening-2 (0.3.0의 첫 delta)
 
-Source spec: spec/SPEC-hardening.md
+Source spec: spec/SPEC-hardening-2.md
 
 ## Overview
-v0.1.0 `/ship` 리뷰에서 미룬 항목을 0.2.0으로 낸다. 위험이 큰 것부터: 저널을 믿지 않기(T1) → 상태 폴더·저널 파일(T2) → 원자적 쓰기(T3) → 확인 입력(T4)까지가 보안 핵심이고, 여기서 독립 리뷰를 한 번 받는다(Checkpoint A). 그다음 작은 보강(T5), 정확성(T6), 테스트·불안정 요인(T7, T8), 마무리(T9). 저널 형식과 기존 안전장치(미리보기, `y`, 직전 재확인)는 그대로 둔다.
+0.2.0이 남는 위험으로 밝힌 것을 줄인다. 가장 큰 것(조작된 `.wslconfig` 단계로 아무 줄이나 되살리기)부터: 내용 검증(T1) → 저널 크기(T2) → 화면 이스케이프(T3, T4) → TUI 프롬프트(T5) → 테스트 빈틈(T6) → 문서(T7). 브랜치 `v0.3-hardening-2`, 끝나면 PR로 `main`에 머지(출시는 V2 넷이 끝난 뒤 0.3.0 한 번).
 
-이전 계획: `tasks/archive/{probe,doctor,remedy,cockpit}-*.md`.
+이전 계획: `tasks/archive/hardening-{plan,todo}.md` (0.2), 그 전은 `tasks/archive/*`.
 
 ## Architecture Decisions
-- **검증은 읽는 쪽 경계에서 한 번.** 저널에서 step을 꺼내는 곳(`plan_undo`, `plan_resolve`)이 `validate_step`을 거친다. `undo`/`resolve`/`render`는 검증된 값만 받는다. "V1 수정이 만들 수 있는 것"의 정의는 fix 모듈 옆에 둬서, 수정이 바뀌면 검증도 같이 바뀌게 한다.
-- **`.wslconfig` 경로는 지금 계산한다.** 저널의 `EditFile.path`는 현재 Windows 프로필의 `.wslconfig`와 같아야 한다. 프로필을 모르면(interop 멈춤) 판정하지 않고 거부한다 — 안전한 쪽.
-- **`rustix`는 remedy에만, 쓰는 곳은 두 군데.** `journal.rs`(`O_NOFOLLOW`로 열기, 폴더 `lstat`)와 `exec.rs`(임시 파일 `O_CREAT|O_EXCL|O_NOFOLLOW`). 입력 비우기(`tcflush`)는 실제 터미널을 아는 바이너리 쪽 `Terminal`에 훅으로 넣어, remedy의 흐름 코드는 테스트에서 가짜 훅을 받는다.
-- **"터미널"의 정의를 한 곳에서.** `interactive = stdin && stdout이 터미널`을 바이너리의 `with_terminal`에서 계산한다. remedy는 지금처럼 `term.interactive`만 본다.
-- **메모리 제약.** 변이 실험은 500MB 미만, 모든 테스트 실행에 timeout. render.rs의 diff 보호 장치를 빼는 변이는 하지 않는다(`tasks/archive/cockpit-todo.md`의 세션 중단 사고).
+- **`.wslconfig` 검증은 "다시 만들어 비교".** 수정이 쓰는 편집(`set_value`로 reclaim=`gradual`, memory=`parse_memory` 통과 값)을 `before`에 그대로 적용해 `after`와 바이트 단위로 같은지 본다. 규칙을 따로 적지 않고 fix 코드(`fixes/wslconfig_memory.rs`, `wslconfig_edit.rs`)를 재사용하므로 수정이 바뀌면 검증도 같이 바뀐다.
+- **저널 상한은 읽는 곳 한 군데.** `Journal::events`가 `take(limit + 1)`로 읽는다. 상한은 상수, 테스트는 상한을 주입하는 내부 함수로(큰 파일 금지).
+- **Cf 범위는 코드에 정렬된 표로.** `escape_control`은 표를 이진 탐색(또는 짧은 `matches!`). 표는 Unicode 15.0 Cf와 같음을 테스트에서 경계로 확인(새 의존성 없음).
+- **"파일 첫 줄"은 render가 안다.** `escape_control`은 지금처럼 문자열 첫 바이트의 BOM만 둔다. render는 파일 첫 줄이 아닌 줄에서 맨 앞 BOM을 따로 `\u{feff}`로 바꾼다. `diff_lines`/trim/cap은 건드리지 않는다.
+- **cockpit은 터미널을 모른다.** 입력 비우기는 바이너리가 `cockpit::run`에 훅으로 넘기고, `PlainConsole::ask`가 묻기 직전에 부른다(remedy `Terminal.flush_input`과 같은 모양).
+- **메모리 제약.** 변이 실험 500MB 미만, 모든 실행에 timeout, `render.rs` trim/cap 변이·큰 입력 금지.
 
 ## Dependency Graph
 ```
-T1 저널 step 검증 (A)                     ─┐
-T2 상태 폴더·저널 파일 (B, rustix 추가)    ─┤
-T3 원자적 쓰기 임시 파일 (C)               ─┤  (서로 독립, 위험 순서로)
-T4 확인 입력: tcflush, stdout도 터미널 (D) ─┘
-   (Checkpoint A: 보안 핵심 → 독립 리뷰)
-T5 작은 보강 (E)            ─┐
-T6 정확성 (F)               ─┤  (서로 독립)
-T7 테스트 보강 (G17)         ─┤
-T8 불안정 요인·LCS (G18, G19) ┘
-   (Checkpoint B: 전체 통과, CI 초록)
-T9 문서·버전 0.2.0·spec 반영
-   (Checkpoint C → /review → /ship)
+T1 .wslconfig 단계 내용 검증 (B)  ─┐
+T2 저널 크기 상한 (C)              ─┤
+T3 escape_control Cf 확장 (A1–2)   ─┤ (서로 독립, 위험 순서)
+T4 미리보기 둘째 줄 이후 BOM (A3)  ─┤  ← T3 뒤가 자연스러움(같은 이스케이프 규칙)
+T5 TUI 프롬프트 입력 비우기 (D)    ─┤
+T6 테스트 빈틈 둘 (E)              ─┘
+   (Checkpoint A: SC 1–8, CI)
+T7 문서·spec 반영, PR 머지
 ```
 
 ## Task List
+- [ ] Task 1: `.wslconfig` 단계 내용 검증
+- [ ] Task 2: 저널 크기 상한
+- [ ] Task 3: 보이지 않는 문자 확장
+- [ ] Task 4: 미리보기의 줄 맨 앞 BOM
+- [ ] Task 5: TUI 프롬프트 입력 비우기
+- [ ] Task 6: 테스트 빈틈(원자적 쓰기 실패, CLI 상태 폴더 거부)
 
-### Phase 1: 보안 핵심
-- [x] Task 1: 저널 step 검증
-- [x] Task 2: 상태 폴더·저널 파일 보강
-- [x] Task 3: 원자적 쓰기 임시 파일
-- [x] Task 4: 확인 입력
+### Checkpoint A
+- [ ] SC 1–8, 테스트·clippy·fmt·CI, `check` 출력 0.2.0과 비교
 
-### Checkpoint A: 보안 핵심
-- [x] SC 1–4, 테스트·clippy·fmt·CI
-- [x] 독립 리뷰(security-auditor) — 통과, Low 2 · Info 7
-- [x] Task 4b: 리뷰 반영(fd 기준 폴더 확인, 상대 HOME, 중복 pending, 계산한 경로, UndoPlan 봉인, 임시 파일 권한·FIFO)
-
-### Phase 2: 보강과 정리
-- [x] Task 5: 작은 보강
-- [x] Task 6: 정확성
-- [x] Task 7: 테스트 보강
-- [x] Task 8: 불안정 요인과 LCS
-
-### Checkpoint B
-- [x] SC 5–8, CI 초록
-
-### Phase 3: 마무리
-- [x] Task 9: 문서·버전·spec 반영
-
-### Checkpoint C: 0.2.0
-- [x] SC 1–9
-- [x] `/review` → `/ship`
+- [ ] Task 7: 문서·spec 반영, PR → `main`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
-|------|--------|------------|
-| 검증이 정상 0.1.0 저널까지 거부 | High | 0.1.0이 실제로 쓰는 step 모양(3종)을 테스트 픽스처로 고정, 실제 저널 형식 그대로 읽기 테스트 |
-| `.wslconfig` 경로 비교가 대소문자·경로 표기 차이로 어긋남 | Med | 저장할 때와 같은 계산(`windows_profile` + `.wslconfig`)으로 비교, 실제 시스템 `--dry-run`으로 확인 |
-| 상태 폴더 소유자 검사가 정상 환경(예: 홈이 다른 마운트)에서 오탐 | Med | 소유자 = 현재 euid, 권한은 group/other **쓰기**만 거부. 이 PC에서 실제 확인 |
-| `tcflush`가 pty에서 기대와 다르게 동작 | Med | pty 테스트로 "미리 친 y는 답이 아님"을 직접 확인 |
-| stdout 터미널 요구로 TUI 흐름이 막힘 | Med | TUI는 일반 터미널을 넘겨주므로 stdout도 터미널 — 기존 pty 테스트(`u` 흐름)로 확인 |
-| 메모리 큰 실험으로 세션 중단 | High | 위 메모리 제약 |
+|---|---|---|
+| 내용 검증이 0.1.0/0.2.0의 정상 저널을 거부 | High | 실제 `apply`로 만든 저널(BOM·CRLF, 새 파일, reclaim만·memory만·둘 다)을 그대로 `plan_undo` — SC 3 |
+| `set_value`가 같은 입력에 다른 바이트를 낼 수 있음(멱등성) | Med | "다시 만들어 비교" 전에 `set_value` 결정성 테스트, 값이 이미 같으면 편집하지 않음 |
+| Cf 표 오타 | Med | 범위마다 첫·끝·바깥 한 칸 테스트, Python `unicodedata`로 대조한 목록 |
+| BOM 처리 변경이 기존 스냅샷을 바꿈 | Low | 첫 줄 BOM 스냅샷은 그대로여야 함(SC 2) |
+| 메모리 큰 실험 | High | 상한 주입, render 큰 입력 금지 |
 
 ## Open Questions
-- (없음 — spec Decisions 참고)
+- (없음)
