@@ -1,0 +1,110 @@
+# The checks in CONSTRAINTS.md beyond ci.yml: the floor guard, secrets,
+# coverage, mutation and the dependency policy. CONSTRAINTS.md is the source
+# of truth for every number here; change it there first.
+#
+# Warn-only until 2026-12-16 (CONSTRAINTS.md, "Enforcement"): the jobs marked
+# `continue-on-error: true` report but do not block. On that date, remove those
+# lines. The floor guard and the secret scan block from the start.
+name: Constraints
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: constraints-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.99.1"
+  # On a pull request, judge its own changes; on main, the last merge.
+  BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}
+
+jobs:
+  floor-guard:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: node scripts/floor-guard.mjs --base "$BASE"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks 8.30.1 (checksum verified)
+        run: |
+          v=8.30.1
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$v"
+          curl -fsSLO "$base/gitleaks_${v}_linux_x64.tar.gz"
+          curl -fsSLO "$base/gitleaks_${v}_checksums.txt"
+          grep " gitleaks_${v}_linux_x64.tar.gz\$" "gitleaks_${v}_checksums.txt" | sha256sum -c -
+          tar xzf "gitleaks_${v}_linux_x64.tar.gz" gitleaks
+      # --redact: a found secret must never reach the log.
+      - run: ./gitleaks git . --redact --no-banner
+
+  coverage:
+    runs-on: ubuntu-24.04
+    continue-on-error: true # warn-only until 2026-12-16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      # Project line coverage must not fall below the ratchet (baseline − 0.5).
+      - name: Tests with coverage (project ratchet)
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info --fail-under-lines 94.85
+      - name: Changed lines covered (at least 80%)
+        run: pipx run --spec diff-cover==11.0.2 diff-cover lcov.info --compare-branch="$BASE" --fail-under=80
+
+  mutation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    continue-on-error: true # warn-only until 2026-12-16
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      # Only the code this pull request changed; .cargo/mutants.toml lists
+      # what is never mutated.
+      - run: git diff "$BASE"...HEAD > pr.diff
+      - run: cargo mutants --in-diff pr.diff --no-shuffle -j2
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    continue-on-error: true # warn-only until 2026-12-16
+    steps:
+      - uses: actions/checkout@v6
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2
+      - run: cargo deny --locked check
