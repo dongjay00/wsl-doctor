@@ -137,9 +137,12 @@ fn file_diff(step: &Step, reverse: bool) -> String {
         (before.as_deref(), Some(after.as_str()))
     };
     let (old, new) = (lines_of(old), lines_of(new));
+    // The files' first lines: only there is a leading BOM the file's own.
+    let firsts = [old.first().copied(), new.first().copied()];
+    let shown = |line: &str| show_line(line, firsts);
     let mut out = String::new();
     // The section the next line is in, and the last one printed as context.
-    let (mut section, mut shown) = (None, None);
+    let (mut section, mut shown_section) = (None, None);
     for change in diff_lines(&old, &new) {
         let (mark, line) = match change {
             Line::Same(line) => {
@@ -154,16 +157,34 @@ fn file_diff(step: &Step, reverse: bool) -> String {
         if is_section(line) {
             // Changed lines after an added or removed header belong to it,
             // and it is shown already.
-            (section, shown) = (Some(line), Some(line));
-        } else if section.is_some() && shown != section {
-            out.push_str(&format!(
-                "        {}\n",
-                escape_control(without_bom(section.unwrap_or("")))
-            ));
-            shown = section;
+            (section, shown_section) = (Some(line), Some(line));
+        } else if section.is_some() && shown_section != section {
+            out.push_str(&format!("        {}\n", shown(section.unwrap_or(""))));
+            shown_section = section;
         }
-        out.push_str(&format!("      {mark} {}\n", escape_control(line)));
+        out.push_str(&format!("      {mark} {}\n", shown(line)));
     }
+    out
+}
+
+/// `line` escaped for the preview. The BOM that starts a file (`line` is one
+/// of `firsts`, compared by address) is left out, as editors hide it; any
+/// other BOM, also one starting a later line, is shown as `\u{feff}`.
+fn show_line(line: &str, firsts: [Option<&str>; 2]) -> String {
+    let file_start = firsts.iter().flatten().any(|f| f.as_ptr() == line.as_ptr());
+    let mut rest = if file_start {
+        line.strip_prefix('\u{feff}').unwrap_or(line)
+    } else {
+        line
+    };
+    // `escape_control` keeps a BOM in first place for its callers; here it is
+    // not the file's, so it is written out first.
+    let mut out = String::new();
+    while let Some(after) = rest.strip_prefix('\u{feff}') {
+        out.push_str("\\u{feff}");
+        rest = after;
+    }
+    out.push_str(&escape_control(rest));
     out
 }
 
@@ -485,6 +506,52 @@ mod tests {
             !text.contains('\u{feff}'),
             "no invisible BOM in the preview"
         );
+    }
+
+    /// Only the file's own BOM (before its first line) is left out of the
+    /// preview; a BOM starting any later line is shown, so a line cannot hide
+    /// that it differs. (Spec hardening-2 A3.)
+    #[test]
+    fn a_bom_is_hidden_only_at_the_start_of_the_file() {
+        let first_line = render_plan(
+            &wslconfig_plan(
+                Some("\u{feff}[wsl2]\r\nmemory=4GB\r\n"),
+                "\u{feff}[experimental]\r\nautoMemoryReclaim=gradual\r\n",
+            ),
+            Lang::En,
+        );
+        let later_line = render_plan(
+            &wslconfig_plan(
+                Some("[wsl2]\r\n\u{feff}memory=4GB\r\n"),
+                "[wsl2]\r\n\u{feff}memory=8GB\r\n",
+            ),
+            Lang::En,
+        );
+        let later_header = render_plan(
+            &wslconfig_plan(
+                Some("[a]\r\nx=1\r\n\u{feff}[wsl2]\r\nmemory=4GB\r\n"),
+                "[a]\r\nx=1\r\n\u{feff}[wsl2]\r\nmemory=8GB\r\n",
+            ),
+            Lang::En,
+        );
+        let two_boms = render_plan(
+            &wslconfig_plan(Some("\u{feff}\u{feff}a=1\r\n"), "\u{feff}\u{feff}a=2\r\n"),
+            Lang::En,
+        );
+
+        for text in [&first_line, &later_line, &later_header, &two_boms] {
+            assert!(!text.contains('\u{feff}'), "no raw BOM: {text:?}");
+        }
+        assert!(first_line.contains("      - [wsl2]\n"), "{first_line}");
+        assert!(
+            later_line.contains(r"      - \u{feff}memory=4GB"),
+            "{later_line}"
+        );
+        assert!(
+            later_header.contains(r"        \u{feff}[wsl2]"),
+            "{later_header}"
+        );
+        assert!(two_boms.contains(r"      - \u{feff}a=1"), "{two_boms}");
     }
 
     fn refs(v: &[String]) -> Vec<&str> {

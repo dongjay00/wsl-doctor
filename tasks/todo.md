@@ -34,10 +34,14 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - 변이 4개 잡힘(범위 하나 빼기, U+206F→2069, 이진 탐색 방향 뒤집기, 맨 앞 BOM 이스케이프). 셸 함수의 변이 집계가 빈칸으로 나오는 문제 → 파이썬 드라이버(`scratchpad/mut.py`)로 재실행
 
 ## Task 4: 미리보기의 줄 맨 앞 BOM (spec A3, SC 2)
-- [ ] 파일 첫 줄 BOM은 지금처럼 숨김, 둘째 줄부터는 `\u{feff}`(스냅샷)
-- [ ] `diff_lines`·trim/cap은 건드리지 않음, 작은 입력만
+- [x] 파일 첫 줄 BOM은 지금처럼 숨김, 둘째 줄부터는 `\u{feff}`(스냅샷)
+- [x] `diff_lines`·trim/cap은 건드리지 않음, 작은 입력만
 
 **Files:** `crates/remedy/src/render.rs`
+
+- `show_line`: 파일 첫 줄(주소로 판별)은 BOM 하나만 빼고, 그 밖의 줄 맨 앞 BOM은 `\u{feff}`. 섹션 머리말 문맥 줄도 같은 규칙(전에는 BOM을 모두 지움). 0.2.0은 첫 줄의 BOM도 그대로(보이지 않는 문자로) 내보냈음 — 테스트로 확인
+- 기존 스냅샷 변화 없음. `diff_lines`·trim/cap 손대지 않음, 작은 입력만
+- 변이 4개 잡힘(첫 줄 판별 항상 거짓·항상 참, BOM 반복 처리 빼기, 첫 줄의 BOM을 모두 빼기)
 
 ## Task 5: TUI 프롬프트 입력 비우기 (spec D, SC 6)
 - [ ] `cockpit::run`에 비우기 훅, `PlainConsole::ask`가 묻기 직전에 호출
