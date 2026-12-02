@@ -313,6 +313,39 @@ mod tests {
             )
     }
 
+    /// The status reads doctor's real `interop-latency` result (its outcome
+    /// and evidence names), not only the hand-made findings above.
+    #[test]
+    fn the_status_follows_the_real_interop_check() {
+        use probe::testing::{FakeFs, FakeRunner, fake_system};
+        use probe::{InteropCall, InteropCalls};
+
+        let status = |calls: Vec<InteropCall>| {
+            let sys = fake_system(FakeFs::new(), FakeRunner::new());
+            let snapshot = probe::StaticSnapshot {
+                interop: InteropCalls { calls },
+                ..probe::static_snapshot(&sys, std::path::Path::new("/"))
+            };
+            let mut app = checked_with(Lang::En, None);
+            app.doctor.report = Some(doctor::run_all(&snapshot));
+            let screen = render(&app, 80, 24);
+            let text = screen.backend().to_string();
+            text.lines().next().unwrap_or_default().to_owned()
+        };
+        let call = |elapsed_ms, timed_out| InteropCall {
+            program: "powershell.exe".into(),
+            elapsed_ms,
+            timed_out,
+        };
+
+        let top = status(vec![call(60, false), call(2000, true)]);
+        assert!(top.contains("Windows timed out"), "{top}");
+        let top = status(vec![call(60, false), call(1720, false)]);
+        assert!(top.contains("Windows 1.7s"), "{top}");
+        let top = status(Vec::new());
+        assert!(!top.contains("Windows"), "{top}");
+    }
+
     /// The top line shows how long Windows took, or that it timed out;
     /// nothing when no Windows call was made (or no such finding).
     #[test]

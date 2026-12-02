@@ -10,7 +10,8 @@ use crate::report::Report;
 const GIB: f64 = (1u64 << 30) as f64;
 
 /// Formats one evidence value for humans: GiB with one decimal, ratios with
-/// two decimals and an `x`, percentages as whole numbers.
+/// two decimals and an `x`, percentages as whole numbers, times in seconds
+/// cut to a tenth.
 pub fn format_value(value: &EvidenceValue) -> String {
     match value {
         EvidenceValue::Bytes(bytes) => format!("{:.1} GiB", *bytes as f64 / GIB),
@@ -18,7 +19,8 @@ pub fn format_value(value: &EvidenceValue) -> String {
         EvidenceValue::Ratio(r) => format!("{r:.2}x"),
         EvidenceValue::Text(text) => escape_control(text).into_owned(),
         EvidenceValue::Bool(b) => b.to_string(),
-        EvidenceValue::Millis(ms) => format!("{:.1}s", *ms as f64 / 1000.0),
+        // Cut to a tenth, not rounded, so 1.45–1.49 s never shows as 1.5s.
+        EvidenceValue::Millis(ms) => format!("{}.{}s", ms / 1000, ms % 1000 / 100),
         EvidenceValue::Count(n) => n.to_string(),
     }
 }
@@ -241,6 +243,15 @@ mod tests {
         assert_eq!(format_value(&EvidenceValue::Millis(1500)), "1.5s");
         assert_eq!(format_value(&EvidenceValue::Millis(10_049)), "10.0s");
         assert_eq!(format_value(&EvidenceValue::Count(3)), "3");
+    }
+
+    /// Times are cut, not rounded: below the 1.5 s line of `interop-latency`
+    /// never reads as 1.5s.
+    #[test]
+    fn times_are_cut_to_a_tenth() {
+        assert_eq!(format_value(&EvidenceValue::Millis(1499)), "1.4s");
+        assert_eq!(format_value(&EvidenceValue::Millis(99)), "0.0s");
+        assert_eq!(format_value(&EvidenceValue::Millis(568)), "0.5s");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Spec: doctor — V1.1
 
 Module id: `doctor` (see `spec/capability-map.md`)
-Status: implemented (2026-11-27)
+Status: implemented (2026-11-27); 0.3.0 반영(`spec/capability-map.md` "V2 (0.3.0)", 2026-12-02)
 Depends on: `probe`
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 

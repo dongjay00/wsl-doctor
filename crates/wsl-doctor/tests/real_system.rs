@@ -52,9 +52,17 @@ fn json_report_parses_and_exit_code_matches_its_summary() {
     let out = check(&["--json"], "ko_KR.UTF-8");
 
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
-    let warn = json["summary"]["warn"].as_u64().unwrap();
-    assert_eq!(out.status.code(), Some(i32::from(warn > 0)));
-    assert_eq!(json["findings"].as_array().unwrap().len(), 5);
+    let count = |key: &str| json["summary"][key].as_u64().unwrap();
+    let expected = match (count("warn"), count("unknown")) {
+        (1.., _) => 1,
+        (0, 1..) => 3,
+        (0, 0) => 0,
+    };
+    assert_eq!(out.status.code(), Some(expected));
+    assert_eq!(
+        json["findings"].as_array().unwrap().len(),
+        doctor::all_checks().len()
+    );
 }
 
 #[test]

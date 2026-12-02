@@ -4,7 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-02
+
+Two new checks, a graph of the last minute in the terminal UI, and a new
+`check` exit code (`3`) for incomplete results — scripts that treat any
+non-zero exit as a warning need updating. The journal format is unchanged.
 
 ### Added
 - The terminal UI's Live tab graphs the last minute of memory and CPU use
@@ -36,7 +40,13 @@ All notable changes to this project are documented here. The format follows
   the file still equals the recorded `after`, a forged journal can now change
   only those two lines back. A step whose texts hold any control character
   but tabs and line ends (e.g. a lone CR that could hide a line inside a
-  value) is refused too.
+  value) is refused too, and so is a step whose replaced line has more in
+  its value than letters, digits, dots and blanks (WSL would join a line
+  ending in `\` with the next one, so undo could swallow it).
+- `fix wslconfig-memory` checks its edit the way `undo` will and refuses
+  one `undo` could not take back (see Newly refused).
+- Times are cut to a tenth of a second, not rounded, so a call just under
+  the 1.5 s `slow` line never shows as `1.5s`.
 - A journal over 4 MiB is refused with its path and size, without being
   read (also when the limit falls inside a multi-byte character).
 - Every invisible character from the system is shown escaped: all format
@@ -47,6 +57,25 @@ All notable changes to this project are documented here. The format follows
   `\u{feff}`.
 - In the terminal UI, the memory-limit and "Press Enter" prompts also drop
   keys typed before they show.
+
+### Newly refused
+- `fix wslconfig-memory` on a `.wslconfig` over 64 KiB, one holding control
+  characters other than tabs and line ends, or one whose line to replace
+  has more than a plain value (a `\` at the end, quotes, a `#` comment).
+  Edit such a file yourself.
+- `undo` of a 0.1.0 `.wslconfig` fix that set `memory` above 1024GB (0.1.0
+  had no upper limit); restore that file yourself.
+
+### Known limitations
+- wsl-doctor reads `.wslconfig` a little differently from WSL: with a key
+  set twice, WSL uses the first value and wsl-doctor reads and changes the
+  last; WSL treats `#` inside a value as a comment and `;` not at all.
+  Keep one line per key.
+- Some invisible characters that are not format characters (for example
+  U+034F, U+2065, U+2028, U+E0000) are not escaped yet. They cannot move
+  the cursor.
+- The journal is still not signed: a forged step of the right shape is
+  shown and run after your `y`, but can now only change the fix's own lines.
 
 ## [0.2.0] - 2026-12-02
 
@@ -141,5 +170,6 @@ First release.
   detect it.
 - `vhdx-bloat` and `mnt-c-repo` have no automatic fix by design.
 
+[0.3.0]: #030---2026-12-02
 [0.2.0]: #020---2026-12-02
 [0.1.0]: #010---2026-12-01

@@ -1,6 +1,6 @@
 # Spec Delta: interop-latency — Windows 호출이 멈출 때 결과가 불완전함을 알리기
 
-Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-probe.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`에 반영
+Status: implemented (2026-12-02, 0.3.0) — 결과는 `SPEC-probe.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`에 반영
 Version: 0.3.0의 셋째 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-probe.md`, `spec/SPEC-doctor.md`, `spec/SPEC-cockpit.md`, README·가이드 (출시 후 반영)
 

@@ -1,7 +1,7 @@
 # Spec: probe — V1
 
 Module id: `probe` (see `spec/capability-map.md`)
-Status: approved (2026-11-27); 0.2.0 보강 반영(`spec/SPEC-hardening.md`, 2026-12-02)
+Status: approved (2026-11-27); 0.2.0 보강 반영(`spec/SPEC-hardening.md`, 2026-12-02); 0.3.0 반영(`spec/capability-map.md` "V2 (0.3.0)", 2026-12-02)
 Depends on: —
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 
