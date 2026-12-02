@@ -35,7 +35,7 @@ WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)은 가끔 몇
 - 조치 문구: `timed-out` → "Windows가 응답하지 않아 일부 점검을 못 했습니다. 잠시 뒤 다시 실행하세요(`r`)." `slow` → "Windows 응답이 느립니다. 결과는 완전하지만 다음 실행에서 시간 초과가 날 수 있습니다."
 - 점검 순서: 맨 끝(`vhdx-bloat` 다음) — 다른 결과를 설명하는 점검.
 
-### C. `check` 종료 코드: "결과 불완전" (Open Question 1)
+### C. `check` 종료 코드: "결과 불완전"
 3. Warn이 있으면 지금처럼 **1**. Warn이 없고 **Unknown이 하나라도 있으면 3**("확인하지 못한 것이 있음"). 둘 다 없으면 0. wsl-doctor 자체 실패는 2 그대로.
 4. 요약 줄과 JSON은 그대로(`summary.unknown`이 이미 있음). 도움말(`--help`)과 README·가이드의 종료 코드 표에 3을 추가한다.
 
@@ -58,7 +58,7 @@ WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)은 가끔 몇
 
 ## Boundaries
 - **Always:** 측정은 이미 하는 호출로만, 점검은 스냅샷의 순수 함수.
-- **Ask first:** 종료 코드 규칙(Open Question 1), 새 의존성.
+- **Ask first:** 종료 코드 규칙을 위와 다르게 바꾸기, 새 의존성.
 - **Never:** 재시도로 멈춤을 숨기기(0.1 Decision: 재시도 없음 유지), Windows 쪽 프로세스를 죽이기, 일부러 interop을 멈추게 하는 실험.
 
 ## Out of Scope (Deferred)
@@ -66,6 +66,9 @@ WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)은 가끔 몇
 - 호출 시간 이력·통계 — 결과 이력 기능과 함께
 - 타임아웃 값 설정 — 실측을 더 모은 뒤
 
+## Decisions (2026-12-02)
+- 종료 코드 3은 **기본** 동작이다(옵션 없음): Warn이 없고 Unknown이 있으면 3. 0.3.0 CHANGELOG에 동작 변경으로 적는다.
+- `interop-latency`의 `timed-out`·`slow`는 **Info**. 불완전함은 종료 코드 3이 알린다.
+
 ## Open Questions
-1. **종료 코드 3을 기본으로 할까요?** (a) 기본: Unknown만 있으면 3 — 지금 `check`가 0인 환경(멈춤 중)에서 3이 나오므로, `check || alert` 같은 스크립트는 멈춤을 문제로 보게 됨. (b) 선택: `check --strict`일 때만 3, 기본은 지금처럼 0.
-2. `interop-latency`의 `timed-out`을 Info로 둘까요(제안), Warn으로 둘까요? Warn이면 멈춤만으로 종료 코드가 1이 됩니다.
+- (없음)
