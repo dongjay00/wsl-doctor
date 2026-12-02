@@ -30,7 +30,8 @@ pub use memory::{MemInfo, memory, parse_meminfo};
 pub use process::{DEFAULT_TOP_N, ProcInfo, top_processes};
 pub use snapshot::{StaticSnapshot, static_snapshot};
 pub use sys::{
-    CommandOutput, CommandRunner, Env, Fs, FsStats, RealEnv, RealFs, RealRunner, System,
+    CommandOutput, CommandRunner, Env, Fs, FsStats, InteropCall, InteropCalls, InteropLog, RealEnv,
+    RealFs, RealRunner, System,
 };
 pub use vhdx::{VhdxInfo, vhdx};
 pub use windows::windows_profile;

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -5,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use wait_timeout::ChildExt;
 
 use crate::error::ProbeError;
@@ -197,19 +199,56 @@ fn collect(rx: &Receiver<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
     }
 }
 
+/// One call into Windows (`cmd.exe`, `powershell.exe`) and how long it took.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InteropCall {
+    pub program: String,
+    pub elapsed_ms: u64,
+    /// It hit its timeout and was stopped; its item is unavailable.
+    pub timed_out: bool,
+}
+
+/// The Windows calls of one [`crate::static_snapshot`], in order. Empty when
+/// none was made (not WSL2, or interop disabled).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct InteropCalls {
+    pub calls: Vec<InteropCall>,
+}
+
+/// Where Windows calls are recorded while a snapshot is collected.
+#[derive(Default)]
+pub struct InteropLog(RefCell<Vec<InteropCall>>);
+
+impl InteropLog {
+    pub(crate) fn record(&self, call: InteropCall) {
+        self.0.borrow_mut().push(call);
+    }
+
+    /// The calls recorded so far, leaving the log empty.
+    pub(crate) fn take(&self) -> Vec<InteropCall> {
+        self.0.take()
+    }
+}
+
 /// Handle to the system being probed.
 pub struct System {
     pub fs: Box<dyn Fs>,
     pub runner: Box<dyn CommandRunner>,
     pub env: Box<dyn Env>,
+    /// Time since some fixed start, for timing Windows calls (tests set it).
+    pub clock: Box<dyn Fn() -> Duration>,
+    pub interop_log: InteropLog,
 }
 
 impl System {
     pub fn real() -> Self {
+        let start = Instant::now();
         Self {
             fs: Box::new(RealFs),
             runner: Box::new(RealRunner),
             env: Box::new(RealEnv),
+            clock: Box::new(move || start.elapsed()),
+            interop_log: InteropLog::default(),
         }
     }
 

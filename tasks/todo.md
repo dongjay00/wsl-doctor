@@ -3,11 +3,16 @@
 Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v0.3-interop-latency`
 
 ## Task 1: probe가 Windows 호출 시간을 기록 (spec A, SC 1–2, 4)
-- [ ] `static_snapshot`이 `cmd.exe`·`powershell.exe` 호출마다 프로그램·ms·시간 초과를 `StaticSnapshot.interop`에 기록(`wslpath` 제외)
-- [ ] 호출 횟수·순서가 그대로(FakeRunner 기록 비교), 시간은 주입(실제 대기 없음)
-- [ ] JSON `snapshot.interop` 추가, 기존 키 변화 없음
+- [x] `static_snapshot`이 `cmd.exe`·`powershell.exe` 호출마다 프로그램·ms·시간 초과를 `StaticSnapshot.interop`에 기록(`wslpath` 제외)
+- [x] 호출 횟수·순서가 그대로(FakeRunner 기록 비교), 시간은 주입(실제 대기 없음)
+- [x] JSON `snapshot.interop` 추가, 기존 키 변화 없음
 
 **Files:** `crates/probe/src/{snapshot.rs,sys.rs,lib.rs,testing.rs}`, doctor JSON 스냅샷
+
+- `System`에 `clock`(실제: 시작 뒤 경과, 가짜: 0)과 `interop_log` 추가 — `System`의 `Box`가 `'static`이라 러너를 잠깐 감쌀 수 없어서. 기록은 모든 Windows 호출이 지나가는 `windows::run_ok`에서 `.exe` 프로그램만. `static_snapshot`은 시작 때 비우고 끝 필드에서 꺼냄
+- `StaticSnapshot.interop: InteropCalls`. 다른 크레이트의 구조체 리터럴 4곳에 `interop: Default::default()`. JSON 스냅샷 두 개는 `interop` 키만 추가(줄 단위 확인)
+- 처음 쓴 테스트의 약점 둘을 변이가 드러냄: (1) 가짜 시계가 "읽을 때마다" 흘러 읽는 순서를 못 가림 → 호출이 시간을 쓰는 테스트 러너(`Slow`)로, (2) 끝에서도 비우므로 "두 번째 스냅샷" 테스트가 시작 때 비우기를 못 가림 → 스냅샷 전에 같은 `System`으로 `windows_profile`을 부른 경우로. 변이 4개 모두 잡힘
+- 이 PC: `cmd.exe` 107 ms, `powershell.exe` 544 ms
 
 ## Task 2: 새 점검 `interop-latency` (spec B, SC 1, 6)
 - [ ] `timed-out`(Info) / `slow`(Info, ≥ 1.5초) / `ok` / `not-used`, evidence 4개

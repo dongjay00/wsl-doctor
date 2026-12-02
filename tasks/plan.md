@@ -28,7 +28,7 @@ T6 문서·spec, PR → main
 ```
 
 ## Task List
-- [ ] Task 1: probe가 Windows 호출 시간을 기록
+- [x] Task 1: probe가 Windows 호출 시간을 기록
 - [ ] Task 2: 새 점검 `interop-latency`
 - [ ] Task 3: `check` 종료 코드 3
 - [ ] Task 4: TUI 상태 줄에 Windows 지연

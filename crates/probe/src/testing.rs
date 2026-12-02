@@ -233,6 +233,9 @@ pub fn fake_system(fs: FakeFs, runner: FakeRunner) -> System {
         fs: Box::new(fs),
         runner: Box::new(runner),
         env: Box::new(FakeEnv::new()),
+        // Time stands still: recorded calls take 0 ms unless a test says otherwise.
+        clock: Box::new(|| Duration::ZERO),
+        interop_log: Default::default(),
     }
 }
 

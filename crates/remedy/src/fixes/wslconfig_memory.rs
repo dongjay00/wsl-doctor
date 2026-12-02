@@ -171,6 +171,7 @@ mod tests {
 
     fn snapshot(wslconfig: Option<&str>) -> StaticSnapshot {
         StaticSnapshot {
+            interop: Default::default(),
             env: WslEnv {
                 is_wsl2: true,
                 interop_enabled: true,

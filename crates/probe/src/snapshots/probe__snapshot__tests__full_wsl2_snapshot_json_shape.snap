@@ -65,5 +65,19 @@ expression: snapshot
     "cwd": "/home/user/proj",
     "git_root": "/home/user/proj",
     "on_windows_mount": false
+  },
+  "interop": {
+    "calls": [
+      {
+        "program": "cmd.exe",
+        "elapsed_ms": 0,
+        "timed_out": false
+      },
+      {
+        "program": "powershell.exe",
+        "elapsed_ms": 0,
+        "timed_out": false
+      }
+    ]
   }
 }

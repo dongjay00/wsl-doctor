@@ -78,6 +78,7 @@ pub(crate) fn healthy_snapshot() -> StaticSnapshot {
     };
     const GIB: u64 = 1 << 30;
     StaticSnapshot {
+        interop: Default::default(),
         env: WslEnv {
             is_wsl2: true,
             interop_enabled: true,
