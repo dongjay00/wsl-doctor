@@ -30,6 +30,6 @@ Source spec: spec/SPEC-swap-check.md · Plan: tasks/plan.md · 브랜치 `v0.3-s
 - [ ] SC 1–7, CI 초록 — 이 PC의 `check`(영·한·JSON)는 Task 2에서 확인
 
 ## Task 3: 문서·spec 반영, PR
-- [ ] CHANGELOG `[Unreleased]`(새 점검, `check` 종료 코드 영향), README Checks 표·가이드(영·한) 점검 표
-- [ ] `SPEC-doctor.md`(점검 목록·Deferred에서 제거), `SPEC-cockpit.md`, `SPEC-swap-check.md` Status: implemented
+- [x] CHANGELOG `[Unreleased]`(새 점검, `check` 종료 코드 영향), README Checks 표·가이드(영·한) 점검 표
+- [x] `SPEC-doctor.md`(점검 목록·Deferred에서 제거), `SPEC-cockpit.md`(바꿀 것 없음 — 고정 보고서), `SPEC-swap-check.md` Status: implemented
 - [ ] PR → CI → `main` 머지

@@ -1,6 +1,6 @@
 # Spec Delta: swap-check — 새 점검 `swap-usage`
 
-Status: approved (2026-12-02)
+Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-doctor.md`(점검 표)에 반영
 Version: 0.3.0의 둘째 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-doctor.md` (점검 목록·카탈로그), `spec/SPEC-cockpit.md` (Doctor 탭 스냅샷), README·가이드 (출시 후 반영)
 
@@ -68,3 +68,16 @@ WSL이 메모리가 모자라 스왑을 쓰고 있으면 느려진다. 지금은
 
 ## Open Questions
 - (없음)
+
+## 결과 (2026-12-02)
+| SC | 확인 |
+|---|---|
+| 1 | `checks/swap_usage.rs` 경계 테스트(25%·512 MiB·10%의 바로 아래·정확히·위) |
+| 2 | `no_swap_or_odd_counts_are_ok`(스왑 0, free > total, 메모리 0) |
+| 3 | `unreadable_memory_is_unknown_with_the_reason` |
+| 4 | `assert_declared`, 카탈로그 완전성·플레이스홀더 테스트, 렌더 스냅샷 `swap_usage_lines_in_both_languages` |
+| 5 | 기존 스냅샷 변화 없음(모두 손으로 만든 보고서), 다른 점검 테스트 그대로 |
+| 6 | 이 PC에서 `check` 영·한·JSON: `swap-usage` ok, 스왑 0.0 / 8.0 GiB |
+| 7 | 테스트·clippy·fmt, CI(PR) |
+
+- 변이 7개 잡힘(`tasks/archive/swap-check-todo.md` Task 1). cockpit은 바꿀 것이 없었다(`report()` 고정 보고서, 점검은 카탈로그로 그려짐).

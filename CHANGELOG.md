@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A sixth check, `swap-usage` (read-only, no fix): Warn when at least a
+  quarter of swap and 512 MiB are in use while under 10% of WSL memory is
+  available; Info when that much swap is in use but memory is available
+  again. As a warning it makes `check` exit `1`, like the other checks.
+
 ### Changed
 - A `.wslconfig` step read back from the journal (by `undo` or when judging
   an interrupted fix) must be exactly the fix's own edit of its `before`:

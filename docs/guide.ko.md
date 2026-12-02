@@ -40,7 +40,7 @@ WARN    vhdx-bloat        WSL 디스크 파일이 실제 사용량보다 59.6 Gi
         조치: 줄이는 방법이 공식 문서에 없습니다. 다른 방법을 쓰기 전에 WSL 디스크 공간 문서를 확인하고, 먼저 백업하세요(wsl --export).
 OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있습니다.
 ...
-경고 1개, 정보 0개, 확인 불가 0개, 정상 4개
+경고 1개, 정보 0개, 확인 불가 0개, 정상 5개
 ```
 
 결과마다 수준이 붙습니다.
@@ -101,6 +101,7 @@ OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있�
 |---|---|---|---|
 | `wslconfig-memory` | `.wslconfig`의 `autoMemoryReclaim`이 `disabled`. `[wsl2] memory` 한도가 없으면 정보 | WSL이 캐시로 쓴 메모리를 Windows에 돌려주지 않습니다. 한도가 없으면 WSL이 Windows 메모리의 절반까지 쓸 수 있습니다 | `.wslconfig` 편집(이후 Windows에서 `wsl --shutdown`) |
 | `page-cache` | 페이지 캐시가 WSL 메모리의 30% 이상 **그리고** 회수가 꺼져 있음 | Windows가 그 메모리를 되찾지 못합니다. 항상 `wslconfig-memory` 경고와 함께 나옵니다 | 지금 캐시 비우기 |
+| `swap-usage` | 스왑의 25% 이상(그리고 512 MiB 이상)을 쓰고 **그리고** 사용 가능한 WSL 메모리가 10% 미만. 스왑은 그만큼 쓰지만 메모리에 다시 여유가 있으면 정보 | 메모리가 모자라 스왑에 기대고 있어서 전체가 느려집니다. 메모리가 모자랐던 뒤에도 페이지는 스왑에 남으므로 스왑 사용만으로는 문제가 아닙니다 | — (메모리를 많이 쓰는 프로그램 닫기 — Live 탭에 나옵니다 — 또는 `[wsl2] memory` 늘리기) |
 | `git-autocrlf` | `core.autocrlf = true` | WSL 안에서 파일이 CRLF로 체크아웃되어 셸 스크립트가 깨집니다 | `input`으로 변경 |
 | `mnt-c-repo` | 현재 디렉터리가 Windows 드라이브(`/mnt/c/…`)에 있는 git 저장소. 저장소가 아니면 정보 | WSL2에서 Windows 드라이브의 파일 접근은 느립니다 | — (저장소를 옮길지는 사용자 판단) |
 | `vhdx-bloat` | 배포판의 `ext4.vhdx`가 실제 사용량보다 20 GiB 이상 크고 **그리고** 1.5배 이상 | 가상 디스크 파일은 스스로 줄어들지 않습니다 | — (공식적으로 안전한 방법이 없음. [디스크 공간 문서](https://learn.microsoft.com/ko-kr/windows/wsl/disk-space)를 보고 먼저 백업) |
