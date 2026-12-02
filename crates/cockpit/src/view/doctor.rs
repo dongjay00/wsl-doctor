@@ -68,7 +68,7 @@ fn label(severity: Severity) -> &'static str {
     }
 }
 
-fn colour(severity: Severity) -> Color {
+pub(super) fn severity_colour(severity: Severity) -> Color {
     match severity {
         Severity::Ok => Color::Green,
         Severity::Info => Color::Blue,
@@ -93,7 +93,7 @@ fn draw_list(frame: &mut Frame, findings: &[&Finding], selected: usize, lang: La
                 Span::raw(mark),
                 Span::styled(
                     format!("{:<8}", label(f.severity)),
-                    Style::default().fg(colour(f.severity)),
+                    Style::default().fg(severity_colour(f.severity)),
                 ),
                 Span::raw(format!("{:<18}", f.check_id)),
                 Span::raw(summary),
@@ -117,7 +117,7 @@ fn draw_details(frame: &mut Frame, finding: &Finding, app: &App, area: Rect) {
             Span::styled(
                 format!("{} ", label(finding.severity)),
                 Style::default()
-                    .fg(colour(finding.severity))
+                    .fg(severity_colour(finding.severity))
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(

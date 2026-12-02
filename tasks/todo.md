@@ -38,10 +38,14 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - 변이 3개 잡힘(Unknown 무시, Unknown이 Warn보다 앞섬, Spawn 오류 기록)
 
 ## Task 4: TUI 상태 줄에 Windows 지연 (spec D, SC 5)
-- [ ] `DoctorDone`에 가장 느린 Windows 호출 시간·시간 초과 여부
-- [ ] `checked 14:02:31 · Windows 0.5s`, 시간 초과면 `· Windows timed out`(강조), 호출 없으면 없음 — 영·한 스냅샷
+- [x] ~~`DoctorDone`에 요약~~ → 보고서의 `interop-latency` 결과에서 바로 읽음(아래)
+- [x] `checked 14:02:31 · Windows 0.5s`, 시간 초과면 `· Windows timed out`(강조), 호출 없으면 없음 — 영·한 스냅샷
 
 **Files:** `crates/cockpit/src/{app.rs,runtime.rs,text.rs,view/chrome.rs}`
+
+- 계획 변경: `DoctorDone`에 요약을 따로 싣지 않고, 상태 줄이 보고서의 `interop-latency` 결과(outcome, `slowest_ms`)를 읽음 — 같은 정보를 두 번 들고 다니지 않고 진단 스레드도 안 바뀜
+- `checked 14:02:31 · Windows 0.5s` / `· Windows timed out`(Unknown과 같은 색, 테스트로 확인) / 호출 없음이면 없음. 처음 구현은 최소 크기(60열)에서 탭 이름을 덮어썼음("[2 Doct…") → 자리가 없으면 시간 초과만, 지연은 생략하는 짧은 형태로(스냅샷 `a_narrow_screen_keeps_the_tabs_and_the_timeout`)
+- 기존 스냅샷 변화 없음(고정 보고서에 이 결과가 없으므로), 새 스냅샷 둘. 변이 5개 잡힘. pty TUI 테스트 통과
 
 ## Task 5: 측정 스크립트 (spec E)
 - [ ] `scripts/interop_latency.py`가 `cmd.exe /d /v:on /c …`

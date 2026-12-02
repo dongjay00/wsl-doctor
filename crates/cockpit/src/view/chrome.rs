@@ -24,7 +24,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let status = status(app);
+    // The status gets what the tabs leave (at most half the line); when the
+    // Windows delay does not fit, a shorter form is shown.
+    let room = usize::from(area.width)
+        .saturating_sub(tabs_line(app).width())
+        .min(usize::from(area.width / 2));
+    let status = status(app, room);
     let [tabs, status_area] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(
@@ -70,20 +75,59 @@ fn tabs_line(app: &App) -> Line<'static> {
     ])
 }
 
-/// The Doctor run's state, shown at the right of the top line on every tab.
-fn status(app: &App) -> Line<'static> {
+/// The Doctor run's state, shown at the right of the top line on every tab;
+/// after a run, also how long Windows took to answer (or that it did not).
+fn status(app: &App, room: usize) -> Line<'static> {
     let doctor = &app.doctor;
     let lang = app.lang;
     let shown = if doctor.running {
         text::checking(lang).to_owned()
     } else if let Some(reason) = &doctor.error {
         text::check_failed(lang, &escape_control(reason))
-    } else if doctor.report.is_some() {
-        text::checked(lang, doctor.checked_at.as_deref())
+    } else if let Some(report) = &doctor.report {
+        let checked = text::checked(lang, doctor.checked_at.as_deref());
+        let plain = Line::from(format!("{checked} "));
+        let Some((delay, style)) = windows_delay(report, lang) else {
+            return plain;
+        };
+        let full = Line::from(vec![
+            Span::raw(format!("{checked} · ")),
+            Span::styled(delay.clone(), style),
+            Span::raw(" "),
+        ]);
+        // Short of room, a timeout matters more than the time of the check.
+        return if full.width() <= room {
+            full
+        } else if style != Style::default() {
+            Line::from(vec![Span::styled(delay, style), Span::raw(" ")])
+        } else {
+            plain
+        };
     } else {
         String::new()
     };
     Line::from(format!("{shown} "))
+}
+
+/// `Windows 0.5s` from the run's `interop-latency` finding, or `Windows timed
+/// out` marked like an Unknown finding; `None` when no Windows call was made.
+fn windows_delay(report: &doctor::Report, lang: doctor::render::Lang) -> Option<(String, Style)> {
+    let finding = report
+        .findings
+        .iter()
+        .find(|f| f.check_id == "interop-latency")?;
+    match finding.outcome {
+        "timed-out" => Some((
+            text::windows_timed_out(lang).to_owned(),
+            Style::default().fg(super::doctor::severity_colour(doctor::Severity::Unknown)),
+        )),
+        "slow" | "ok" => {
+            let slowest = finding.evidence.iter().find(|e| e.key == "slowest_ms")?;
+            let delay = doctor::render::format_value(&slowest.value);
+            Some((format!("Windows {delay}"), Style::default()))
+        }
+        _ => None,
+    }
 }
 
 fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
@@ -234,5 +278,106 @@ mod tests {
             }
         }
         insta::assert_snapshot!(shown);
+    }
+
+    /// The Doctor tab after a run whose `interop-latency` finding is
+    /// `finding` (spec interop-latency D).
+    fn checked_with(lang: Lang, finding: Option<doctor::Finding>) -> App {
+        let mut app = App::new(lang);
+        app.tab = Tab::Doctor;
+        let mut report = crate::testing::report();
+        report.findings.extend(finding);
+        app.doctor.report = Some(report);
+        app.doctor.checked_at = Some("14:02:31".into());
+        app
+    }
+
+    fn interop(outcome: &'static str, slowest_ms: u64) -> doctor::Finding {
+        use doctor::{EvidenceValue, Finding, Severity};
+        let severity = if outcome == "ok" {
+            Severity::Ok
+        } else {
+            Severity::Info
+        };
+        Finding::new("interop-latency", severity)
+            .outcome(outcome)
+            .evidence(
+                "slowest_program",
+                EvidenceValue::Text("powershell.exe".into()),
+            )
+            .evidence("slowest_ms", EvidenceValue::Millis(slowest_ms))
+            .evidence("calls", EvidenceValue::Count(2))
+            .evidence(
+                "timeouts",
+                EvidenceValue::Count(u64::from(outcome == "timed-out")),
+            )
+    }
+
+    /// The top line shows how long Windows took, or that it timed out;
+    /// nothing when no Windows call was made (or no such finding).
+    #[test]
+    fn the_status_shows_the_windows_delay() {
+        use doctor::{Finding, Severity};
+        let mut shown = String::new();
+        for lang in Lang::ALL {
+            for finding in [
+                Some(interop("ok", 544)),
+                Some(interop("slow", 1720)),
+                Some(interop("timed-out", 3010)),
+                Some(Finding::new("interop-latency", Severity::Ok).outcome("not-used")),
+                None,
+            ] {
+                let screen = render(&checked_with(lang, finding), 80, 24);
+                shown.push_str(
+                    screen
+                        .backend()
+                        .to_string()
+                        .lines()
+                        .next()
+                        .unwrap_or_default(),
+                );
+                shown.push('\n');
+            }
+        }
+        insta::assert_snapshot!(shown);
+    }
+
+    /// At the smallest size the full status does not fit next to the tabs:
+    /// a timeout is shown alone, a delay is left out, the tabs stay whole.
+    #[test]
+    fn a_narrow_screen_keeps_the_tabs_and_the_timeout() {
+        let mut shown = String::new();
+        for lang in Lang::ALL {
+            for finding in [interop("timed-out", 3010), interop("ok", 544)] {
+                let screen = render(&checked_with(lang, Some(finding)), 60, 16);
+                shown.push_str(
+                    screen
+                        .backend()
+                        .to_string()
+                        .lines()
+                        .next()
+                        .unwrap_or_default(),
+                );
+                shown.push('\n');
+            }
+        }
+        insta::assert_snapshot!(shown);
+    }
+
+    /// A timeout is marked like an Unknown finding.
+    #[test]
+    fn a_windows_timeout_is_marked_in_the_unknown_colour() {
+        let screen = render(
+            &checked_with(Lang::En, Some(interop("timed-out", 3010))),
+            80,
+            24,
+        );
+        let buffer = screen.backend().buffer();
+        let line: String = (0..80).map(|x| buffer[(x, 0)].symbol()).collect();
+        let at = line.find("timed out").unwrap() as u16;
+
+        assert_eq!(buffer[(at, 0)].fg, ratatui::style::Color::DarkGray);
+        let plain = line.find("checked").unwrap() as u16;
+        assert_ne!(buffer[(plain, 0)].fg, ratatui::style::Color::DarkGray);
     }
 }

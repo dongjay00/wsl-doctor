@@ -13,7 +13,7 @@ Windows 호출이 멈춰 결과가 불완전해지는 것을 알린다. 아래(p
 - **`StaticSnapshot.interop`은 추가만.** JSON의 `snapshot`에 `interop` 키가 생기고 기존 키는 그대로. JSON 스냅샷 diff는 추가 외 변화가 없는지 줄 단위로 읽는다.
 - **점검은 마지막 줄에.** 다른 결과를 설명하는 점검이라 `all_checks()` 끝(`vhdx-bloat` 다음).
 - **종료 코드는 `Report` 한 곳.** `Report::exit_code`: Warn → 1, Unknown(Warn 없음) → 3, 그 밖 0. 바이너리의 실패 2는 그대로.
-- **TUI는 `DoctorDone`에 요약을 싣는다.** 진단 스레드가 스냅샷의 `interop`에서 "가장 느린 시간 / 시간 초과 여부"를 뽑아 `DoctorDone`에 넣고, 상태 줄이 그린다(점검 결과를 다시 해석하지 않는다).
+- **TUI는 보고서의 `interop-latency` 결과를 읽는다.** (Task 4에서 바꿈: 처음엔 `DoctorDone`에 요약을 따로 싣기로 했으나, 같은 정보가 이미 결과의 outcome·evidence에 있다.)
 - **메모리·안전 제약 그대로.** 일부러 interop을 멈추게 하지 않는다, 모든 실행에 timeout.
 
 ## Dependency Graph
@@ -31,7 +31,7 @@ T6 문서·spec, PR → main
 - [x] Task 1: probe가 Windows 호출 시간을 기록
 - [x] Task 2: 새 점검 `interop-latency`
 - [x] Task 3: `check` 종료 코드 3
-- [ ] Task 4: TUI 상태 줄에 Windows 지연
+- [x] Task 4: TUI 상태 줄에 Windows 지연
 - [ ] Task 5: 측정 스크립트를 probe와 같은 명령으로
 ### Checkpoint
 - [ ] SC 1–8, CI, 이 PC에서 `check`

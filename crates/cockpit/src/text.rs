@@ -106,6 +106,11 @@ pub(crate) fn checked(lang: Lang, at: Option<&str>) -> String {
     }
 }
 
+/// The status when a call into Windows timed out during the run.
+pub(crate) fn windows_timed_out(lang: Lang) -> &'static str {
+    t(lang, "Windows timed out", "Windows 시간 초과")
+}
+
 /// `check failed: <reason>`; the caller escapes the reason.
 pub(crate) fn check_failed(lang: Lang, reason: &str) -> String {
     match lang {
