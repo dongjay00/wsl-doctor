@@ -21,7 +21,7 @@ T1 판정 + 문구 (doctor)
 ```
 
 ## Task List
-- [ ] Task 1: `swap-usage` 판정과 문구
+- [x] Task 1: `swap-usage` 판정과 문구
 - [ ] Task 2: 점검 목록에 등록, 스냅샷 갱신
 ### Checkpoint
 - [ ] SC 1–7, CI, 이 PC에서 `check`에 `swap-usage`가 보임

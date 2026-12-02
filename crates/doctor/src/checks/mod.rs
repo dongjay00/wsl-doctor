@@ -3,12 +3,14 @@
 mod git_autocrlf;
 mod mnt_c_repo;
 mod page_cache;
+mod swap_usage;
 mod vhdx_bloat;
 mod wslconfig_memory;
 
 pub use git_autocrlf::GitAutocrlf;
 pub use mnt_c_repo::MntCRepo;
 pub use page_cache::PageCache;
+pub use swap_usage::SwapUsage;
 pub use vhdx_bloat::VhdxBloat;
 pub use wslconfig_memory::WslconfigMemory;
 

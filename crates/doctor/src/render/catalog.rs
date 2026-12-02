@@ -43,6 +43,52 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
             None,
             None,
         ),
+        (Lang::En, "swap-usage", "memory-pressure") => msg(
+            "WSL is short of memory and is using swap, which slows everything down.",
+            Some(
+                "swap {swap_used} of {swap_total} ({swap_percent}), available memory {memory_available} of {memory_total}",
+            ),
+            Some(
+                "Close programs that use a lot of memory (the Live tab lists the top ones), or raise [wsl2] memory in .wslconfig and run `wsl --shutdown` from Windows.",
+            ),
+        ),
+        (Lang::En, "swap-usage", "swap-in-use") => msg(
+            "Much of the swap is in use from an earlier memory shortage; memory is available now, so this alone is not a problem.",
+            Some(
+                "swap {swap_used} of {swap_total} ({swap_percent}), available memory {memory_available} of {memory_total}",
+            ),
+            Some(
+                "If WSL feels slow, look at the top processes in the Live tab; raising [wsl2] memory in .wslconfig gives WSL more room.",
+            ),
+        ),
+        (Lang::En, "swap-usage", "ok") => msg(
+            "Swap is not under pressure.",
+            Some("swap {swap_used} of {swap_total}"),
+            None,
+        ),
+        (Lang::Ko, "swap-usage", "memory-pressure") => msg(
+            "WSL의 메모리가 모자라 스왑을 쓰고 있어서 전체가 느려집니다.",
+            Some(
+                "스왑 {swap_used} / {swap_total} ({swap_percent}), 사용 가능한 메모리 {memory_available} / {memory_total}",
+            ),
+            Some(
+                "메모리를 많이 쓰는 프로그램을 닫거나(Live 탭에 상위 프로세스가 나옵니다), .wslconfig의 [wsl2] memory를 늘리고 Windows에서 `wsl --shutdown`을 실행하세요.",
+            ),
+        ),
+        (Lang::Ko, "swap-usage", "swap-in-use") => msg(
+            "예전에 메모리가 모자랐던 흔적으로 스왑을 많이 쓰고 있습니다. 지금은 메모리에 여유가 있어서 이것만으로는 문제가 아닙니다.",
+            Some(
+                "스왑 {swap_used} / {swap_total} ({swap_percent}), 사용 가능한 메모리 {memory_available} / {memory_total}",
+            ),
+            Some(
+                "WSL이 느리게 느껴지면 Live 탭의 상위 프로세스를 보세요. .wslconfig의 [wsl2] memory를 늘리면 WSL에 여유가 생깁니다.",
+            ),
+        ),
+        (Lang::Ko, "swap-usage", "ok") => msg(
+            "스왑에 부담이 없습니다.",
+            Some("스왑 {swap_used} / {swap_total}"),
+            None,
+        ),
         (Lang::En, "wslconfig-memory", "reclaim-disabled") => msg(
             "Automatic memory reclaim is disabled, so WSL keeps cached memory instead of returning it to Windows.",
             Some("autoMemoryReclaim = {reclaim}"),
@@ -154,7 +200,15 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::checks::all_checks;
+    use crate::checks::{Check, SwapUsage};
+
+    /// The checks whose text is checked. `swap-usage` is added here until it
+    /// is registered in `all_checks` (swap-check Task 2).
+    fn all_checks() -> Vec<Box<dyn Check>> {
+        let mut checks = crate::checks::all_checks();
+        checks.push(Box::new(SwapUsage));
+        checks
+    }
 
     /// `{key}` names used by a template.
     fn placeholders(template: &str) -> Vec<&str> {
