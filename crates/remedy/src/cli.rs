@@ -1273,6 +1273,29 @@ mod tests {
         }
     }
 
+    /// A state folder others can write to is refused by the commands
+    /// themselves, before any preview, and nothing runs.
+    #[test]
+    fn a_state_folder_others_can_write_to_is_refused_before_any_preview() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let (fix_exec, undo_exec) = (FakeExecutor::new(), FakeExecutor::new());
+
+        let fixed = fix("git-autocrlf", true, "", true, &fix_exec, &dir, None);
+        let undone = undo_run(false, "y\n", &dir, &git_sys(Some("input")), &undo_exec);
+
+        for r in [&fixed, &undone] {
+            assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+            assert!(r.out.contains("not safe to use"), "{}", r.out);
+            assert!(!r.out.contains("will:"), "no preview: {}", r.out);
+        }
+        assert!(fix_exec.calls().is_empty() && undo_exec.calls().is_empty());
+        assert!(!dir.join("journal.jsonl").exists());
+    }
+
     #[test]
     fn undo_says_which_newer_fixes_it_skips() {
         let tmp = tempfile::tempdir().unwrap();

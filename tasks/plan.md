@@ -33,7 +33,7 @@ T7 문서·spec 반영, PR 머지
 - [x] Task 3: 보이지 않는 문자 확장
 - [x] Task 4: 미리보기의 줄 맨 앞 BOM
 - [x] Task 5: TUI 프롬프트 입력 비우기
-- [ ] Task 6: 테스트 빈틈(원자적 쓰기 실패, CLI 상태 폴더 거부)
+- [x] Task 6: 테스트 빈틈(원자적 쓰기 실패, CLI 상태 폴더 거부)
 
 ### Checkpoint A
 - [ ] SC 1–8, 테스트·clippy·fmt·CI, `check` 출력 0.2.0과 비교

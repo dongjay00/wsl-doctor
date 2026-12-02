@@ -55,10 +55,14 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - pty 테스트 미추가(SC 6 "가능하면"): crossterm은 대기 중인 키를 한 번에 자기 버퍼로 읽으므로, 실제로 터미널 큐에 남는 키를 만들려면 TUI가 넘긴 뒤 프롬프트 전의 짧은 틈에 입력해야 함 → 시간에 기대는 불안정한 테스트가 됨. 바이너리 쪽 연결(`flush_stdin` 전달)은 읽기로만 확인
 
 ## Task 6: 테스트 빈틈 (spec E, SC 7)
-- [ ] 원자적 쓰기의 쓰기·권한·이름 바꾸기 실패 → 임시 파일 없음(실패 주입)
-- [ ] CLI: 0777 상태 폴더로 `fix --dry-run`·`undo` → `EXIT_FAILED`, `not safe to use`, 미리보기 없음, Executor 0회
+- [x] 원자적 쓰기의 쓰기·권한·이름 바꾸기 실패 → 임시 파일 없음(실패 주입)
+- [x] CLI: 0777 상태 폴더로 `fix --dry-run`·`undo` → `EXIT_FAILED`, `not safe to use`, 미리보기 없음, Executor 0회
 
 **Files:** `crates/remedy/src/{exec.rs,cli.rs}`
+
+- `replace_via_temp(path, fill)`로 권한·쓰기·sync·rename을 한 사슬로, 실패하면 임시 파일 삭제. 테스트는 `fill`이 반쯤 쓰고 실패 → 원래 파일 그대로, 임시 파일 없음(rename 실패는 기존 테스트)
+- CLI: 0777 상태 폴더로 `fix --dry-run`·`undo` → 종료 코드 2, `not safe to use`, 미리보기 없음, Executor 0회, 저널 안 만듦(기존 동작, 테스트만 추가)
+- 변이: 임시 파일 정리 빼기·`fill` 실패 무시·0o022 검사 빼기 → 잡힘(마지막은 저널·CLI 테스트 둘 다 실패 — 파이썬 드라이버 집계가 1로 나와 손으로 재확인)
 
 ### Checkpoint A
 - [ ] SC 1–8, 테스트·clippy·fmt·CI 초록, `check` 텍스트가 0.2.0과 바이트 단위로 같음
