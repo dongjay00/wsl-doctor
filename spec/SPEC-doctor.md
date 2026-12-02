@@ -118,6 +118,7 @@ pub fn render_json(report: &Report, snapshot: &probe::StaticSnapshot) -> serde_j
 | check id | 쓰는 probe 항목 | 판정 | outcome | fix |
 |---|---|---|---|---|
 | `mnt-c-repo` | `work_location` | cwd가 `/mnt/<drive>/` 위이고 git 저장소 안 → **Warn** / Windows 드라이브 위지만 저장소 밖 → **Info** / 그 외 → Ok | `repo-on-windows-drive` / `on-windows-drive` / `ok` | None (저장소를 옮기는 건 사람이 결정) |
+| `swap-usage` (0.3, `spec/SPEC-swap-check.md`) | `memory` | 스왑 사용(`swap_total − swap_free`) ≥ 스왑의 25% 그리고 ≥ 512 MiB, MemAvailable < MemTotal의 10% → **Warn** / 스왑 조건만 → **Info** / 그 밖(스왑 없음 포함) → Ok. 정수 비교 | `memory-pressure` / `swap-in-use` / `ok` | None (조치 문구) |
 | `page-cache` | `memory`, `wslconfig` | (Cached + Buffers + SReclaimable) ÷ MemTotal **≥ 30%** 이고 reclaim이 **꺼져 있음**(아래 정의) → **Warn** / 30% 이상이지만 reclaim이 켜져 있음 → Ok / 30% 미만 → Ok (이때는 `wslconfig`가 없어도 Ok) | `large-cache` / `ok` | InWsl (캐시 회수) |
 | `wslconfig-memory` | `wslconfig` | reclaim이 **꺼져 있음**(`disabled`) → **Warn** / 그건 아니지만 `[wsl2] memory`(상한)가 없거나 빈 값 → **Info** (기본값은 Windows 메모리의 50%) / 그 외 → Ok / `.wslconfig` 파일 없음 → Info(상한 없음, reclaim은 기본값으로 켜짐) | `reclaim-disabled` / `no-memory-limit` / `ok` | InWsl (`.wslconfig` 직접 편집, 적용은 `wsl --shutdown` 후) — SPEC-doctor-fix-kinds |
 | `git-autocrlf` | `git` | `core.autocrlf = true` → **Warn** (WSL에서 체크아웃 시 CRLF로 바뀌어 셸 스크립트 등이 깨짐) / `input`·`false`·미설정 → Ok | `autocrlf-true` / `ok` | InWsl (`git config` 수정) |
@@ -222,7 +223,7 @@ impl Check for VhdxBloat {
 
 ## Out of Scope (Deferred)
 - 기준값 설정 파일 — 실측을 더 모은 뒤 V2에서
-- 스왑 사용량 점검 — 이 PC에서 8 GiB 중 5.6 GiB 사용이 관찰됨. V2 후보
+- ~~스왑 사용량 점검~~ — 0.3에서 `swap-usage`로 구현(`spec/SPEC-swap-check.md`)
 - Windows interop 응답 시간 점검 — capability map Deferred 참고
 - 한국어·영어 외 언어
 - 문구에 Microsoft 문서 링크 — 링크가 낡을 위험

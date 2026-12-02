@@ -9,7 +9,8 @@ pub mod render;
 mod report;
 
 pub use checks::{
-    Check, GitAutocrlf, MntCRepo, Outcome, PageCache, VhdxBloat, WslconfigMemory, all_checks,
+    Check, GitAutocrlf, MntCRepo, Outcome, PageCache, SwapUsage, VhdxBloat, WslconfigMemory,
+    all_checks,
 };
 pub use finding::{Evidence, EvidenceValue, Finding, Fix, Severity, unavailable_reason};
 pub use report::Report;
@@ -33,6 +34,24 @@ mod tests {
         let ids: Vec<_> = report.findings.iter().map(|f| f.check_id).collect();
         let expected: Vec<_> = all_checks().iter().map(|c| c.id()).collect();
         assert_eq!(ids, expected);
+    }
+
+    /// The report order; `swap-usage` sits with the other memory check.
+    #[test]
+    fn the_checks_and_their_order() {
+        let ids: Vec<_> = all_checks().iter().map(|c| c.id()).collect();
+
+        assert_eq!(
+            ids,
+            [
+                "mnt-c-repo",
+                "page-cache",
+                "swap-usage",
+                "wslconfig-memory",
+                "git-autocrlf",
+                "vhdx-bloat"
+            ]
+        );
     }
 
     #[test]

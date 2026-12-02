@@ -126,12 +126,13 @@ mod tests {
         StaticSnapshot {
             memory: Probed::Ok(MemInfo {
                 total: 10 * GIB,
-                available: GIB,
+                // Under a tenth available, with 3 of 4 GiB swap in use.
+                available: GIB / 2,
                 free: 0,
                 cached: 5 * GIB,
                 buffers: 0,
-                swap_total: 0,
-                swap_free: 0,
+                swap_total: 4 * GIB,
+                swap_free: GIB,
                 sreclaimable: 0,
             }),
             root_disk: Probed::Ok(DiskUsage {

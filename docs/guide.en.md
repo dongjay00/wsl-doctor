@@ -40,11 +40,13 @@ WARN    vhdx-bloat        The WSL disk file is 59.6 GiB larger than the space in
         action:   There is no documented way to shrink it; check the WSL disk-space docs before trying third-party methods, and back up first (wsl --export).
 OK      mnt-c-repo        The current directory is in the Linux filesystem.
 OK      page-cache        Page cache is below the limit or reclaimed automatically.
+OK      swap-usage        Swap is not under pressure.
+        evidence: swap 0.0 GiB of 8.0 GiB
 OK      wslconfig-memory  WSL memory settings look fine.
         evidence: memory = 12GB
 OK      git-autocrlf      core.autocrlf is not set to true.
 
-1 warning, 0 info, 0 unknown, 4 ok
+1 warning, 0 info, 0 unknown, 5 ok
 ```
 
 Each finding has a level:
@@ -105,6 +107,7 @@ The terminal must be at least 60×16. A smaller one shows only a notice until yo
 |---|---|---|---|
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled` in `.wslconfig`. Info when no `[wsl2] memory` limit is set. | Memory WSL used for cache is never returned to Windows. Without a limit WSL may use up to half of Windows memory. | Edit `.wslconfig` (then run `wsl --shutdown` from Windows) |
 | `page-cache` | Page cache is 30% or more of WSL memory **and** reclaim is disabled. | Windows cannot get that memory back. Always comes together with a `wslconfig-memory` warning. | Free the cache now |
+| `swap-usage` | 25% or more of swap (and at least 512 MiB) is in use **and** less than 10% of WSL memory is available. Info when that much swap is in use but memory is available again. | WSL is short of memory and leans on swap, which slows everything down. Pages stay in swap after a shortage, so swap use alone is not a problem. | — (close memory-heavy programs — the Live tab lists them — or raise `[wsl2] memory`) |
 | `git-autocrlf` | `core.autocrlf = true`. | Files are checked out with CRLF inside WSL, which breaks shell scripts. | Set it to `input` |
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`). Info if it is not a repository. | File access from WSL2 to Windows drives is slow. | — (moving a repository is your call) |
 | `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space. | The virtual disk file never shrinks by itself. | — (no documented safe way; see the [disk-space docs](https://learn.microsoft.com/en-us/windows/wsl/disk-space) and back up first) |

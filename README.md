@@ -13,11 +13,13 @@ WARN    vhdx-bloat        The WSL disk file is 59.5 GiB larger than the space in
         action:   There is no documented way to shrink it; check the WSL disk-space docs before trying third-party methods, and back up first (wsl --export).
 OK      mnt-c-repo        The current directory is in the Linux filesystem.
 OK      page-cache        Page cache is below the limit or reclaimed automatically.
+OK      swap-usage        Swap is not under pressure.
+        evidence: swap 0.0 GiB of 8.0 GiB
 OK      wslconfig-memory  WSL memory settings look fine.
         evidence: memory = 12GB
 OK      git-autocrlf      core.autocrlf is not set to true.
 
-1 warning, 0 info, 0 unknown, 4 ok
+1 warning, 0 info, 0 unknown, 5 ok
 ```
 
 Status: **0.2.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work. 0.2 treats the journal and the state folder as untrusted input (see Safety and [CHANGELOG](CHANGELOG.md)).
@@ -136,6 +138,7 @@ If stdout is closed before the program starts (`>&-`), output is discarded and t
 |---|---|---|
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`), where file access from WSL2 is slow. Outside a repository it is only Info. | — (moving a repository is your call) |
 | `page-cache` | Page cache is ≥ 30% of WSL memory **and** `autoMemoryReclaim` is `disabled`, so Windows cannot get that memory back. | Free the cache from inside WSL |
+| `swap-usage` | At least a quarter of swap (and 512 MiB) is in use **and** under 10% of WSL memory is available: WSL is short of memory and slow. Info when that much swap is in use but memory is available again (pages stay in swap after a shortage). | — (advice only: close memory-heavy programs, or raise `[wsl2] memory`) |
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled`. Info when no `[wsl2] memory` limit is set (WSL may then use up to half of Windows memory). | Edit `.wslconfig` from inside WSL (then run `wsl --shutdown` on Windows) |
 | `git-autocrlf` | `core.autocrlf = true`, which checks files out with CRLF inside WSL and breaks shell scripts. | `git config` change inside WSL |
 | `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space (the file never shrinks by itself). | — (no documented way to shrink a VHD; see the [disk-space docs](https://learn.microsoft.com/en-us/windows/wsl/disk-space)) |
