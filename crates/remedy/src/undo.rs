@@ -499,6 +499,22 @@ mod tests {
             step(None, "[wsl2]\r\nmemory=8GB\r\nkernel=C:\\k\r\n"),
             // Too large (over 64 KiB), even if the edit itself is right.
             step(Some(&big), &big.replace("memory=8GB", "memory=4GB")),
+            // A line hidden after a lone CR in the old value: the fix's edit
+            // replaces the whole line, so this `after` is the fix's own edit
+            // of `before` — but undo would bring `kernel=` back.
+            step(
+                Some("[wsl2]\r\nmemory=1GB\rkernel=C:\\k\r\n"),
+                "[wsl2]\r\nmemory=4GB\r\n",
+            ),
+            // Other control characters in either text.
+            step(
+                Some("[wsl2]\r\nmemory=8GB\x1b[2K\r\n"),
+                "[wsl2]\r\nmemory=4GB\r\n",
+            ),
+            step(
+                Some("[wsl2]\r\nmemory=8GB\r\n"),
+                "[wsl2]\r\nmemory=4GB\r\n\x00",
+            ),
         ];
         for steps in forged {
             let (_tmp, journal) = journal_with("wslconfig-memory", &steps);

@@ -32,7 +32,7 @@ WSL에서 Windows를 부르는 호출(`cmd.exe`, `powershell.exe`)은 가끔 몇
 
 - evidence(`timed-out`·`slow`·`ok`에 항상): `slowest_program`, `slowest_ms`, `calls`, `timeouts`. `not-used`는 evidence 없음.
 - Severity가 Info인 이유: 사용자가 고칠 문제가 아니라 **결과를 믿을 수 있는지에 대한 정보**다. 불완전함은 종료 코드(C)로 알린다.
-- 조치 문구: `timed-out` → "Windows가 응답하지 않아 일부 점검을 못 했습니다. 잠시 뒤 다시 실행하세요(`r`)." `slow` → "Windows 응답이 느립니다. 결과는 완전하지만 다음 실행에서 시간 초과가 날 수 있습니다."
+- 문구: `timed-out` → 요약 "Windows가 응답하지 않아 일부 점검을 못 했습니다", 조치 "잠시 뒤 다시 실행하세요(`r`)". `slow` → 요약 "Windows 응답이 느립니다. 결과는 완전하지만 다음 실행에서 시간 초과가 날 수 있습니다"(조치 없음 — 할 일이 없어서; 구현 때 요약으로 옮김).
 - 점검 순서: 맨 끝(`vhdx-bloat` 다음) — 다른 결과를 설명하는 점검.
 
 ### C. `check` 종료 코드: "결과 불완전"

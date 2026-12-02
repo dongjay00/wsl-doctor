@@ -22,19 +22,23 @@ All notable changes to this project are documented here. The format follows
   again. As a warning it makes `check` exit `1`, like the other checks.
 
 ### Changed
-- `check` exits `3` when there is no warning but some checks could not be
-  done (`UNKNOWN`, e.g. during a Windows stall); it used to exit `0` and
-  could hide a warning. A warning still gives `1`. `check --help` lists the
-  codes.
+- **Breaking for scripts:** `check` exits `3` when there is no warning but
+  some checks could not be done (`UNKNOWN`, e.g. during a Windows stall); it
+  used to exit `0` and could hide a warning. A warning still gives `1`. On
+  setups where a check can never be done (no `git`, not WSL2, interop
+  disabled, Windows programs not on `PATH`) it is `3` on every run.
+  `check --help` lists the codes.
 - `scripts/interop_latency.py` measures the exact commands probe runs.
 - A `.wslconfig` step read back from the journal (by `undo` or when judging
   an interrupted fix) must be exactly the fix's own edit of its `before`:
   only `[experimental] autoMemoryReclaim=gradual` and a valid
   `[wsl2] memory`, and at most 64 KiB each way. Since `undo` runs only while
   the file still equals the recorded `after`, a forged journal can now change
-  only those two lines back.
+  only those two lines back. A step whose texts hold any control character
+  but tabs and line ends (e.g. a lone CR that could hide a line inside a
+  value) is refused too.
 - A journal over 4 MiB is refused with its path and size, without being
-  read.
+  read (also when the limit falls inside a multi-byte character).
 - Every invisible character from the system is shown escaped: all format
   characters (Unicode 15.0 category Cf, e.g. U+061C, U+2060–206F, tag
   characters), the Hangul fillers and the variation selectors.

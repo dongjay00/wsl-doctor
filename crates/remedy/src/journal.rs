@@ -106,18 +106,27 @@ impl Journal {
             source,
         };
         let on_disk = file.metadata().map_err(io_error)?.len();
-        let mut text = String::new();
-        file.take(limit.saturating_add(1))
-            .read_to_string(&mut text)
-            .map_err(io_error)?;
-        let read = text.len() as u64;
-        if read > limit {
-            return Err(RemedyError::JournalTooLarge {
-                path: self.path(),
-                size: on_disk.max(read),
-                limit,
-            });
+        let too_large = |size| RemedyError::JournalTooLarge {
+            path: self.path(),
+            size,
+            limit,
+        };
+        // Already too large on disk: not read at all.
+        if on_disk > limit {
+            return Err(too_large(on_disk));
         }
+        // Bytes first, so a limit inside a multi-byte character is still
+        // "too large" (the file may have grown since `metadata`).
+        let mut bytes = Vec::new();
+        file.take(limit.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        let read = bytes.len() as u64;
+        if read > limit {
+            return Err(too_large(on_disk.max(read)));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|err| io_error(std::io::Error::new(std::io::ErrorKind::InvalidData, err)))?;
         text.lines()
             .enumerate()
             .filter(|(_, line)| !line.trim().is_empty())
@@ -634,6 +643,22 @@ mod tests {
             "{err}"
         );
         assert!(err.to_string().contains("journal.jsonl"), "{err}");
+    }
+
+    /// The limit can fall inside a multi-byte character (Korean text copied
+    /// into a step): still "too large", not a decoding error.
+    #[test]
+    fn a_limit_inside_a_multibyte_character_is_still_too_large() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        std::fs::write(journal.path(), "가나다\n").unwrap(); // 3 bytes each
+
+        let err = journal.events_up_to(4).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::JournalTooLarge { size: 10, .. }),
+            "{err}"
+        );
     }
 
     #[test]

@@ -168,8 +168,9 @@ OK    git-autocrlf      core.autocrlf is not set to true.
 - `snapshot`을 함께 넣어 결과의 원자료를 남긴다(공유·버그 리포트용).
 
 ### 종료 코드
-- `0`: Warn 없음 (Info·Unknown은 실패로 보지 않는다)
+- `0`: Warn 없음, 모든 점검을 함 (Info는 실패로 보지 않는다)
 - `1`: Warn 1개 이상
+- `3` (0.3, `spec/SPEC-interop-latency.md`): Warn 없음, Unknown 1개 이상 — 결과가 불완전. Windows 멈춤 뒤에는 다시 실행하면 되지만, 점검을 할 수 없는 환경(git 없음, WSL2 아님, interop 꺼짐, Windows 프로그램이 PATH에 없음)에서는 매번 3
 - `2`: 실행 자체 실패 — stdout 쓰기 실패(EPIPE, ENOSPC 등), 현재 디렉터리를 읽을 수 없음, JSON 직렬화 실패. 인자 오류는 clap 기본 동작(도움말, 2). 인자 없음은 터미널이 아닐 때 도움말과 2, 터미널이면 TUI(`spec/SPEC-cockpit.md`).
   - stdout이 처음부터 닫힌 채 실행된 경우(EBADF, `>&-`)는 Rust 표준 라이브러리가 출력을 조용히 버리므로 실패로 보지 않고 리포트의 종료 코드를 따른다(Task 9 실측).
 
@@ -218,20 +219,20 @@ impl Check for VhdxBloat {
 5. `--json` 출력은 `LANG`과 무관하게 같고(한국어·영어 실행 결과를 비교), insta 스냅샷과 일치한다.
 6. 이 PC에서 `wsl-doctor check`가 `vhdx-bloat`를 Warn, `mnt-c-repo`·`git-autocrlf`·`wslconfig-memory`·`page-cache`를 Ok로 보고하고 종료 코드 1로 끝난다. (실측이 바뀌면 그때 값으로 확인하고 기록한다.)
 7. WSL2가 아닌 가짜 스냅샷에서 `.wslconfig`·vhdx가 필요한 판정은 Unknown이고(캐시가 작으면 `page-cache`는 Ok), 패닉 없이 리포트가 나온다.
-8. 종료 코드: Warn 없음 → 0, Warn 있음 → 1. Info·Unknown만 있으면 0.
+8. 종료 코드: Warn 없음 → 0, Warn 있음 → 1. Info·Unknown만 있으면 0. (0.3에서 바뀜: Unknown이 있고 Warn이 없으면 3)
 9. 점검 실행(`run_all`)과 렌더링은 `static_snapshot` 수집 시간 외에 10ms 안에 끝난다.
 10. clippy 경고 0, `cargo fmt --check` 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
 
 ## Out of Scope (Deferred)
 - 기준값 설정 파일 — 실측을 더 모은 뒤 V2에서
 - ~~스왑 사용량 점검~~ — 0.3에서 `swap-usage`로 구현(`spec/SPEC-swap-check.md`)
-- Windows interop 응답 시간 점검 — capability map Deferred 참고
+- ~~Windows interop 응답 시간 점검~~ — 0.3에서 `interop-latency`로 구현(`spec/SPEC-interop-latency.md`)
 - 한국어·영어 외 언어
 - 문구에 Microsoft 문서 링크 — 링크가 낡을 위험
 - Unknown 사유의 구조화(문자열 대신 enum) — 리뷰 FYI. V1은 probe의 reason 문자열을 그대로 보여준다
 - WSL2 판별 보강(커스텀 커널) — 리뷰 FYI. probe 쪽 후속 과제
 - 결과 캐시·이력 비교 ("지난번보다 vhdx가 10 GiB 늘었음")
-- "결과 불완전" 종료 코드(Warn은 없지만 Unknown이 있으면 3 등) — Checkpoint B에서 V2로 미룸. interop 지연이 Warn을 가리는 문제의 대안
+- ~~"결과 불완전" 종료 코드~~ — 0.3에서 종료 코드 3으로 구현
 
 ## Decisions (2026-11-27, 승인 시 초안대로 확정)
 - JSON에는 사람용 문구를 넣지 않는다(언어 무관 보장). 문구가 필요하면 V2에서 `--lang` 같은 옵션으로 추가한다.
