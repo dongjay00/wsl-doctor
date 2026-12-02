@@ -130,7 +130,7 @@ fn draw_row(frame: &mut Frame, area: Rect, label: &str, row: Figure, lang: docto
         Figure::Gauge { ratio, figures } => {
             let gauge = Gauge::default()
                 .ratio(ratio)
-                .label(format!("{:.0}%", ratio * 100.0))
+                .label(format!("{}%", live::percent(ratio)))
                 .gauge_style(Style::default().fg(colour(live::level(ratio))));
             frame.render_widget(gauge, gauge_area);
             frame.render_widget(Line::from(figures), figures_area);

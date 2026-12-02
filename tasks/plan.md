@@ -22,7 +22,7 @@ T1 LiveHistory (app.rs, 순수)
 ```
 
 ## Task List
-- [ ] Task 1: 최근 60개 기록(`LiveHistory`)
+- [x] Task 1: 최근 60개 기록(`LiveHistory`)
 - [ ] Task 2: Live 탭에 그래프 두 줄
 ### Checkpoint
 - [ ] SC 1–6, CI, pty TUI 테스트

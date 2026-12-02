@@ -77,6 +77,52 @@ pub fn level(ratio: f64) -> Level {
     }
 }
 
+/// `ratio` as a whole percentage, rounded like the gauges' `{:.0}%` labels
+/// (ties to even), so a graph and its gauge show the same number.
+pub fn percent(ratio: f64) -> u8 {
+    // In 0..=100 after the clamp, so the cast is exact.
+    (ratio.clamp(0.0, 1.0) * 100.0).round_ties_even() as u8
+}
+
+/// How many ticks the Live graphs keep: one a second, so a minute.
+pub const HISTORY_LEN: usize = 60;
+
+/// The last [`HISTORY_LEN`] memory and CPU percentages, oldest first, for the
+/// Live graphs. Kept only while the TUI runs. A tick without a value (the
+/// first tick's CPU, an unreadable /proc) adds nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveHistory {
+    memory: Vec<u8>,
+    cpu: Vec<u8>,
+}
+
+impl LiveHistory {
+    /// Adds this tick's values, dropping the oldest past [`HISTORY_LEN`].
+    pub fn push(&mut self, data: &LiveData) {
+        if let probe::Probed::Ok(m) = &data.snapshot.memory {
+            add(&mut self.memory, percent(ratio(memory_used(m), m.total)));
+        }
+        if let Some(usage) = data.snapshot.cpu_usage {
+            add(&mut self.cpu, percent(f64::from(usage) / 100.0));
+        }
+    }
+
+    pub fn memory(&self) -> &[u8] {
+        &self.memory
+    }
+
+    pub fn cpu(&self) -> &[u8] {
+        &self.cpu
+    }
+}
+
+fn add(values: &mut Vec<u8>, value: u8) {
+    values.push(value);
+    if values.len() > HISTORY_LEN {
+        values.remove(0);
+    }
+}
+
 /// Shared sample data for tests of the app and the views.
 #[cfg(test)]
 pub(crate) mod tests_support {
@@ -131,6 +177,74 @@ pub(crate) mod tests_support {
                 available: 864 * GIB,
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::tests_support::{GIB, sample};
+    use super::*;
+    use probe::Probed;
+
+    /// `sample()` with memory `used` of 16 GiB in use and CPU at `cpu`.
+    fn tick(used_gib: u64, cpu: Option<f32>) -> LiveData {
+        let mut data = sample();
+        if let Probed::Ok(m) = &mut data.snapshot.memory {
+            m.available = 16 * GIB - used_gib * GIB;
+        }
+        data.snapshot.cpu_usage = cpu;
+        data
+    }
+
+    /// The same rounding as the gauge's `{:.0}%` label (ties to even), so a
+    /// graph and its gauge never disagree.
+    #[test]
+    fn percent_rounds_like_the_gauge_label() {
+        for ratio in [0.0, 0.125, 0.375, 0.5, 0.625, 0.999, 1.0] {
+            assert_eq!(
+                percent(ratio).to_string(),
+                format!("{:.0}", ratio * 100.0),
+                "{ratio}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_history_keeps_the_last_sixty_ticks() {
+        let mut history = LiveHistory::default();
+        for i in 0..61 {
+            history.push(&tick(i % 16, Some(10.0)));
+        }
+
+        assert_eq!(history.memory().len(), HISTORY_LEN);
+        assert_eq!(history.cpu().len(), HISTORY_LEN);
+        // Tick 0 (0 GiB) was dropped; tick 1 (1 of 16 GiB, 6.25%) is first.
+        assert_eq!(history.memory()[0], 6);
+        assert_eq!(history.memory()[HISTORY_LEN - 1], percent(12.0 / 16.0));
+    }
+
+    /// A tick without a value adds nothing (it is not drawn as 0%).
+    #[test]
+    fn ticks_without_a_value_add_nothing() {
+        let mut history = LiveHistory::default();
+        let mut unavailable = tick(4, Some(50.0));
+        unavailable.snapshot.memory = Probed::Unavailable { reason: "x".into() };
+
+        history.push(&tick(8, None)); // the first tick has no CPU usage
+        history.push(&unavailable);
+
+        assert_eq!(history.memory(), [50]);
+        assert_eq!(history.cpu(), [50]);
+    }
+
+    #[test]
+    fn memory_is_counted_as_the_gauge_counts_it() {
+        let mut history = LiveHistory::default();
+
+        history.push(&sample()); // 6 of 16 GiB in use: 37.5%, shown as 38%
+
+        assert_eq!(history.memory(), [38]);
+        assert_eq!(history.cpu(), [12]); // 12.5%, shown as 12%
     }
 }
 
