@@ -45,7 +45,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         ),
         (Lang::En, "interop-latency", "timed-out") => msg(
             "Windows did not answer in time ({timeouts} of {calls} calls), so some checks could not be done.",
-            Some("slowest: {slowest_program} {slowest_ms}"),
+            Some("{timeouts} timed out; slowest call: {slowest_program} {slowest_ms}"),
             Some("Run the check again in a moment (r in the UI); such stalls usually pass."),
         ),
         (Lang::En, "interop-latency", "slow") => msg(
@@ -65,7 +65,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
         ),
         (Lang::Ko, "interop-latency", "timed-out") => msg(
             "Windows가 제때 응답하지 않아(호출 {calls}번 중 {timeouts}번) 일부 점검을 하지 못했습니다.",
-            Some("가장 느린 호출: {slowest_program} {slowest_ms}"),
+            Some("시간 초과 {timeouts}번, 가장 느린 호출: {slowest_program} {slowest_ms}"),
             Some("잠시 뒤 다시 진단하세요(UI에서는 r). 이런 멈춤은 보통 곧 지나갑니다."),
         ),
         (Lang::Ko, "interop-latency", "slow") => msg(
@@ -112,7 +112,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
                 "스왑 {swap_used} / {swap_total} ({swap_percent}), 사용 가능한 메모리 {memory_available} / {memory_total}",
             ),
             Some(
-                "메모리를 많이 쓰는 프로그램을 닫거나(Live 탭에 상위 프로세스가 나옵니다), .wslconfig의 [wsl2] memory를 늘리고 Windows에서 `wsl --shutdown`을 실행하세요.",
+                "메모리를 많이 쓰는 프로그램을 닫거나(실시간 탭에 상위 프로세스가 나옵니다), .wslconfig의 [wsl2] memory를 늘리고 Windows에서 `wsl --shutdown`을 실행하세요.",
             ),
         ),
         (Lang::Ko, "swap-usage", "swap-in-use") => msg(
@@ -121,7 +121,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
                 "스왑 {swap_used} / {swap_total} ({swap_percent}), 사용 가능한 메모리 {memory_available} / {memory_total}",
             ),
             Some(
-                "WSL이 느리게 느껴지면 Live 탭의 상위 프로세스를 보세요. .wslconfig의 [wsl2] memory를 늘리면 WSL에 여유가 생깁니다.",
+                "WSL이 느리게 느껴지면 실시간 탭의 상위 프로세스를 보세요. .wslconfig의 [wsl2] memory를 늘리면 WSL에 여유가 생깁니다.",
             ),
         ),
         (Lang::Ko, "swap-usage", "ok") => msg(

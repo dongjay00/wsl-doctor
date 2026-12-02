@@ -38,11 +38,15 @@ fn the_help_lists_the_exit_codes() {
         .unwrap();
 
     let help = String::from_utf8(out.stdout).unwrap();
-    for code in ["0", "1", "2", "3"] {
+    for line in [
+        "  0: no warning, and every check was done",
+        "  1: at least one warning",
+        "  2: wsl-doctor itself failed",
+        "  3: no warning, but some checks could not be done",
+    ] {
         assert!(
-            help.contains(&format!("{code}:")) || help.contains(&format!("{code} ")),
-            "{code}: {help}"
+            help.lines().any(|l| l.starts_with(line)),
+            "{line:?}: {help}"
         );
     }
-    assert!(help.contains("could not"), "{help}");
 }

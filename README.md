@@ -131,7 +131,7 @@ LANG=ko_KR.UTF-8 wsl-doctor check
 | `0` | No warnings, and every check could be done (Info findings do not count) |
 | `1` | At least one warning |
 | `2` | `wsl-doctor` itself failed (e.g. it could not write its output, or bad arguments) |
-| `3` | No warnings, but some checks could not be done (`UNKNOWN`, e.g. Windows did not answer): the results are incomplete — run again |
+| `3` | No warnings, but some checks could not be done (`UNKNOWN`): the results are incomplete. After a Windows stall, run again. It stays `3` on every run where a check can never be done: without `git`, outside WSL2, with interop disabled, or when the Windows programs are not on `PATH` (`appendWindowsPath=false`) |
 
 If stdout is closed before the program starts (`>&-`), output is discarded and the exit code still follows the report.
 
@@ -141,11 +141,11 @@ If stdout is closed before the program starts (`>&-`), output is discarded and t
 |---|---|---|
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`), where file access from WSL2 is slow. Outside a repository it is only Info. | — (moving a repository is your call) |
 | `page-cache` | Page cache is ≥ 30% of WSL memory **and** `autoMemoryReclaim` is `disabled`, so Windows cannot get that memory back. | Free the cache from inside WSL |
-| `interop-latency` | Never warns. Info when a call into Windows timed out (some checks could not be done) or took 1.5 s or more. It runs last and tells how far the other results can be trusted. | — |
 | `swap-usage` | At least a quarter of swap (and 512 MiB) is in use **and** under 10% of WSL memory is available: WSL is short of memory and slow. Info when that much swap is in use but memory is available again (pages stay in swap after a shortage). | — (advice only: close memory-heavy programs, or raise `[wsl2] memory`) |
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled`. Info when no `[wsl2] memory` limit is set (WSL may then use up to half of Windows memory). | Edit `.wslconfig` from inside WSL (then run `wsl --shutdown` on Windows) |
 | `git-autocrlf` | `core.autocrlf = true`, which checks files out with CRLF inside WSL and breaks shell scripts. | `git config` change inside WSL |
 | `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space (the file never shrinks by itself). | — (no documented way to shrink a VHD; see the [disk-space docs](https://learn.microsoft.com/en-us/windows/wsl/disk-space)) |
+| `interop-latency` | Never warns. Info when a call into Windows timed out (some checks could not be done) or took 1.5 s or more. It runs last and tells how far the other results can be trusted. | — |
 
 `autoMemoryReclaim` is read from `[experimental]` in `.wslconfig`, where the [WSL documentation](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) places it; a copy under `[wsl2]` is ignored. Its default is `dropCache`, so reclaim counts as off only when it is explicitly `disabled`. The documentation gives no case rule for the value, so `wsl-doctor` compares it ignoring case. An empty `memory=` counts as no limit.
 

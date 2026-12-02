@@ -101,11 +101,11 @@ OK      mnt-c-repo        현재 디렉터리가 Linux 파일 시스템에 있�
 |---|---|---|---|
 | `wslconfig-memory` | `.wslconfig`의 `autoMemoryReclaim`이 `disabled`. `[wsl2] memory` 한도가 없으면 정보 | WSL이 캐시로 쓴 메모리를 Windows에 돌려주지 않습니다. 한도가 없으면 WSL이 Windows 메모리의 절반까지 쓸 수 있습니다 | `.wslconfig` 편집(이후 Windows에서 `wsl --shutdown`) |
 | `page-cache` | 페이지 캐시가 WSL 메모리의 30% 이상 **그리고** 회수가 꺼져 있음 | Windows가 그 메모리를 되찾지 못합니다. 항상 `wslconfig-memory` 경고와 함께 나옵니다 | 지금 캐시 비우기 |
-| `interop-latency` | 경고는 내지 않음. Windows 호출이 시간 초과됐거나 1.5초 이상 걸리면 정보 | 다른 결과를 얼마나 믿을 수 있는지: 시간 초과된 호출의 점검은 `UNKNOWN`이 됩니다 | — (다시 실행) |
-| `swap-usage` | 스왑의 25% 이상(그리고 512 MiB 이상)을 쓰고 **그리고** 사용 가능한 WSL 메모리가 10% 미만. 스왑은 그만큼 쓰지만 메모리에 다시 여유가 있으면 정보 | 메모리가 모자라 스왑에 기대고 있어서 전체가 느려집니다. 메모리가 모자랐던 뒤에도 페이지는 스왑에 남으므로 스왑 사용만으로는 문제가 아닙니다 | — (메모리를 많이 쓰는 프로그램 닫기 — Live 탭에 나옵니다 — 또는 `[wsl2] memory` 늘리기) |
+| `swap-usage` | 스왑의 25% 이상(그리고 512 MiB 이상)을 쓰고 **그리고** 사용 가능한 WSL 메모리가 10% 미만. 스왑은 그만큼 쓰지만 메모리에 다시 여유가 있으면 정보 | 메모리가 모자라 스왑에 기대고 있어서 전체가 느려집니다. 메모리가 모자랐던 뒤에도 페이지는 스왑에 남으므로 스왑 사용만으로는 문제가 아닙니다 | — (메모리를 많이 쓰는 프로그램 닫기 — 실시간 탭에 나옵니다 — 또는 `[wsl2] memory` 늘리기) |
 | `git-autocrlf` | `core.autocrlf = true` | WSL 안에서 파일이 CRLF로 체크아웃되어 셸 스크립트가 깨집니다 | `input`으로 변경 |
 | `mnt-c-repo` | 현재 디렉터리가 Windows 드라이브(`/mnt/c/…`)에 있는 git 저장소. 저장소가 아니면 정보 | WSL2에서 Windows 드라이브의 파일 접근은 느립니다 | — (저장소를 옮길지는 사용자 판단) |
 | `vhdx-bloat` | 배포판의 `ext4.vhdx`가 실제 사용량보다 20 GiB 이상 크고 **그리고** 1.5배 이상 | 가상 디스크 파일은 스스로 줄어들지 않습니다 | — (공식적으로 안전한 방법이 없음. [디스크 공간 문서](https://learn.microsoft.com/ko-kr/windows/wsl/disk-space)를 보고 먼저 백업) |
+| `interop-latency` | 경고는 내지 않음. Windows 호출이 시간 초과됐거나 1.5초 이상 걸리면 정보 | 다른 결과를 얼마나 믿을 수 있는지: 시간 초과된 호출의 점검은 `UNKNOWN`이 됩니다 | — (다시 실행) |
 
 `autoMemoryReclaim`은 WSL 문서대로 `[experimental]` 섹션에서 읽습니다. 기본값이 `dropCache`라서 명시적으로 `disabled`일 때만 회수가 꺼진 것으로 봅니다.
 
@@ -191,7 +191,7 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 | `fix`, `undo` | 완료, 또는 할 일 없음 | 사용자가 거절 | 거부 또는 실패 |
 | `wsl-doctor`(UI) | 정상 종료 | — | 터미널이 아님(도움말 출력) 또는 UI 실패 |
 
-`check`는 경고는 없지만 일부 점검을 하지 못했을 때(`UNKNOWN`) `3`으로 끝납니다. 결과가 불완전하다는 뜻이고, 보통 Windows가 응답하지 않았기 때문입니다. 다시 실행하세요.
+`check`는 경고는 없지만 일부 점검을 하지 못했을 때(`UNKNOWN`) `3`으로 끝납니다. 결과가 불완전하다는 뜻이고, 보통 Windows가 응답하지 않았기 때문이니 다시 실행하세요. 어떤 점검을 절대 할 수 없는 환경에서는 매번 `3`입니다: `git`이 없거나, WSL2가 아니거나, interop이 꺼져 있거나, Windows 프로그램이 `PATH`에 없을 때(`/etc/wsl.conf`의 `appendWindowsPath=false`). `0`만 성공으로 보는 스크립트라면 이런 환경에서는 `3`도 받아들이거나, 어떤 점검이 `UNKNOWN`인지 확인하세요.
 
 ## 문제 해결
 

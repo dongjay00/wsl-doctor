@@ -68,6 +68,15 @@ pub(crate) fn check_recorded_edit(before: Option<&str>, after: &str) -> Result<(
             MAX_RECORDED / 1024
         ));
     }
+    // A real file holds no control characters but tabs and line ends. A lone
+    // CR inside a value would let a line hide in the one the fix replaces
+    // (and come back on undo); refuse any such character outright.
+    if let Some(c) = [old, after].into_iter().find_map(stray_control) {
+        return Err(format!(
+            "its .wslconfig contents hold the control character U+{:04X}",
+            u32::from(c)
+        ));
+    }
     let (was, now) = (WslConfig::parse(old), WslConfig::parse(after));
     let mut expected = old.to_owned();
     let reclaim = now.get("experimental", "autoMemoryReclaim");
@@ -89,6 +98,19 @@ pub(crate) fn check_recorded_edit(before: Option<&str>, after: &str) -> Result<(
         return Err("its new .wslconfig contents are not what the fix writes".into());
     }
     Ok(())
+}
+
+/// The first control character in `text` other than a tab, an LF, or a CR
+/// directly before an LF.
+fn stray_control(text: &str) -> Option<char> {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let line_end = c == '\n' || (c == '\r' && chars.peek() == Some(&'\n'));
+        if c.is_control() && c != '\t' && !line_end {
+            return Some(c);
+        }
+    }
+    None
 }
 
 /// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding. The
@@ -265,6 +287,33 @@ mod tests {
             let undo_plan = plan_undo(&journal, &sys(Some(after)));
 
             assert!(undo_plan.is_ok(), "{contents:?} {options:?}: {undo_plan:?}");
+        }
+    }
+
+    /// Tabs, LF and CRLF line ends are what real files hold; anything else
+    /// (a lone CR, ESC, NUL) is refused, so no line can hide inside another.
+    #[test]
+    fn only_tabs_and_line_ends_pass_as_control_characters() {
+        let edit = |before: &str| {
+            let after = set_value(before, "wsl2", "memory", "4GB");
+            check_recorded_edit(Some(before), &after)
+        };
+
+        for ok in [
+            "[wsl2]\r\nmemory=8GB\r\n",
+            "[wsl2]\nmemory=8GB\n",
+            "[wsl2]\n\tmemory=8GB\n",
+        ] {
+            assert!(edit(ok).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            "[wsl2]\r\nmemory=1GB\rkernel=C:\\k\r\n",
+            "[wsl2]\nmemory=8GB\r",
+            "[wsl2]\nmemory=8GB\x1b\n",
+            "[wsl2]\nmemory=8GB\u{85}\n",
+        ] {
+            let err = edit(bad).unwrap_err();
+            assert!(err.contains("control character"), "{bad:?}: {err}");
         }
     }
 

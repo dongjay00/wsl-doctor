@@ -109,11 +109,11 @@ The terminal must be at least 60×16. A smaller one shows only a notice until yo
 |---|---|---|---|
 | `wslconfig-memory` | `autoMemoryReclaim` is `disabled` in `.wslconfig`. Info when no `[wsl2] memory` limit is set. | Memory WSL used for cache is never returned to Windows. Without a limit WSL may use up to half of Windows memory. | Edit `.wslconfig` (then run `wsl --shutdown` from Windows) |
 | `page-cache` | Page cache is 30% or more of WSL memory **and** reclaim is disabled. | Windows cannot get that memory back. Always comes together with a `wslconfig-memory` warning. | Free the cache now |
-| `interop-latency` | Never warns; Info when a call into Windows timed out or took 1.5 s or more. | How far the other results can be trusted: a timed-out call leaves its checks `UNKNOWN`. | — (run again) |
 | `swap-usage` | 25% or more of swap (and at least 512 MiB) is in use **and** less than 10% of WSL memory is available. Info when that much swap is in use but memory is available again. | WSL is short of memory and leans on swap, which slows everything down. Pages stay in swap after a shortage, so swap use alone is not a problem. | — (close memory-heavy programs — the Live tab lists them — or raise `[wsl2] memory`) |
 | `git-autocrlf` | `core.autocrlf = true`. | Files are checked out with CRLF inside WSL, which breaks shell scripts. | Set it to `input` |
 | `mnt-c-repo` | The current directory is a git repository on a Windows drive (`/mnt/c/…`). Info if it is not a repository. | File access from WSL2 to Windows drives is slow. | — (moving a repository is your call) |
 | `vhdx-bloat` | The distro's `ext4.vhdx` is at least 20 GiB larger than the space in use **and** at least 1.5× that space. | The virtual disk file never shrinks by itself. | — (no documented safe way; see the [disk-space docs](https://learn.microsoft.com/en-us/windows/wsl/disk-space) and back up first) |
+| `interop-latency` | Never warns; Info when a call into Windows timed out or took 1.5 s or more. | How far the other results can be trusted: a timed-out call leaves its checks `UNKNOWN`. | — (run again) |
 
 `autoMemoryReclaim` is read from the `[experimental]` section, where the WSL documentation puts it. Its default is `dropCache`, so reclaim counts as off only when it is explicitly `disabled`.
 
@@ -199,7 +199,7 @@ LANG=ko_KR.UTF-8 wsl-doctor          # the UI in Korean
 | `fix`, `undo` | Done, or nothing to do | You declined | Refused or failed |
 | `wsl-doctor` (UI) | Quit normally | — | Not a terminal (help printed), or the UI failed |
 
-`check` also exits `3` when there is no warning but some checks could not be done (`UNKNOWN`): the results are incomplete, usually because Windows did not answer. Run it again.
+`check` also exits `3` when there is no warning but some checks could not be done (`UNKNOWN`): the results are incomplete, usually because Windows did not answer — run it again. It stays `3` on every run where a check can never be done: without `git`, outside WSL2, with interop disabled, or when the Windows programs are not on `PATH` (`appendWindowsPath=false` in `/etc/wsl.conf`). A script that treats only `0` as success should accept `3` there, or look at which checks are `UNKNOWN`.
 
 ## Troubleshooting
 
