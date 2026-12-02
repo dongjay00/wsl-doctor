@@ -340,14 +340,19 @@ mod tests {
         assert!(matches!(err, ProbeError::Timeout { .. }), "{err}");
         assert!(err.to_string().contains("timeout"));
         assert!(started.elapsed() < Duration::from_secs(2));
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        // The shell may not have written its PID before being killed; then
+        // there is nothing to look for.
+        let Ok(pid) = std::fs::read_to_string(&pid_file) else {
+            return;
+        };
         let _ = std::fs::remove_file(&pid_file);
-        // Gone, not even a zombie (that would still show `(sleep)`); a new
-        // process that reused the PID would show another name.
-        let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+        // Gone entirely: not running, not even a zombie (reaped). PID reuse
+        // within these milliseconds is negligible.
+        let proc = format!("/proc/{}", pid.trim());
         assert!(
-            !stat.as_deref().is_ok_and(|s| s.contains("(sleep)")),
-            "timed-out child left running or unreaped: {stat:?}"
+            !std::path::Path::new(&proc).exists(),
+            "timed-out child left running or unreaped: {:?}",
+            std::fs::read_to_string(format!("{proc}/stat"))
         );
     }
 }

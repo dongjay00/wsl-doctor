@@ -1484,13 +1484,19 @@ mod tests {
             ),
         )
         .unwrap();
+        // Windows answers: the path is judged, and it is not the profile's.
+        let sys = fake_system(
+            FakeFs::new().with_dir("/mnt/c/Users/user"),
+            FakeRunner::new().with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user"),
+        );
         for dry_run in [true, false] {
             let exec = FakeExecutor::new();
 
-            let r = undo_run(dry_run, "y\n", tmp.path(), &git_sys(Some("input")), &exec);
+            let r = undo_run(dry_run, "y\n", tmp.path(), &sys, &exec);
 
             assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
             assert!(!r.out.contains("Undo fix"), "no preview: {}", r.out);
+            assert!(r.out.contains("not one wsl-doctor writes"), "{}", r.out);
             assert!(r.out.contains("journal.jsonl"), "{}", r.out);
             assert!(exec.calls().is_empty());
         }

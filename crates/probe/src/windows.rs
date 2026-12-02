@@ -127,6 +127,8 @@ mod tests {
             "-u",
             "/etc",
             "Users\\user",
+            "\\Users\\user",
+            "\\x",
             "C:",
             "C:/Users",
             "1:\\x",

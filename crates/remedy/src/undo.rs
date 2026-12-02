@@ -446,6 +446,7 @@ mod tests {
     }
 
     /// Without the profile (an interop stall) the path cannot be judged.
+    /// That is a passing condition, not a sign of a tampered journal.
     #[test]
     fn a_file_step_is_refused_while_the_profile_is_unknown() {
         let step = format!(
@@ -459,8 +460,14 @@ mod tests {
 
         let err = plan_undo(&journal, &no_profile).unwrap_err();
 
-        assert!(matches!(err, RemedyError::UntrustedJournal { .. }), "{err}");
-        assert!(err.to_string().contains("Windows profile"), "{err}");
+        assert!(
+            matches!(err, RemedyError::CannotCheckNow { id: 1, .. }),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(text.contains("Windows profile"), "{text}");
+        assert!(text.contains("try again"), "{text}");
+        assert!(!text.contains("not one wsl-doctor writes"), "{text}");
     }
 
     /// Each fix writes one fixed shape: one git step, one file step, or one

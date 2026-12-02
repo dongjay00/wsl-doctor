@@ -141,7 +141,7 @@ Apply? [y/N]
 
 Notes:
 
-- **`--memory`** is a whole number with `MB` or `GB` (`8GB`, `512MB`), from `1MB` to `1TB`. It is required when the only problem is a missing limit. When reclaim is disabled, a `--memory` you give is applied in the same edit. When `wslconfig-memory` has nothing to fix, `--memory` is not applied (the message shows the current limit); edit `.wslconfig` yourself to change it.
+- **`--memory`** is a whole number with `MB` or `GB` (`8GB`, `512MB`), from `1MB` to `1048576MB` (`1024GB`). It is required when the only problem is a missing limit. When reclaim is disabled, a `--memory` you give is applied in the same edit. When `wslconfig-memory` has nothing to fix, `--memory` is not applied (the message shows the current limit); edit `.wslconfig` yourself to change it.
 - **Only current problems are fixed.** If the check is now OK, `fix` says there is nothing to fix. Unknown findings, `mnt-c-repo` and `vhdx-bloat` are refused with the reason.
 - **The file is read again right before planning.** If you edited `.wslconfig` after the check (for example, set `memory` yourself), the plan follows the file as it is now and never overwrites your value.
 - **git-autocrlf is refused** (naming the file to edit) when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM` / `GIT_CONFIG_NOSYSTEM` set, which `sudo` drops). It is also refused when `core.autocrlf` is set more than once in that file: git would refuse to overwrite it, so the fix would only fail after your `y`. Keep one line there yourself.
@@ -209,7 +209,7 @@ Answer `y`, then run your command again.
 
 **"… is not safe to use: …; nothing was changed".** The state folder or journal failed the check in [Safety](#safety): a symbolic link, another owner, writable by others, or not a regular file. Common causes: `sudo -E wsl-doctor …` (root running with your `HOME`), or `XDG_STATE_HOME` pointing at a Windows drive (by default `/mnt/c` shows everything as `0777`). Run wsl-doctor as yourself, with the state folder in the Linux filesystem.
 
-**"… the Windows profile is unknown …, so the file it edits cannot be checked".** Undoing a `wslconfig-memory` fix checks the file against your Windows profile, which needs Windows to answer. During an interop stall it cannot; nothing was run. Try again in a moment.
+**"cannot check fix #N right now: the Windows profile is unknown …".** Undoing (or judging an interrupted) `wslconfig-memory` fix checks the file against your Windows profile, which needs Windows to answer. During an interop stall it cannot; nothing was run. This is not a sign of a tampered journal. Try again in a moment.
 
 **"fix #N in the journal is not one wsl-doctor writes".** A journal step is not something wsl-doctor would have written (see [Safety](#safety)); nothing was run. Look at the journal at the path shown. If you did not edit it, someone else may have.
 

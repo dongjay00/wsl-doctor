@@ -170,5 +170,14 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 - [x] (Nits) `Terminal.interactive`·`with_terminal` 주석, "기본 설정에서" `/mnt/c` 0777, `exec.rs` `O_EXCL`/`O_NOFOLLOW` 주석
 - 미룸(V2 후보): cockpit 프롬프트(메모리 값·Enter)의 입력 비우기 — 바뀌는 것은 remedy `[y/N]`(비움)을 거쳐야 함 / 보이지 않는 문자 확장(U+061C, U+2060–2064, U+180E, 줄마다의 BOM) — spec 범위 변경
 
+### /ship (2026-12-02) — GO, 세 리뷰어 모두 출시 의견(Critical·Required·High·Medium 0)
+- code-reviewer: 출시. security-auditor: Low 3 · Info 5, `cargo audit` 0건. test-engineer: 직접 변이 45개 중 40개 잡힘
+- [x] interop 멈춤을 조작 저널로 보고하던 것 → `CannotCheckNow`("cannot check fix #N right now … try again"), 저널 조작 경고와 분리
+- [x] CHANGELOG: 이스케이프 범위를 정확히, 알려진 한계에 system 범위 조작 step·나머지 보이지 않는 문자·TUI 프롬프트 추가, `--memory` 상한을 `1048576MB`(`1024GB`)로 표기(안내 문구도)
+- [x] 살아남은 변이 잡기: 한 글자 뒤 BOM, 드라이브 없는 `\Users` 경로
+- [x] 사소한 것: `no_follow.rs` 주석, check id 없는 기록의 메시지, `check_shape`에 여러 step 처리를 남긴 이유, pty 대기 상한 20초(전체 25초), 시간 초과 테스트는 `/proc/<pid>`가 없음을 확인
+- [x] `cargo clean` 후 깨끗한 빌드로 전체 테스트·pty 3회·clippy·fmt 통과(변이 실험 중 남은 빌드 배제)
+- 미룸(V2): 보이지 않는 문자 확장(Cf 전체 등), `.wslconfig` 되돌리기를 바뀐 키로 제한·크기 상한, TUI 프롬프트 입력 비우기, 저널 크기 상한, `check --json`의 C1 문자, 쓰기 실패 시 임시 파일 정리 테스트, CLI 수준 unsafe-state 테스트
+
 ### Checkpoint C: 0.2.0
-- [ ] SC 1–9 → `/review` → `/ship`
+- [x] SC 1–9 → `/review` → `/ship`

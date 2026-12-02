@@ -56,8 +56,8 @@ T9 문서·버전 0.2.0·spec 반영
 - [x] Task 9: 문서·버전·spec 반영
 
 ### Checkpoint C: 0.2.0
-- [ ] SC 1–9
-- [ ] `/review` → `/ship`
+- [x] SC 1–9
+- [x] `/review` → `/ship`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

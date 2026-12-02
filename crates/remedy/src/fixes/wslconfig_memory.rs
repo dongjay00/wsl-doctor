@@ -15,7 +15,7 @@ const MAX_MB: u64 = 1024 * 1024;
 pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
     let invalid = || {
         Refusal::InvalidValue(format!(
-            "--memory {value} (expected e.g. 8GB or 512MB, from 1MB to 1TB)"
+            "--memory {value} (expected e.g. 8GB or 512MB, from 1MB to 1024GB)"
         ))
     };
     let upper = value.to_ascii_uppercase();
@@ -231,7 +231,7 @@ mod tests {
         ] {
             let err = parse_memory(bad).unwrap_err();
             assert!(matches!(err, Refusal::InvalidValue(_)), "{bad}");
-            assert!(format!("{err:?}").contains("1TB"), "{bad}: {err:?}");
+            assert!(format!("{err:?}").contains("1024GB"), "{bad}: {err:?}");
         }
     }
 

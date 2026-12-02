@@ -20,7 +20,8 @@ read as before.
   `.wslconfig` path is used rather than the journal's spelling of it.
   Anything else, or a fix with more than one `pending` record, is refused
   with the journal path; nothing is run. Undoing a `.wslconfig` fix thus
-  needs Windows to answer for the profile.
+  needs Windows to answer for the profile; during an interop stall it stops
+  with "cannot check fix #N right now" instead.
 - The state folder is refused if it is a symbolic link, owned by another
   user, or writable by group or others; it is checked on the opened folder
   and the journal is opened inside it, so the path cannot be swapped in
@@ -33,9 +34,11 @@ read as before.
   followed, `0600`, a unique name); a replaced file keeps its permissions.
 - `sudo git config --system` runs as `git -C /`; `cmd.exe` runs with `/d`
   (no AutoRun); only `X:\` or `\\` paths are passed to `wslpath`.
-- Bidi controls and zero-width characters from the system are shown
-  escaped (`\u{202e}`), like other control characters.
-- `--memory` accepts `1MB` to `1TB`.
+- Bidi embedding, override and isolate controls (U+202A–202E,
+  U+2066–2069), zero-width characters and marks (U+200B–200F) and a BOM
+  after the first character are shown escaped (`\u{202e}`), like other
+  control characters.
+- `--memory` accepts `1MB` to `1048576MB` (`1024GB`).
 
 ### Fixed
 - `fix git-autocrlf` is refused before the preview when `core.autocrlf` is
@@ -51,11 +54,16 @@ read as before.
   output into `tee` or `less`.
 
 ### Known limitations
-- A forged journal step of the right shape (for example `core.autocrlf` in
-  another of your repositories, or `.wslconfig` contents of someone else's
-  choosing) is still shown and run after your `y`; read the preview. The
-  journal is not signed.
+- A forged journal step of the right shape is still shown and run after
+  your `y`; read the preview. Examples: `core.autocrlf` in another of your
+  repositories, `.wslconfig` contents of someone else's choosing, or a
+  system-scope step that has `sudo` set `/etc/gitconfig` back to `true`.
+  The journal is not signed.
 - Only the state folder itself is checked, not the folders above it.
+- Some other invisible characters (for example U+061C, U+2060–2064, tag
+  characters, Hangul fillers) are not escaped yet.
+- In the terminal UI, keys typed ahead are not dropped at the memory-limit
+  and "Press Enter" prompts (the `[y/N]` question still drops them).
 
 ## [0.1.0] - 2026-12-01
 

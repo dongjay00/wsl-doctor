@@ -28,7 +28,22 @@ pub(crate) fn check_steps(
         journal: journal.path(),
     };
     check_shape(fix).map_err(refuse)?;
+    // A file step is checked against the Windows profile. Not knowing it
+    // (an interop stall) says nothing about the journal: refuse for now.
     let mut profile = None;
+    if fix.steps.iter().any(|s| matches!(s, Step::EditFile { .. })) {
+        match probe::windows_profile(sys) {
+            Probed::Ok(dir) => profile = Some(Ok(dir.join(".wslconfig"))),
+            Probed::Unavailable { reason } => {
+                return Err(RemedyError::CannotCheckNow {
+                    id: fix.id,
+                    reason: format!(
+                        "the Windows profile is unknown ({reason}), so the file it edits cannot be checked"
+                    ),
+                });
+            }
+        }
+    }
     fix.steps
         .iter()
         .map(|step| check_step(step, sys, &mut profile).map_err(refuse))
@@ -38,8 +53,12 @@ pub(crate) fn check_steps(
 /// Each fix writes one fixed shape (see `fixes/`): `git-autocrlf` one git
 /// step, `wslconfig-memory` one file step (both undoable), `page-cache` one
 /// cache drop (not undoable). Anything else under any label is refused.
+/// `undo` and the judging of an interrupted fix still handle several steps on
+/// purpose: that is a property of the fix kinds, checked here, not of them.
 fn check_shape(fix: &Event) -> Result<(), String> {
-    let check_id = fix.check_id.as_deref().unwrap_or("");
+    let Some(check_id) = fix.check_id.as_deref() else {
+        return Err("it names no fix".into());
+    };
     let fits = match (check_id, fix.steps.as_slice()) {
         ("git-autocrlf", [Step::SetGitConfig { .. }])
         | ("wslconfig-memory", [Step::EditFile { .. }]) => fix.undoable == Some(true),

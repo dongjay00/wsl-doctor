@@ -51,6 +51,10 @@ pub enum RemedyError {
         "{var} is set, but `sudo git config --system` writes /etc/gitconfig; unset {var} and run the command again"
     )]
     GitSystemEnv { var: &'static str },
+    /// A step from the journal could not be checked right now (the Windows
+    /// profile is unknown, e.g. during an interop stall). Nothing was run.
+    #[error("cannot check fix #{id} right now: {reason}; nothing was run, try again in a moment")]
+    CannotCheckNow { id: u64, reason: String },
     /// The state directory or journal file could have been planted or be
     /// changed by someone else. Nothing was read or changed.
     #[error("{} is not safe to use: {reason}; nothing was changed", path.display())]

@@ -224,6 +224,9 @@ mod tests {
             r"x\u{200b}\u{200f}\u{feff}y"
         );
         assert_eq!(escape_control("\u{feff}[wsl2]"), "\u{feff}[wsl2]");
+        // Only byte 0 is the start: right after one character it is escaped.
+        assert_eq!(escape_control("a\u{feff}b"), r"a\u{feff}b");
+        assert_eq!(escape_control("\u{feff}\u{feff}"), "\u{feff}\\u{feff}");
         // Neighbours of the escaped ranges are left alone.
         assert_eq!(
             escape_control("\u{2029}\u{202f}\u{2065}\u{206a}\u{2010}"),

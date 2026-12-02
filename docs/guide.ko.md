@@ -137,7 +137,7 @@ wslconfig-memory 수정 내용:
 
 참고:
 
-- **`--memory`** 는 `MB`나 `GB`가 붙은 정수이고, `1MB`부터 `1TB`까지 받습니다(`8GB`, `512MB`). 문제가 한도 없음뿐이면 꼭 필요합니다. 회수가 꺼져 있는 경우 `--memory`를 주면 같은 편집에서 함께 적용됩니다. `wslconfig-memory`에 고칠 것이 없으면 `--memory`는 적용하지 않고 현재 한도를 알려 줍니다. 바꾸려면 `.wslconfig`를 직접 편집하세요.
+- **`--memory`** 는 `MB`나 `GB`가 붙은 정수이고, `1MB`부터 `1048576MB`(`1024GB`)까지 받습니다(`8GB`, `512MB`). 문제가 한도 없음뿐이면 꼭 필요합니다. 회수가 꺼져 있는 경우 `--memory`를 주면 같은 편집에서 함께 적용됩니다. `wslconfig-memory`에 고칠 것이 없으면 `--memory`는 적용하지 않고 현재 한도를 알려 줍니다. 바꾸려면 `.wslconfig`를 직접 편집하세요.
 - **지금 있는 문제만 고칩니다.** 점검이 이제 OK면 고칠 것이 없다고 알립니다. 확인 불가 결과, `mnt-c-repo`, `vhdx-bloat`는 이유와 함께 거부합니다.
 - **계획 직전에 파일을 다시 읽습니다.** 진단 뒤에 `.wslconfig`를 고쳤다면(예: `memory`를 직접 넣음) 지금 파일 기준으로 계획하고, 사용자가 넣은 값을 덮어쓰지 않습니다.
 - **git-autocrlf를 거부하는 경우**(직접 고칠 파일 경로를 알려 줌): `git config`가 값이 있는 파일과 다른 파일에 쓰게 되는 경우입니다. `[include]`로 불러온 파일, `~/.gitconfig`가 있는데 값이 `~/.config/git/config`에 있는 경우, system 값이 `/etc/gitconfig` 밖에 있거나 `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 설정된 경우(`sudo`가 이 변수를 넘기지 않음)입니다. 그 파일에 `core.autocrlf`가 두 번 이상 있어도 거부합니다. git이 덮어쓰기를 거부해서 `y`를 누른 뒤에야 실패하기 때문입니다. 한 줄만 남기고 다시 실행하세요.
@@ -205,7 +205,7 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 
 **"… is not safe to use: …; nothing was changed"(안전하지 않음).** 상태 폴더나 저널이 [안전장치](#안전장치)의 확인을 통과하지 못했습니다. 링크이거나, 다른 소유자이거나, 다른 사람이 쓸 수 있거나, 일반 파일이 아닌 경우입니다. 흔한 원인은 `sudo -E wsl-doctor …`(root가 내 `HOME`으로 실행)이나, `XDG_STATE_HOME`이 Windows 드라이브를 가리키는 경우(기본 설정에서 `/mnt/c`는 모두 `0777`로 보임)입니다. wsl-doctor를 내 계정으로, 상태 폴더는 Linux 파일 시스템에 두고 실행하세요.
 
-**"… the Windows profile is unknown …, so the file it edits cannot be checked"(Windows 프로필을 모름).** `wslconfig-memory` 수정을 되돌릴 때는 파일 경로를 Windows 프로필과 맞춰 보는데, 이때 Windows의 응답이 필요합니다. interop이 멈춰 있으면 확인할 수 없어 아무것도 실행하지 않았습니다. 잠시 뒤 다시 실행하세요.
+**"cannot check fix #N right now: the Windows profile is unknown …"(지금은 확인할 수 없음).** `wslconfig-memory` 수정을 되돌리거나 끊긴 수정을 판정할 때는 파일 경로를 Windows 프로필과 맞춰 보는데, 이때 Windows의 응답이 필요합니다. interop이 멈춰 있으면 확인할 수 없어 아무것도 실행하지 않았습니다. 저널이 조작됐다는 뜻은 아닙니다. 잠시 뒤 다시 실행하세요.
 
 **"fix #N in the journal is not one wsl-doctor writes"(wsl-doctor가 쓰지 않는 수정).** 저널의 단계가 wsl-doctor가 썼을 리 없는 내용입니다([안전장치](#안전장치) 참고). 아무것도 실행하지 않았습니다. 알려 준 경로의 저널을 확인하세요. 직접 고친 적이 없다면 다른 누군가가 고쳤을 수 있습니다.
 
