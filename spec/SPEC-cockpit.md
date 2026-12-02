@@ -13,7 +13,7 @@ Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy,
 사용자: WSL2에서 개발하며 "왜 느리지/메모리를 왜 이렇게 먹지?"가 궁금한 개발자.
 
 ### 사용자 결정 (2026-11-30)
-- **수정 방식:** `f`를 누르면 TUI를 일시 정지(일반 화면으로 복귀)하고 remedy의 기존 `fix` 흐름을 터미널에서 그대로 실행한다. 끝나면 "Enter를 누르면 돌아갑니다" → TUI 복귀 → Doctor 재진단. TUI 안 확인 대화상자는 만들지 않는다(확인 경로를 하나로 유지).
+- **수정 방식:** `f`를 누르면 TUI를 일시 정지(일반 화면으로 복귀)하고 remedy의 기존 `fix` 흐름을 터미널에서 그대로 실행한다. 끝나면 "Enter를 누르면 돌아갑니다" → TUI 복귀 → Doctor 재진단. TUI 안 확인 대화상자는 만들지 않는다(확인 경로를 하나로 유지). (0.3, hardening-2) TUI가 넘긴 동안 묻는 메모리 값·"Press Enter" 질문도 프롬프트를 보인 뒤 읽기 직전에 입력 버퍼를 비운다 — `cockpit::run(lang, flush_input, flow)`에 바이너리가 `tcflush` 훅을 넘긴다.
 - **되돌리기:** `u` 키로 같은 방식의 `undo` 흐름.
 - **Doctor 재진단 시점:** 시작할 때, `r`을 눌렀을 때, 수정·되돌리기 후. 백그라운드 스레드에서 돌리고 화면은 계속 반응한다. 주기적 자동 재진단은 하지 않는다(Windows 호출 비용).
 - **실행:** `wsl-doctor`(인자 없음)는 stdin과 stdout이 모두 터미널이면 TUI, 아니면 도움말을 stderr로 내고 종료 코드 2. `check`/`fix`/`undo`는 그대로. (`SPEC-doctor.md`의 "인자 없이 실행하면 도움말"을 이 spec이 대체한다 — cockpit 출시 후 doctor spec에 반영.)

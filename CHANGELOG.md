@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- A `.wslconfig` step read back from the journal (by `undo` or when judging
+  an interrupted fix) must be exactly the fix's own edit of its `before`:
+  only `[experimental] autoMemoryReclaim=gradual` and a valid
+  `[wsl2] memory`, and at most 64 KiB each way. Since `undo` runs only while
+  the file still equals the recorded `after`, a forged journal can now change
+  only those two lines back.
+- A journal over 4 MiB is refused with its path and size, without being
+  read.
+- Every invisible character from the system is shown escaped: all format
+  characters (Unicode 15.0 category Cf, e.g. U+061C, U+2060–206F, tag
+  characters), the Hangul fillers and the variation selectors.
+- The fix preview hides only the file's own BOM (before its first line);
+  a BOM anywhere else, including at the start of a later line, is shown as
+  `\u{feff}`.
+- In the terminal UI, the memory-limit and "Press Enter" prompts also drop
+  keys typed before they show.
+
 ## [0.2.0] - 2026-12-02
 
 Hardening. The journal and the state folder are now treated as untrusted

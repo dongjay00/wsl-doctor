@@ -36,7 +36,7 @@ T7 문서·spec 반영, PR 머지
 - [x] Task 6: 테스트 빈틈(원자적 쓰기 실패, CLI 상태 폴더 거부)
 
 ### Checkpoint A
-- [ ] SC 1–8, 테스트·clippy·fmt·CI, `check` 출력 0.2.0과 비교
+- [x] SC 1–8, 테스트·clippy·fmt·CI, `check` 출력 0.2.0과 비교
 
 - [ ] Task 7: 문서·spec 반영, PR → `main`
 

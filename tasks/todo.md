@@ -65,9 +65,9 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 - 변이: 임시 파일 정리 빼기·`fill` 실패 무시·0o022 검사 빼기 → 잡힘(마지막은 저널·CLI 테스트 둘 다 실패 — 파이썬 드라이버 집계가 1로 나와 손으로 재확인)
 
 ### Checkpoint A
-- [ ] SC 1–8, 테스트·clippy·fmt·CI 초록, `check` 텍스트가 0.2.0과 바이트 단위로 같음
+- [x] SC 1–8, 테스트·clippy·fmt·CI 초록(PR #4), `check` 텍스트가 0.2.0 릴리스 바이너리와 바이트 단위로 같음(en·ko, 2회)
 
 ## Task 7: 문서·spec 반영, PR
-- [ ] CHANGELOG `[Unreleased]`, README·가이드(영·한)에서 바뀐 거부 조건
-- [ ] `SPEC-remedy.md`·`SPEC-doctor.md`·`SPEC-cockpit.md` 반영, `SPEC-hardening-2.md` Status: implemented
+- [x] CHANGELOG `[Unreleased]`, README·가이드(영·한)에서 바뀐 거부 조건
+- [x] `SPEC-remedy.md`·`SPEC-doctor.md`·`SPEC-cockpit.md` 반영, `SPEC-hardening-2.md` Status: implemented
 - [ ] PR → CI → `main` 머지

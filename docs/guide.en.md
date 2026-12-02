@@ -163,7 +163,7 @@ wsl-doctor undo --dry-run   # show what would be reverted
 ## Safety
 
 - **Nothing changes without a terminal and an explicit `y`** (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
-- **You answer what you see.** `fix` and `undo` ask only when both input and output are terminals, so the preview cannot be hidden in a pipe or a file. Keys typed before the question shows (for example while the checks run) are discarded; only what you type after `[y/N]` counts.
+- **You answer what you see.** `fix` and `undo` ask only when both input and output are terminals, so the preview cannot be hidden in a pipe or a file. Keys typed before the question shows (for example while the checks run) are discarded; only what you type after `[y/N]` counts. The same goes for the UI's memory-limit and "Press Enter" prompts.
 - **A backup comes first.** Before changing anything, `fix` records the old state in the journal. If that write fails, nothing is changed.
 - **Checked right before changing.** Before applying, and before undoing, the current state is compared with the plan. If anything changed in between, it stops.
 - **The journal is not trusted.** Someone who could edit it could otherwise make `undo` write any file, or change any git setting with `sudo`. So before undoing, or judging an interrupted fix, every recorded step must be one wsl-doctor writes: `core.autocrlf` from `true` to `input` (a local one in an absolute repository path), or `.wslconfig` in your current Windows profile, whose path wsl-doctor computes itself. Each fix must also have the shape that fix writes (one git step, one `.wslconfig` step, or one cache drop), and a fix recorded twice under one number is refused too.
@@ -172,7 +172,7 @@ wsl-doctor undo --dry-run   # show what would be reverted
 - **No shell.** Commands run as argument lists.
 - **Hands off Windows.** wsl-doctor never runs `wsl --shutdown`, never touches the virtual disk, and never needs Windows administrator rights. It runs `cmd.exe` with `/d`, so no AutoRun command of yours runs first.
 
-What these checks cannot catch: someone who can already write files as you can forge a journal step of the right shape (for example `core.autocrlf` in another of your repositories, or `.wslconfig` contents of their choosing). `undo` still shows it and runs it only after your `y`, so read the preview. Only the state folder itself is checked, not the folders above it.
+What these checks cannot catch: someone who can already write files as you can forge a journal step of the right shape (for example `core.autocrlf` in another of your repositories, or a `memory` limit of their choosing — a `.wslconfig` step must be exactly the fix's own edit, so nothing but `autoMemoryReclaim` and `memory` can change). `undo` still shows it and runs it only after your `y`, so read the preview. Only the state folder itself is checked, not the folders above it.
 
 ## Language
 
@@ -210,6 +210,8 @@ Answer `y`, then run your command again.
 **"… is not safe to use: …; nothing was changed".** The state folder or journal failed the check in [Safety](#safety): a symbolic link, another owner, writable by others, or not a regular file. Common causes: `sudo -E wsl-doctor …` (root running with your `HOME`), or `XDG_STATE_HOME` pointing at a Windows drive (by default `/mnt/c` shows everything as `0777`). Run wsl-doctor as yourself, with the state folder in the Linux filesystem.
 
 **"cannot check fix #N right now: the Windows profile is unknown …".** Undoing (or judging an interrupted) `wslconfig-memory` fix checks the file against your Windows profile, which needs Windows to answer. During an interop stall it cannot; nothing was run. This is not a sign of a tampered journal. Try again in a moment.
+
+**"the journal at … is too large".** The journal is over 4 MiB, far more than wsl-doctor ever writes; it was not read and nothing was run. Look at it; if you do not need its history, move it away and wsl-doctor starts a new one.
 
 **"fix #N in the journal is not one wsl-doctor writes".** A journal step is not something wsl-doctor would have written (see [Safety](#safety)); nothing was run. Look at the journal at the path shown. If you did not edit it, someone else may have.
 

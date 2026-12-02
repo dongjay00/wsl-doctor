@@ -1,6 +1,6 @@
 # Spec Delta: hardening-2 — 0.2 리뷰에서 남은 보강
 
-Status: approved (2026-12-02)
+Status: implemented (2026-12-02, 0.3.0에 포함 예정) — 결과는 `SPEC-remedy.md`·`SPEC-doctor.md`·`SPEC-cockpit.md`에 반영
 Version: 0.3.0의 첫 delta (V2 지도: `spec/capability-map.md` "V2 (0.3.0)")
 Changes: `spec/SPEC-remedy.md`, `spec/SPEC-doctor.md`, `spec/SPEC-cockpit.md` (출시 후 반영)
 
@@ -61,3 +61,17 @@ Changes: `spec/SPEC-remedy.md`, `spec/SPEC-doctor.md`, `spec/SPEC-cockpit.md` (�
 
 ## Open Questions
 - (없음 — 상한값 64 KiB·4 MiB는 제안값. 이 PC의 실제 `.wslconfig`는 수백 바이트)
+
+## 결과 (2026-12-02)
+| SC | 확인 |
+|---|---|
+| 1 | `text.rs` 범위 테스트(spec 목록을 따로 적어 첫·끝·바깥 한 칸, 코드 표와 일치·정렬), 0.2.0 릴리스 바이너리와 `check` 비교: en·ko 텍스트 바이트 단위로 같음, JSON은 실시간 숫자만 다름 — Task 3, Checkpoint A |
+| 2 | `render.rs` `a_bom_is_hidden_only_at_the_start_of_the_file`, 기존 스냅샷 변화 없음 — Task 4 |
+| 3 | `wslconfig_memory.rs` `every_edit_the_fix_writes_is_accepted_back_from_the_journal`(실제 plan→apply 6가지) — Task 1 |
+| 4 | `undo.rs`·`resolve.rs` 조작 내용 7가지 거부 — Task 1 |
+| 5 | `journal.rs`(상한 주입), `cli.rs` 4 MiB+1 저널, 실제 바이너리 5 MiB — Task 2 |
+| 6 | `cockpit` `ask_on` 순서 테스트. pty 테스트는 넣지 않음(crossterm이 대기 키를 먼저 읽어 가서 시간에 기대는 테스트가 됨) — Task 5 |
+| 7 | `exec.rs` 쓰기 실패, `cli.rs` 0777 상태 폴더 — Task 6 |
+| 8 | 전체 테스트·pty 테스트·clippy·fmt·CI(PR #4) 통과, 저널 형식 그대로 |
+
+- 변이 실험 기록은 `tasks/todo.md`(Task별). 살아남은 둘(`gradual` 검사, reclaim 값 출처)은 최종 비교가 덮는 이중 방어 — 함께 빼면 잡힘.
