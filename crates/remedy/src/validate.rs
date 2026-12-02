@@ -141,11 +141,14 @@ fn check_step(
                 Probed::Unavailable { reason } => Err(reason),
             });
             match profile {
-                Ok(wslconfig) if path == wslconfig => Ok(Step::EditFile {
-                    path: wslconfig.clone(),
-                    before: before.clone(),
-                    after: after.clone(),
-                }),
+                Ok(wslconfig) if path == wslconfig => {
+                    crate::fixes::wslconfig_memory::check_recorded_edit(before.as_deref(), after)?;
+                    Ok(Step::EditFile {
+                        path: wslconfig.clone(),
+                        before: before.clone(),
+                        after: after.clone(),
+                    })
+                }
                 Ok(wslconfig) => Err(format!(
                     "it edits {}, not {}",
                     path.display(),

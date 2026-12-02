@@ -247,6 +247,23 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_wslconfig_fix_with_other_contents_is_not_judged() {
+        let forged = Step::EditFile {
+            path: PATH.into(),
+            before: Some("[wsl2]\r\nmemory=8GB\r\n".into()),
+            after: "[wsl2]\r\nmemory=8GB\r\nkernel=C:\\k\r\n".into(),
+        };
+        let (_tmp, journal) = interrupted("wslconfig-memory", true, vec![forged]);
+
+        let err = plan_resolve(&journal, &sys(None, None)).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn without_an_interrupted_fix_there_is_nothing_to_resolve() {
         let tmp = tempfile::tempdir().unwrap();
 

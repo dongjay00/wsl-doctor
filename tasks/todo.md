@@ -3,12 +3,16 @@
 Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-hardening-2`
 
 ## Task 1: `.wslconfig` 단계 내용 검증 (spec B, SC 3–4)
-- [ ] `before`/`after` 각각 64 KiB 이하, 넘으면 `UntrustedJournal`
-- [ ] `after` == `before`에 수정의 편집만 적용한 결과(reclaim이 바뀌면 `gradual`, memory가 바뀌면 `parse_memory` 통과) — 아니면 `UntrustedJournal`
-- [ ] 실제 `apply`로 만든 저널(BOM·CRLF, 새 파일, reclaim만, memory만, 둘 다)은 통과
-- [ ] 다른 키, 줄 추가·삭제, `gradual` 아닌 reclaim, 잘못된 memory, 큰 내용은 `plan_undo`·`plan_resolve` 모두 거부, Executor 0회
+- [x] `before`/`after` 각각 64 KiB 이하, 넘으면 `UntrustedJournal`
+- [x] `after` == `before`에 수정의 편집만 적용한 결과(reclaim이 바뀌면 `gradual`, memory가 바뀌면 `parse_memory` 통과) — 아니면 `UntrustedJournal`
+- [x] 실제 `apply`로 만든 저널(BOM·CRLF, 새 파일, reclaim만, memory만, 둘 다)은 통과
+- [x] 다른 키, 줄 추가·삭제, `gradual` 아닌 reclaim, 잘못된 memory, 큰 내용은 `plan_undo`·`plan_resolve` 모두 거부, Executor 0회
 
 **Files:** `crates/remedy/src/{validate.rs,fixes/wslconfig_memory.rs,undo.rs,resolve.rs}`
+
+- `check_recorded_edit`(fixes/wslconfig_memory.rs): 64 KiB 상한, `before`에 수정의 편집(`set_value`로 reclaim=`gradual`, `parse_memory`를 그대로 통과하는 memory)을 다시 적용해 `after`와 바이트 비교. `validate.rs` 경로 확인 뒤 호출
+- 실제 `plan`→`apply`로 만든 저널 6가지(CRLF reclaim, reclaim+memory, memory만, 새 파일, BOM+LF, LF) 모두 통과. 기존 테스트 픽스처 셋은 수정이 쓸 수 없는 `after`("y" 등)라 실제 편집으로 바꿈
+- 변이: 호출 빼기·크기 상한·최종 비교·memory 검증 → 잡힘. `gradual` 검사 빼기, reclaim 값을 `after`에서 가져오기는 각각 살아남음(서로를 최종 비교가 덮음 — 의도된 이중 방어), 둘을 함께 빼면 잡힘
 
 ## Task 2: 저널 크기 상한 (spec C, SC 5)
 - [ ] 4 MiB 초과 → `JournalTooLarge { path, size }`, 종료 코드 2, `--dry-run`에서도

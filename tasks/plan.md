@@ -28,7 +28,7 @@ T7 문서·spec 반영, PR 머지
 ```
 
 ## Task List
-- [ ] Task 1: `.wslconfig` 단계 내용 검증
+- [x] Task 1: `.wslconfig` 단계 내용 검증
 - [ ] Task 2: 저널 크기 상한
 - [ ] Task 3: 보이지 않는 문자 확장
 - [ ] Task 4: 미리보기의 줄 맨 앞 BOM
