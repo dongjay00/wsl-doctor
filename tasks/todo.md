@@ -27,10 +27,15 @@ Source spec: spec/SPEC-interop-latency.md · Plan: tasks/plan.md · 브랜치 `v
 - 이 PC: `ok`, powershell.exe 0.5–0.7s, 요약 "1 warning, 0 info, 0 unknown, 6 ok"
 
 ## Task 3: `check` 종료 코드 3 (spec C, SC 3)
-- [ ] `Report::exit_code`: Warn 1, Unknown만 3, 그 밖 0
-- [ ] 도움말에 종료 코드, 바이너리 테스트
+- [x] `Report::exit_code`: Warn 1, Unknown만 3, 그 밖 0
+- [x] 도움말에 종료 코드, 바이너리 테스트
 
 **Files:** `crates/doctor/src/report.rs`, `crates/wsl-doctor/src/main.rs`, `crates/wsl-doctor/tests/`
+
+- `Report::exit_code`: Warn 1 → Unknown 3 → 0. `check --help` 끝에 종료 코드 0·1·2·3. doctor의 "WSL2 아님" 테스트는 0 → 3(의도된 변경), 실제 시스템 테스트(ignored)는 0·1·3 허용
+- 바이너리 테스트 `tests/exit_code.rs`: `PATH`를 비우면 `git`이 없어 어느 기계에서나 Unknown이 생김 → 출력에 WARN이 있으면 1, 없으면 3(출력과 코드의 관계로 확인, 기계 상태에 기대지 않음). 이 PC에서는 3
+- 그 과정에서 발견: 시작조차 못 한 Windows 프로그램(PATH에 없음)이 "0.0s에 제때 응답"으로 기록됨 → probe가 Spawn 오류는 기록하지 않음(테스트 추가), `not-used` 문구에 "Windows 프로그램을 찾지 못함" 추가
+- 변이 3개 잡힘(Unknown 무시, Unknown이 Warn보다 앞섬, Spawn 오류 기록)
 
 ## Task 4: TUI 상태 줄에 Windows 지연 (spec D, SC 5)
 - [ ] `DoctorDone`에 가장 느린 Windows 호출 시간·시간 초과 여부

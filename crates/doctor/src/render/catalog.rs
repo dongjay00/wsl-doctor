@@ -59,7 +59,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
             None,
         ),
         (Lang::En, "interop-latency", "not-used") => msg(
-            "No call into Windows was made (not WSL2, or interop disabled).",
+            "No call into Windows was made (not WSL2, interop disabled, or the Windows programs were not found).",
             None,
             None,
         ),
@@ -79,7 +79,7 @@ pub fn message(check_id: &str, outcome: &str, lang: Lang) -> Option<Message> {
             None,
         ),
         (Lang::Ko, "interop-latency", "not-used") => msg(
-            "Windows를 부르지 않았습니다(WSL2가 아니거나 interop이 꺼져 있음).",
+            "Windows를 부르지 않았습니다(WSL2가 아니거나, interop이 꺼져 있거나, Windows 프로그램을 찾지 못함).",
             None,
             None,
         ),

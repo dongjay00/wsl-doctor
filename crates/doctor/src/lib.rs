@@ -96,7 +96,7 @@ mod tests {
         for id in ["mnt-c-repo", "page-cache", "git-autocrlf"] {
             assert_eq!(severity(id), Some(Severity::Ok), "{id}");
         }
-        assert_eq!(report.exit_code(), 0);
+        assert_eq!(report.exit_code(), 3, "incomplete: some checks are Unknown");
         let en = render::render_text(&report, render::Lang::En);
         let ko = render::render_text(&report, render::Lang::Ko);
         assert_eq!(en.matches("could not check").count(), 2, "{en}");

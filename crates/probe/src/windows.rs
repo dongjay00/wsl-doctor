@@ -74,11 +74,14 @@ pub(crate) fn run_ok(
         let started = (sys.clock)();
         let result = sys.runner.run(program, args, timeout);
         let elapsed = (sys.clock)().saturating_sub(started);
-        sys.interop_log.record(InteropCall {
-            program: program.to_owned(),
-            elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
-            timed_out: matches!(result, Err(ProbeError::Timeout { .. })),
-        });
+        // A program that could not start (e.g. not on PATH) gave no answer.
+        if !matches!(result, Err(ProbeError::Spawn { .. })) {
+            sys.interop_log.record(InteropCall {
+                program: program.to_owned(),
+                elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                timed_out: matches!(result, Err(ProbeError::Timeout { .. })),
+            });
+        }
         result?
     } else {
         sys.runner.run(program, args, timeout)?

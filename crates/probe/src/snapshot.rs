@@ -207,6 +207,19 @@ mod tests {
         assert!(matches!(snapshot.vhdx, Probed::Unavailable { .. }));
     }
 
+    /// A Windows program that could not even be started (not on PATH) gave
+    /// no answer, slow or fast: it is not recorded as a call.
+    #[test]
+    fn a_windows_program_that_cannot_start_is_not_recorded() {
+        let runner = FakeRunner::new(); // knows no command: like a missing program
+        let sys = fake_system(wsl2_fs(), runner).with_env(distro());
+
+        let snapshot = static_snapshot(&sys, Path::new(CWD));
+
+        assert!(snapshot.interop.calls.is_empty(), "{:?}", snapshot.interop);
+        assert!(matches!(snapshot.vhdx, Probed::Unavailable { .. }));
+    }
+
     /// A snapshot records only its own calls, not Windows calls made on the
     /// same system before it (remedy asks for the profile on its own).
     #[test]

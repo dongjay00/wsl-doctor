@@ -9,7 +9,7 @@ INFO    interop-latency   Windows answered slowly; the results are complete, but
         evidence: slowest of 2 calls: powershell.exe 1.7s
 OK      interop-latency   Windows answered in time.
         evidence: slowest of 2 calls: powershell.exe 0.5s
-OK      interop-latency   No call into Windows was made (not WSL2, or interop disabled).
+OK      interop-latency   No call into Windows was made (not WSL2, interop disabled, or the Windows programs were not found).
 
 0 warnings, 2 info, 0 unknown, 2 ok
 
@@ -20,6 +20,6 @@ INFO    interop-latency   Windows 응답이 느립니다. 결과는 완전하지
         근거: 가장 느린 호출: powershell.exe 1.7s (호출 2번)
 OK      interop-latency   Windows가 제때 응답했습니다.
         근거: 가장 느린 호출: powershell.exe 0.5s (호출 2번)
-OK      interop-latency   Windows를 부르지 않았습니다(WSL2가 아니거나 interop이 꺼져 있음).
+OK      interop-latency   Windows를 부르지 않았습니다(WSL2가 아니거나, interop이 꺼져 있거나, Windows 프로그램을 찾지 못함).
 
 경고 0개, 정보 2개, 확인 불가 0개, 정상 2개
