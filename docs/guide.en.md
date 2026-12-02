@@ -141,10 +141,10 @@ Apply? [y/N]
 
 Notes:
 
-- **`--memory`** is a positive whole number with `MB` or `GB` (`8GB`, `512MB`). It is required when the only problem is a missing limit. When reclaim is disabled, a `--memory` you give is applied in the same edit. When `wslconfig-memory` has nothing to fix, `--memory` is not applied (the message shows the current limit); edit `.wslconfig` yourself to change it.
+- **`--memory`** is a whole number with `MB` or `GB` (`8GB`, `512MB`), from `1MB` to `1TB`. It is required when the only problem is a missing limit. When reclaim is disabled, a `--memory` you give is applied in the same edit. When `wslconfig-memory` has nothing to fix, `--memory` is not applied (the message shows the current limit); edit `.wslconfig` yourself to change it.
 - **Only current problems are fixed.** If the check is now OK, `fix` says there is nothing to fix. Unknown findings, `mnt-c-repo` and `vhdx-bloat` are refused with the reason.
 - **The file is read again right before planning.** If you edited `.wslconfig` after the check (for example, set `memory` yourself), the plan follows the file as it is now and never overwrites your value.
-- **git-autocrlf is refused** (naming the file to edit) when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM` / `GIT_CONFIG_NOSYSTEM` set, which `sudo` drops).
+- **git-autocrlf is refused** (naming the file to edit) when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM` / `GIT_CONFIG_NOSYSTEM` set, which `sudo` drops). It is also refused when `core.autocrlf` is set more than once in that file: git would refuse to overwrite it, so the fix would only fail after your `y`. Keep one line there yourself.
 - **After applying, it checks again.** If that check cannot tell (for example during an interop stall), it says `Applied, but could not check … again (reason)` and still exits `0`; run `wsl-doctor check` later.
 
 ## Undoing a fix
@@ -156,16 +156,23 @@ wsl-doctor undo --dry-run   # show what would be reverted
 
 - `undo` reverts the most recent fix that has not been undone yet, one at a time. Fixes that cannot be undone (`page-cache`) are skipped with a note.
 - It reverts only if the current state is still exactly what the fix wrote. If you changed the value or the file since, it stops and changes nothing.
+- Before anything is shown, every step read from the journal is checked: it must be one wsl-doctor writes (`core.autocrlf` from `true` to `input`, or `.wslconfig` in your current Windows profile). Otherwise `undo` refuses, even with `--dry-run`, and prints the journal path. See [Safety](#safety).
+- A system-scope `git-autocrlf` undo reads `/etc/gitconfig` and is refused while `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_NOSYSTEM` is set, as planning is.
 - If a previous undo reverted the change but could not record that, the next `undo` finds everything already back as it was, runs nothing, and only records it.
 
 ## Safety
 
 - **Nothing changes without a terminal and an explicit `y`** (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
+- **You answer what you see.** `fix` and `undo` ask only when both input and output are terminals, so the preview cannot be hidden in a pipe or a file. Keys typed before the question shows (for example while the checks run) are discarded; only what you type after `[y/N]` counts.
 - **A backup comes first.** Before changing anything, `fix` records the old state in the journal. If that write fails, nothing is changed.
 - **Checked right before changing.** Before applying, and before undoing, the current state is compared with the plan. If anything changed in between, it stops.
-- **Files are replaced atomically:** written to a temporary file in the same folder, then renamed into place.
+- **The journal is not trusted.** Someone who could edit it could otherwise make `undo` write any file, or change any git setting with `sudo`. So before undoing, or judging an interrupted fix, every recorded step must be one wsl-doctor writes: `core.autocrlf` from `true` to `input` (a local one in an absolute repository path), or `.wslconfig` in your current Windows profile, whose path wsl-doctor computes itself. A fix recorded twice under one number is refused too.
+- **The state folder must be yours.** It is refused, and nothing is read or written, if it is a symbolic link, belongs to another user, or others can write to it. The journal must be a regular file and is never opened through a link.
+- **Files are replaced atomically:** written to a new private temporary file in the same folder (never a file or link already there), then renamed into place. A replaced file keeps its permissions.
 - **No shell.** Commands run as argument lists.
-- **Hands off Windows.** wsl-doctor never runs `wsl --shutdown`, never touches the virtual disk, and never needs Windows administrator rights.
+- **Hands off Windows.** wsl-doctor never runs `wsl --shutdown`, never touches the virtual disk, and never needs Windows administrator rights. It runs `cmd.exe` with `/d`, so no AutoRun command of yours runs first.
+
+What these checks cannot catch: someone who can already write files as you can forge a journal step of the right shape (for example `core.autocrlf` in another of your repositories, or `.wslconfig` contents of their choosing). `undo` still shows it and runs it only after your `y`, so read the preview. Only the state folder itself is checked, not the folders above it.
 
 ## Language
 
@@ -200,6 +207,12 @@ Answer `y`, then run your command again.
 
 **"cannot write the journal" / "could not record it".** The state folder is not writable. The message says what was actually done to your system (for example "was applied, but the journal could not record it"); the next `fix` or `undo` checks that fix again.
 
+**"… is not safe to use: …; nothing was changed".** The state folder or journal failed the check in [Safety](#safety): a symbolic link, another owner, writable by others, or not a regular file. Common causes: `sudo -E wsl-doctor …` (root running with your `HOME`), or `XDG_STATE_HOME` pointing at a Windows drive (`/mnt/c` shows everything as `0777`). Run wsl-doctor as yourself, with the state folder in the Linux filesystem.
+
+**"fix #N in the journal is not one wsl-doctor writes".** A journal step is not something wsl-doctor would have written (see [Safety](#safety)); nothing was run. Look at the journal at the path shown. If you did not edit it, someone else may have.
+
+**"Not changing anything: confirmation needs a terminal".** Input or output is not a terminal — for example `wsl-doctor fix … | tee log`. Run it directly; use `--dry-run` to see the plan anywhere.
+
 **"Cannot fix git-autocrlf: … change it in <file> yourself".** The value lives in a file `git config` would not write (see [Fixing a problem](#fixing-a-problem)). Edit the named file: change `autocrlf = true` to `autocrlf = input`.
 
 **The UI does not start and prints the help.** Input or output is not a terminal. Run it directly in a terminal window, not through a pipe. Inside tools without a real terminal, use `wsl-doctor check` instead.
@@ -210,7 +223,7 @@ Answer `y`, then run your command again.
 
 | Path | What |
 |---|---|
-| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/journal.jsonl`) | The journal: one line per event (`pending` with the backup, then `applied`/`failed`, then `undone`). Folder `0700`, file `0600`. Created by the first real `fix`; never by `check`, `--dry-run`, or an `undo` with nothing to undo. |
+| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/journal.jsonl`) | The journal: one line per event (`pending` with the backup, then `applied`/`failed`, then `undone`). Folder `0700`, file `0600`. Created by the first real `fix`; never by `check`, `--dry-run`, or an `undo` with nothing to undo. A relative `XDG_STATE_HOME` or `HOME` is ignored. |
 | `.wslconfig` in your Windows profile | Only changed (or created) by `fix wslconfig-memory` after your `y`. |
 
 Checking reads `/proc`, `statvfs`, `git config`, `.wslconfig`, and asks Windows (via PowerShell) for the distro's disk file. It changes nothing.

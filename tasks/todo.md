@@ -149,16 +149,19 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 - LCS: 표를 `Vec` 하나로(`at(i, j) = i * (m + 1) + j`). 작은 입력의 정확한 결과를 고정하는 테스트 추가. 열 우선 변이는 살아남음(그것도 올바른 배치라 정상), 행 폭 `m` 변이는 처음엔 살아남아 작은 입력 탐색으로 찾은 `[a,a,a]→[a,b]` 사례를 넣어 잡음. 큰 입력·trim/cap 변이는 하지 않음(메모리 제약)
 
 ### Checkpoint B
-- [ ] SC 5–8, CI 초록
+- [x] SC 5–8, CI 초록 (`b9105c1`)
 
 ---
 
 ## Phase 3: 마무리
 
 ## Task 9: 문서·버전·spec 반영
-- [ ] 버전 0.2.0(모든 크레이트), `CHANGELOG.md` 0.2.0
-- [ ] README·`docs/guide.{en,ko}.md`: 새 거부 조건, 상태 폴더 규칙, 확인 입력
-- [ ] `SPEC-remedy.md`·`SPEC-probe.md`·`SPEC-cockpit.md`에 결과 반영, `SPEC-hardening.md` Status: implemented
+- [x] 버전 0.2.0(모든 크레이트), `CHANGELOG.md` 0.2.0
+- [x] README·`docs/guide.{en,ko}.md`: 새 거부 조건, 상태 폴더 규칙, 확인 입력
+- [x] `SPEC-remedy.md`·`SPEC-probe.md`·`SPEC-cockpit.md`에 결과 반영, `SPEC-hardening.md` Status: implemented
+
+- SC 8: v0.1.0 태그를 임시 worktree에서 빌드해 같은 시점에 비교 — `check` 텍스트(en·ko) 바이트 단위로 같음, `--json`은 실시간 메모리 숫자만 다름(구조·문구 같음)
+- 문서에 새로 거부되는 경우(`sudo -E`, drvfs 상태 폴더, `tee`/`less`)와 남는 위험(모양이 맞는 조작 step, 상위 폴더 미검사) 기록
 
 ### Checkpoint C: 0.2.0
 - [ ] SC 1–9 → `/review` → `/ship`

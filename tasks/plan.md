@@ -50,10 +50,10 @@ T9 문서·버전 0.2.0·spec 반영
 - [x] Task 8: 불안정 요인과 LCS
 
 ### Checkpoint B
-- [ ] SC 5–8, CI 초록
+- [x] SC 5–8, CI 초록
 
 ### Phase 3: 마무리
-- [ ] Task 9: 문서·버전·spec 반영
+- [x] Task 9: 문서·버전·spec 반영
 
 ### Checkpoint C: 0.2.0
 - [ ] SC 1–9

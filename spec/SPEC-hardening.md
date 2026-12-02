@@ -1,6 +1,6 @@
 # Spec Delta: 0.2 — 보안 보강과 남은 리뷰 항목
 
-Status: approved (2026-12-01)
+Status: implemented (2026-12-02, 0.2.0) — 결과는 `SPEC-remedy.md`·`SPEC-probe.md`·`SPEC-cockpit.md`·`SPEC-doctor.md`에 반영
 Version: 0.1.0 → 0.2.0 (거부하는 경우가 늘어나는 동작 변경이라 minor)
 Changes: `spec/SPEC-remedy.md`, `spec/SPEC-probe.md`, `spec/SPEC-cockpit.md` (출시 후 이 delta의 결과를 각 spec에 반영)
 
@@ -79,3 +79,19 @@ v0.1.0 `/ship` 리뷰(2026-12-01, `tasks/todo.md` "V0.2 후보")에서 미룬 �
 
 ## Open Questions
 - (없음)
+
+## 결과 (2026-12-02)
+| SC | 확인 |
+|---|---|
+| 1 | `undo.rs`·`resolve.rs`·`cli.rs` 조작 저널 테스트(임의 경로·다른 키·값·상대 `repo`·중복 `pending`), Executor 호출 0회 — Task 1, 4b |
+| 2 | `journal.rs` 테스트(상대 `XDG_STATE_HOME`·`HOME`, 링크·남의 소유·0777 폴더, 링크·FIFO 저널, 검사 뒤 경로 바꿔치기) — Task 2, 4b |
+| 3 | `exec.rs` 테스트(미리 있는 링크·파일, 0600, 권한 유지) — Task 3, 4b |
+| 4 | pty 테스트 `confirm.rs`(미리 친 `y`, stdout 파일) — Task 4, 8 |
+| 5 | E 각 항목 단위 테스트 — Task 5 |
+| 6 | 중복 `core.autocrlf`, system scope `GitSystemEnv` 테스트 — Task 6 |
+| 7 | 변이 실험(모두 500MB 미만, 각 Task 기록은 `tasks/todo.md`) — Task 7, 8 |
+| 8 | 기존 테스트·CI 통과, `check` 출력은 이스케이프 확장 대상 입력 외 동일 |
+| 9 | README·사용 안내(영·한)·CHANGELOG 0.2.0 — Task 9 |
+
+- 의존성은 Decisions와 달리 remedy에 `rustix`(`fs`, `process` — `geteuid`), 바이너리에 `rustix`(`termios`)로 나눴다(2026-12-01 승인).
+- 리뷰(Checkpoint A, security-auditor)에서 나온 fd 기준 폴더 확인·`UndoPlan` 봉인 등은 Task 4b로 반영했다.
