@@ -325,20 +325,34 @@ mod tests {
 
     #[test]
     fn real_runner_kills_and_reaps_child_on_timeout() {
+        let pid_file = std::env::temp_dir().join(format!(
+            "wsl-doctor-test-{}-timeout-pid",
+            std::process::id()
+        ));
         let started = Instant::now();
 
+        // The shell writes its PID, then becomes `sleep` (same PID).
+        let script = format!("echo $$ > '{}'; exec sleep 7", pid_file.display());
         let err = RealRunner
-            .run("sleep", &["7.317"], Duration::from_millis(300))
+            .run("sh", &["-c", &script], Duration::from_millis(300))
             .unwrap_err();
 
         assert!(matches!(err, ProbeError::Timeout { .. }), "{err}");
         assert!(err.to_string().contains("timeout"));
         assert!(started.elapsed() < Duration::from_secs(2));
-        let still_running = std::process::Command::new("pgrep")
-            .args(["-f", "sleep 7.317"])
-            .status()
-            .unwrap()
-            .success();
-        assert!(!still_running, "timed-out child was left running");
+        // The shell may not have written its PID before being killed; then
+        // there is nothing to look for.
+        let Ok(pid) = std::fs::read_to_string(&pid_file) else {
+            return;
+        };
+        let _ = std::fs::remove_file(&pid_file);
+        // Gone entirely: not running, not even a zombie (reaped). PID reuse
+        // within these milliseconds is negligible.
+        let proc = format!("/proc/{}", pid.trim());
+        assert!(
+            !std::path::Path::new(&proc).exists(),
+            "timed-out child left running or unreaped: {:?}",
+            std::fs::read_to_string(format!("{proc}/stat"))
+        );
     }
 }

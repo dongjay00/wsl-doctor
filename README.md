@@ -20,7 +20,7 @@ OK      git-autocrlf      core.autocrlf is not set to true.
 1 warning, 0 info, 0 unknown, 4 ok
 ```
 
-Status: **V1.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work.
+Status: **0.2.0.** `check`, `fix`, `undo` and the terminal UI (`wsl-doctor` with no arguments) work. 0.2 treats the journal and the state folder as untrusted input (see Safety and [CHANGELOG](CHANGELOG.md)).
 
 `check` only reads your system. `fix` changes something only after showing exactly what it will do and getting a `y` from you in a terminal; `undo` reverts the last fix.
 
@@ -85,19 +85,26 @@ Apply? [y/N]
 
 | Check | What `fix` does | Undo |
 |---|---|---|
-| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`). Refused, naming the file, when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM` set, which `sudo` drops). Change it there yourself. Known limit: if `sudo` runs a different git than yours (e.g. a source build with another system file), this is not detected. | Restores the old value |
-| `wslconfig-memory` | Edits `.wslconfig` from inside WSL: `[experimental] autoMemoryReclaim=gradual`, and/or `[wsl2] memory=<--memory>` (required when no limit is set; a positive whole number with `MB` or `GB`). Only the target lines change; BOM and CRLF are kept. You run `wsl --shutdown` from Windows yourself. | Restores the file byte for byte, or removes it if the fix created it |
+| `git-autocrlf` | `git config core.autocrlf input` in the scope that holds `true` (global, local, or system with `sudo`). Refused, naming the file, when `git config` would write a different file than the one holding the value: an `[include]`d file, `~/.config/git/config` while `~/.gitconfig` exists, or a system value outside `/etc/gitconfig` (or with `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM` set, which `sudo` drops). Also refused when `core.autocrlf` is set more than once in that file (git would refuse to overwrite it). Change it there yourself. `sudo git` runs as `git -C /`, so no repository in the current folder is read as root. Known limit: if `sudo` runs a different git than yours (e.g. a source build with another system file), this is not detected. | Restores the old value |
+| `wslconfig-memory` | Edits `.wslconfig` from inside WSL: `[experimental] autoMemoryReclaim=gradual`, and/or `[wsl2] memory=<--memory>` (required when no limit is set; a whole number with `MB` or `GB`, from `1MB` to `1048576MB` (`1024GB`)). Only the target lines change; BOM and CRLF are kept. You run `wsl --shutdown` from Windows yourself. | Restores the file byte for byte, or removes it if the fix created it |
 | `page-cache` | `sync`, then `sudo sysctl vm.drop_caches=1`. The cache grows back while reclaim is disabled; the lasting fix is `wslconfig-memory`. | Cannot be undone (nothing to restore); `undo` skips it and says so |
 
 `fix` works only on a current Warn or Info finding; for `ok`, it says there is nothing to fix. `mnt-c-repo`, `vhdx-bloat` and Unknown findings are refused with the reason.
 
 Safety:
-- Nothing changes without a terminal and an explicit `y` (or `yes`). There is no `--yes`. `--dry-run` never changes anything.
+- Nothing changes without a terminal and an explicit `y` (or `yes`). There is no `--yes`. `--dry-run` never changes anything. Both stdin and stdout must be terminals, so you see the preview you answer (`wsl-doctor fix … | tee log` is refused). Keys typed before the question shows are discarded.
 - Every `fix` and `undo`, including `--dry-run`, reads the journal first; if it cannot be read, they stop and print its path instead of previewing.
 - Before changing anything, `fix` records the old state in a journal at `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (default `~/.local/state/wsl-doctor/`; directory `0700`, file `0600`). If that write fails, nothing is changed.
+- The state folder must be yours: it is refused (and nothing is read or written) if it is a symbolic link, owned by another user, or writable by group or others. The journal must be a regular file, opened without following links. A relative `XDG_STATE_HOME` or `HOME` is ignored.
+- The journal is not trusted. Before `undo` (even `--dry-run`) or judging an interrupted fix, every recorded step must be one wsl-doctor writes: `core.autocrlf` from `true` to `input` (a local one in an absolute repository path), or `.wslconfig` in your current Windows profile. Each fix must also have its own shape (one git step, one `.wslconfig` step, or one cache drop). Anything else is refused with the journal path, and nothing is run. Undoing a `.wslconfig` fix therefore needs Windows to answer for the profile; during an interop stall it stops with "cannot check fix #N right now" (not a sign of tampering) — run it again.
 - Right before applying, and again before undoing, the current state is compared with what was planned (or what the fix wrote). If anything changed in between — you edited `.wslconfig`, or set the git value yourself — it stops and changes nothing.
-- Files are written to a temporary file in the same directory and renamed into place. Commands run as argument lists, never through a shell. `wsl-doctor` never runs `wsl --shutdown`, touches the VHD, or needs Windows administrator rights.
+- Files are written to a new private temporary file in the same directory (never one already there, never through a link) and renamed into place; a replaced file keeps its permissions. Commands run as argument lists, never through a shell. `wsl-doctor` never runs `wsl --shutdown`, touches the VHD, or needs Windows administrator rights.
 - If a fix was interrupted (for example Ctrl-C at the `sudo` password prompt), the journal shows it as pending. The next `fix` or `undo` re-reads the state first: if nothing was changed it offers to record the fix as `failed`, if everything was written as planned it offers `applied` (so `undo` can revert it), and asks `[y/N]` as usual (judging again after your `y`, and recording nothing if the state changed meanwhile); nothing is executed. If the state is anything else (partly changed, or changed by someone else), it refuses and prints the journal path so you can check by hand. Then run your command again.
+
+What these checks do not cover (read the preview before you answer `y`):
+- Someone who can already write files as you can forge a journal step of the right shape, for example `core.autocrlf` in another of your repositories, or `.wslconfig` contents of their choosing; `undo` shows it in the preview and runs it only after your `y`. The journal is not signed (deferred: such a person could read a key too).
+- Only the state folder itself is checked, not the folders above it.
+- Newly refused setups: `sudo -E wsl-doctor …` with your `HOME` (the state folder is not owned by root), a state folder on a Windows drive (by default `/mnt/c` shows everything as `0777`), and piping `fix`/`undo` output into `tee` or `less`.
 
 `undo` reverts only the most recent fix that has not been undone yet, one at a time. If it reverted the fix but could not record that in the journal, it says so; the next `undo` (after the usual preview and `y`) finds the fix already reverted, runs nothing, and only records it.
 

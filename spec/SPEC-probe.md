@@ -1,7 +1,7 @@
 # Spec: probe — V1
 
 Module id: `probe` (see `spec/capability-map.md`)
-Status: approved (2026-11-27)
+Status: approved (2026-11-27); 0.2.0 보강 반영(`spec/SPEC-hardening.md`, 2026-12-02)
 Depends on: —
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 
@@ -73,7 +73,7 @@ pub enum Probed<T> {
 | `cpu_sample(&System)` | `Probed<CpuSample>` | `/proc/stat` 첫 줄 | `CpuSample::usage_since(&prev) -> f32` (0.0~100.0) |
 | `top_processes(&System, n)` | `Probed<Vec<ProcInfo { pid, name, rss }>>` | `/proc/<pid>/status`의 `Name`, `VmRSS` | 읽는 도중 사라진 프로세스는 조용히 건너뜀. RSS 내림차순 |
 | `root_disk(&System)` | `Probed<DiskUsage { total, used, available }>` | statvfs(`/`) | |
-| `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /v:on /c echo !USERPROFILE!` → `wslpath -u` → `Fs::exists`로 폴더 확인 | 실행당 1회, 타임아웃 2초. 지연 확장(`!VAR!`)으로 값 안의 `&` 등 cmd 메타문자가 명령으로 해석되지 않게 한다. 결과에 `U+FFFD`(인코딩 깨짐)·줄바꿈이 있거나, 결과가 그대로 `!USERPROFILE!`(변수 없음)이거나, 변환된 폴더가 없으면 `Unavailable`. 값 안의 `!`는 지연 확장에서도 그대로 출력되므로 정상 경로로 받는다(재리뷰 후 수정) — 깨진 경로로 `.wslconfig`를 "없음"으로 오판하지 않기 위해 |
+| `windows_profile(&System)` | `Probed<PathBuf>` (`/mnt/c/Users/<name>`) | `cmd.exe /d /v:on /c echo !USERPROFILE!` → `wslpath -u` → `Fs::exists`로 폴더 확인 | 실행당 1회, 타임아웃 2초. (0.2) `/d`로 레지스트리 AutoRun을 끈다. `wslpath`에는 `X:\`나 `\\`로 시작하는 값만 넘기고(옵션으로 읽힐 값 차단), 아니면 `Unavailable` — `vhdx`도 같다. 지연 확장(`!VAR!`)으로 값 안의 `&` 등 cmd 메타문자가 명령으로 해석되지 않게 한다. 결과에 `U+FFFD`(인코딩 깨짐)·줄바꿈이 있거나, 결과가 그대로 `!USERPROFILE!`(변수 없음)이거나, 변환된 폴더가 없으면 `Unavailable`. 값 안의 `!`는 지연 확장에서도 그대로 출력되므로 정상 경로로 받는다(재리뷰 후 수정) — 깨진 경로로 `.wslconfig`를 "없음"으로 오판하지 않기 위해 |
 | `wslconfig(&System, &profile)` | `Probed<Option<WslConfig>>` | `<profile>/.wslconfig` | 없으면 `Ok(None)`. INI 파서: 섹션·키 대소문자 무시, `#`/`;` 주석, 원문 보존(remedy가 수정 diff 만들 때 필요) |
 | `vhdx(&System, &WslEnv)` | `Probed<VhdxInfo { path, file_size }>` | PowerShell로 `HKCU:\...\Lxss` 조회 → 현재 `distro_name`과 일치하는 `BasePath` → `ext4.vhdx` 크기 | `\\?\` 접두어 처리, 타임아웃 3초. `WslEnv`를 인자로 받아 WSL2·interop·배포판 이름이 없으면 Windows 명령 없이 `Unavailable` |
 | `git_settings(&System, cwd)` | `Probed<GitSettings { autocrlf: Option<String>, eol: Option<String>, origin: Option<String> }>` | `git -C <cwd> config --show-origin --get core.autocrlf` 등 | 저장소 로컬 설정을 `work_location`과 같은 cwd 기준으로 읽는다(리뷰 후 변경). git 미설치면 `Unavailable` |

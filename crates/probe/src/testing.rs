@@ -169,6 +169,17 @@ impl FakeRunner {
         )
     }
 
+    /// Answers the queries of [`crate::windows_profile`]: `%USERPROFILE%` is
+    /// `windows` (e.g. `C:\Users\user`), which `wslpath` turns into `linux`.
+    /// The directory itself must also exist in the `FakeFs`.
+    pub fn with_windows_profile(self, windows: &str, linux: &str) -> Self {
+        self.with_stdout(
+            &crate::windows::PROFILE_QUERY.join(" "),
+            &format!("{windows}\r\n"),
+        )
+        .with_stdout(&format!("wslpath -u {windows}"), &format!("{linux}\n"))
+    }
+
     pub fn with_output(mut self, command: &str, output: CommandOutput) -> Self {
         self.responses
             .insert(command.to_owned(), FakeResponse::Output(output));

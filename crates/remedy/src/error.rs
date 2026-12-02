@@ -34,6 +34,31 @@ pub enum RemedyError {
         "fix #{id} changed while you were being asked; nothing was recorded. Run the command again"
     )]
     JudgmentChanged { id: u64 },
+    /// A fix in the journal that wsl-doctor never writes (edited by hand or
+    /// by someone else). Nothing was run or judged.
+    #[error(
+        "fix #{id} in the journal is not one wsl-doctor writes: {reason}; nothing was run. Check the journal: {}",
+        journal.display()
+    )]
+    UntrustedJournal {
+        id: u64,
+        reason: String,
+        journal: PathBuf,
+    },
+    /// The user's git reads another system file than the one `sudo git config
+    /// --system` writes, so the system value cannot be judged. Nothing was run.
+    #[error(
+        "{var} is set, but `sudo git config --system` writes /etc/gitconfig; unset {var} and run the command again"
+    )]
+    GitSystemEnv { var: &'static str },
+    /// A step from the journal could not be checked right now (the Windows
+    /// profile is unknown, e.g. during an interop stall). Nothing was run.
+    #[error("cannot check fix #{id} right now: {reason}; nothing was run, try again in a moment")]
+    CannotCheckNow { id: u64, reason: String },
+    /// The state directory or journal file could have been planted or be
+    /// changed by someone else. Nothing was read or changed.
+    #[error("{} is not safe to use: {reason}; nothing was changed", path.display())]
+    UnsafeState { path: PathBuf, reason: String },
     #[error("journal line {line} cannot be read: {reason}")]
     CorruptJournal { line: usize, reason: String },
     #[error("cannot write the journal at {path}: {source}")]

@@ -1,71 +1,73 @@
-# Implementation Plan: cockpit — V1
+# Implementation Plan: 0.2 — 보안 보강과 남은 리뷰 항목
 
-Source spec: spec/SPEC-cockpit.md
+Source spec: spec/SPEC-hardening.md
 
 ## Overview
-`crates/cockpit`(TUI)을 만들고 인자 없는 `wsl-doctor`에 붙인다. 먼저 doctor의 문구 채우기를 공개하고(Task 1), 빈 TUI가 뜨고 깨끗하게 닫히는 것부터 관통한 뒤(Task 2), Live 탭 → Doctor 탭 → 일시 정지 수정 흐름 순서로 얹는다. 시스템을 바꾸는 코드는 새로 만들지 않는다 — 변경은 remedy의 `run_fix`/`run_undo`뿐이다.
+v0.1.0 `/ship` 리뷰에서 미룬 항목을 0.2.0으로 낸다. 위험이 큰 것부터: 저널을 믿지 않기(T1) → 상태 폴더·저널 파일(T2) → 원자적 쓰기(T3) → 확인 입력(T4)까지가 보안 핵심이고, 여기서 독립 리뷰를 한 번 받는다(Checkpoint A). 그다음 작은 보강(T5), 정확성(T6), 테스트·불안정 요인(T7, T8), 마무리(T9). 저널 형식과 기존 안전장치(미리보기, `y`, 직전 재확인)는 그대로 둔다.
 
-이전 계획: `tasks/archive/probe-*.md`, `tasks/archive/doctor-*.md`, `tasks/archive/remedy-*.md`.
+이전 계획: `tasks/archive/{probe,doctor,remedy,cockpit}-*.md`.
 
 ## Architecture Decisions
-- **터미널 복구를 첫 슬라이스에서.** 대체 화면·raw 모드 진입/복구, panic hook, `Screen` trait을 Task 2에서 만든다. 이게 깨지면 사용자의 터미널이 망가지므로 가장 먼저 검증한다.
-- **상태(`App`)·그리기(`draw`)·실행(`runtime`) 분리.** `update(&mut App, Event) -> Vec<Effect>`와 `draw(frame, &App)`는 I/O가 없어서 단위 테스트·`TestBackend` 스냅샷으로 다 덮는다. `runtime`만 crossterm·스레드·probe·remedy를 만진다.
-- **진단 스레드는 `System`을 스스로 만든다.** `probe::System`은 `Box<dyn Fs>` 등을 들고 있어 `Send`가 아니다. 스레드에는 `Fn() -> System + Send` 팩토리(실제는 `System::real`)를 넘긴다. 테스트는 fake 팩토리.
-- **세대 번호로 오래된 진단 결과를 버린다.** 동시에 한 개만 돌리고, 일시 정지 중 도착한 결과도 버린다.
-- **수정 흐름은 주입.** runtime은 `Suspend(Action)`을 받으면 `Screen::suspend` → 주입된 흐름 클로저(실제: 새 스냅샷 + `run_fix`/`run_undo`) → Enter 대기 → `Screen::resume`. 테스트는 fake `Screen` + 가짜 흐름으로 순서와 "실패해도 resume"을 검증.
-- **스냅샷 테스트는 고정 크기(80×24 등)와 고정 데이터.** 시각(`checked 14:02:31`)은 App에 값으로 넣어 스냅샷이 흔들리지 않게 한다.
+- **검증은 읽는 쪽 경계에서 한 번.** 저널에서 step을 꺼내는 곳(`plan_undo`, `plan_resolve`)이 `validate_step`을 거친다. `undo`/`resolve`/`render`는 검증된 값만 받는다. "V1 수정이 만들 수 있는 것"의 정의는 fix 모듈 옆에 둬서, 수정이 바뀌면 검증도 같이 바뀌게 한다.
+- **`.wslconfig` 경로는 지금 계산한다.** 저널의 `EditFile.path`는 현재 Windows 프로필의 `.wslconfig`와 같아야 한다. 프로필을 모르면(interop 멈춤) 판정하지 않고 거부한다 — 안전한 쪽.
+- **`rustix`는 remedy에만, 쓰는 곳은 두 군데.** `journal.rs`(`O_NOFOLLOW`로 열기, 폴더 `lstat`)와 `exec.rs`(임시 파일 `O_CREAT|O_EXCL|O_NOFOLLOW`). 입력 비우기(`tcflush`)는 실제 터미널을 아는 바이너리 쪽 `Terminal`에 훅으로 넣어, remedy의 흐름 코드는 테스트에서 가짜 훅을 받는다.
+- **"터미널"의 정의를 한 곳에서.** `interactive = stdin && stdout이 터미널`을 바이너리의 `with_terminal`에서 계산한다. remedy는 지금처럼 `term.interactive`만 본다.
+- **메모리 제약.** 변이 실험은 500MB 미만, 모든 테스트 실행에 timeout. render.rs의 diff 보호 장치를 빼는 변이는 하지 않는다(`tasks/archive/cockpit-todo.md`의 세션 중단 사고).
 
 ## Dependency Graph
 ```
-T1 doctor: finding_text / summary_line 공개 (출력 바이트 동일)
-T2 cockpit 골격: crate, 바이너리 no-args, Screen + 터미널 복구, 탭·키 안내·q, 작은 화면
- ├── T3 Live 탭 (tick, live_snapshot + root_disk, 게이지, Top 10)
- │    (Checkpoint A: 사람이 TUI 띄워 Live 확인)
- └── T4 Doctor 탭 (T1 필요: 진단 스레드, 목록·상세·요약, 선택, r, checking…)
-      └── T5 f/u 일시 정지 흐름 (remedy run_fix/run_undo, 메모리 입력, Enter, 재진단)
-           (Checkpoint B: 사람 — f 미리보기 후 N, u 되돌릴 것 없음)
-           └── T6 마무리: SC 점검, en/ko·이스케이프 스냅샷 보강, README, doctor spec 반영
-                (Checkpoint C → /review)
+T1 저널 step 검증 (A)                     ─┐
+T2 상태 폴더·저널 파일 (B, rustix 추가)    ─┤
+T3 원자적 쓰기 임시 파일 (C)               ─┤  (서로 독립, 위험 순서로)
+T4 확인 입력: tcflush, stdout도 터미널 (D) ─┘
+   (Checkpoint A: 보안 핵심 → 독립 리뷰)
+T5 작은 보강 (E)            ─┐
+T6 정확성 (F)               ─┤  (서로 독립)
+T7 테스트 보강 (G17)         ─┤
+T8 불안정 요인·LCS (G18, G19) ┘
+   (Checkpoint B: 전체 통과, CI 초록)
+T9 문서·버전 0.2.0·spec 반영
+   (Checkpoint C → /review → /ship)
 ```
 
 ## Task List
 
-### Phase 0: doctor 공개 함수
-- [x] Task 1: `finding_text` / `summary_line` 공개
+### Phase 1: 보안 핵심
+- [x] Task 1: 저널 step 검증
+- [x] Task 2: 상태 폴더·저널 파일 보강
+- [x] Task 3: 원자적 쓰기 임시 파일
+- [x] Task 4: 확인 입력
 
-### Phase 1: 뜨고 닫히는 TUI
-- [x] Task 2: cockpit 골격과 터미널 복구
-- [x] Task 3: Live 탭
+### Checkpoint A: 보안 핵심
+- [x] SC 1–4, 테스트·clippy·fmt·CI
+- [x] 독립 리뷰(security-auditor) — 통과, Low 2 · Info 7
+- [x] Task 4b: 리뷰 반영(fd 기준 폴더 확인, 상대 HOME, 중복 pending, 계산한 경로, UndoPlan 봉인, 임시 파일 권한·FIFO)
 
-### Checkpoint A: Live
-- [x] 자동 테스트·clippy·fmt
-- [x] 사람: 이 PC에서 `wsl-doctor` → Live 갱신, 탭 전환, 창 크기 변경, `q`/Ctrl-C 후 터미널 정상
+### Phase 2: 보강과 정리
+- [x] Task 5: 작은 보강
+- [x] Task 6: 정확성
+- [x] Task 7: 테스트 보강
+- [x] Task 8: 불안정 요인과 LCS
 
-### Phase 2: Doctor와 수정
-- [x] Task 4: Doctor 탭
-- [x] Task 5: `f` / `u` 일시 정지 흐름
-
-### Checkpoint B: 수정 흐름
-- [x] Success Criteria 1–7
-- [x] 사람: Doctor 탭 확인, `f`로 미리보기까지 간 뒤 `N` → 아무것도 안 바뀜(파일 sha256 전후 비교), `u` → 되돌릴 것 없음. 실제 적용(`y`)은 하지 않음
+### Checkpoint B
+- [x] SC 5–8, CI 초록
 
 ### Phase 3: 마무리
-- [x] Task 6: 남은 성공 기준, README, doctor spec 반영
+- [x] Task 9: 문서·버전·spec 반영
 
-### Checkpoint C: cockpit 완료
-- [x] Success Criteria 1–11
-- [x] Definition of Done → `/review` (리뷰 지적 R1·O1·O2·N1–N3 반영)
+### Checkpoint C: 0.2.0
+- [x] SC 1–9
+- [x] `/review` → `/ship`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
 |------|--------|------------|
-| 오류·패닉 후 터미널이 raw 모드/대체 화면에 남음 | High | Task 2에서 guard(Drop) + panic hook, fake `Screen`으로 "오류에도 resume/restore" 테스트, Checkpoint A에서 사람 확인 |
-| 일시 정지 중 crossterm이 stdin을 계속 읽어 remedy의 `[y/N]` 입력을 가로챔 | High | 일시 정지 동안 이벤트 poll을 멈춤(입력 스레드 없이 메인 루프에서만 poll). 복귀 전 남은 이벤트를 비움. Checkpoint B에서 사람 확인 |
-| UI 스레드가 `static_snapshot`(최대 ~3초, 가끔 10초)에 막힘 | Med | 진단 스레드 + 채널, SC 3 테스트(진단 완료 없이 키 처리) |
-| `System`이 `Send`가 아님 | Med | 팩토리를 넘겨 스레드 안에서 생성 |
-| ratatui 0.30 / crossterm 0.29 API가 예상과 다름 | Med | Task 2에서 먼저 확인(공식 문서·예제 기준). 다르면 spec이 아니라 구현을 맞추고, 범위가 바뀌면 묻기 |
-| 스냅샷이 환경(시각, 터미널 크기)에 따라 흔들림 | Low | 고정 크기 `TestBackend`, 시각은 App 값 |
-| TUI에서 실수로 실제 수정 적용 | High | cockpit은 remedy 흐름만 부르고 `y`는 사람이 터미널에 직접 입력. 자동 테스트는 가짜 흐름만. Checkpoint B에서도 `N`만 |
+| 검증이 정상 0.1.0 저널까지 거부 | High | 0.1.0이 실제로 쓰는 step 모양(3종)을 테스트 픽스처로 고정, 실제 저널 형식 그대로 읽기 테스트 |
+| `.wslconfig` 경로 비교가 대소문자·경로 표기 차이로 어긋남 | Med | 저장할 때와 같은 계산(`windows_profile` + `.wslconfig`)으로 비교, 실제 시스템 `--dry-run`으로 확인 |
+| 상태 폴더 소유자 검사가 정상 환경(예: 홈이 다른 마운트)에서 오탐 | Med | 소유자 = 현재 euid, 권한은 group/other **쓰기**만 거부. 이 PC에서 실제 확인 |
+| `tcflush`가 pty에서 기대와 다르게 동작 | Med | pty 테스트로 "미리 친 y는 답이 아님"을 직접 확인 |
+| stdout 터미널 요구로 TUI 흐름이 막힘 | Med | TUI는 일반 터미널을 넘겨주므로 stdout도 터미널 — 기존 pty 테스트(`u` 흐름)로 확인 |
+| 메모리 큰 실험으로 세션 중단 | High | 위 메모리 제약 |
 
 ## Open Questions
-- (없음)
+- (없음 — spec Decisions 참고)

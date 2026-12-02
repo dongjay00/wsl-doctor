@@ -4,6 +4,67 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-02
+
+Hardening. The journal and the state folder are now treated as untrusted
+input, so wsl-doctor refuses some setups it used to accept (hence a minor
+version). The journal format is unchanged: journals written by 0.1.0 are
+read as before.
+
+### Changed
+- `undo`, `undo --dry-run` and judging an interrupted fix check every step
+  read from the journal: only `core.autocrlf` from `true` to `input` (a
+  local one in an absolute repository path) or `.wslconfig` in the current
+  Windows profile are accepted, each fix only in the shape it writes (one
+  git step, one `.wslconfig` step, or one cache drop), and the computed
+  `.wslconfig` path is used rather than the journal's spelling of it.
+  Anything else, or a fix with more than one `pending` record, is refused
+  with the journal path; nothing is run. Undoing a `.wslconfig` fix thus
+  needs Windows to answer for the profile; during an interop stall it stops
+  with "cannot check fix #N right now" instead.
+- The state folder is refused if it is a symbolic link, owned by another
+  user, or writable by group or others; it is checked on the opened folder
+  and the journal is opened inside it, so the path cannot be swapped in
+  between. The journal must be a regular file and is never opened through a
+  link (a FIFO no longer hangs). A relative `XDG_STATE_HOME` or `HOME` is
+  ignored.
+- `fix`, `undo` and recording an interrupted fix ask only when both stdin
+  and stdout are terminals, and discard keys typed before the question.
+- Atomic writes use a new private temporary file (`create_new`, no link
+  followed, `0600`, a unique name); a replaced file keeps its permissions.
+- `sudo git config --system` runs as `git -C /`; `cmd.exe` runs with `/d`
+  (no AutoRun); only `X:\` or `\\` paths are passed to `wslpath`.
+- Bidi embedding, override and isolate controls (U+202A–202E,
+  U+2066–2069), zero-width characters and marks (U+200B–200F) and a BOM
+  after the first character are shown escaped (`\u{202e}`), like other
+  control characters.
+- `--memory` accepts `1MB` to `1048576MB` (`1024GB`).
+
+### Fixed
+- `fix git-autocrlf` is refused before the preview when `core.autocrlf` is
+  set more than once in its file (git would refuse after your `y`).
+- A system-scope `undo` reads `/etc/gitconfig` and refuses while
+  `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_NOSYSTEM` is set, as planning does.
+- When `--memory` is not applied, the limit shown is the one in the file
+  now, not the one the check saw.
+
+### Newly refused
+- `sudo -E wsl-doctor fix …` with your `HOME`, a state folder on a Windows
+  drive (by default `/mnt/c` shows everything as `0777`), and piping `fix`/`undo`
+  output into `tee` or `less`.
+
+### Known limitations
+- A forged journal step of the right shape is still shown and run after
+  your `y`; read the preview. Examples: `core.autocrlf` in another of your
+  repositories, `.wslconfig` contents of someone else's choosing, or a
+  system-scope step that has `sudo` set `/etc/gitconfig` back to `true`.
+  The journal is not signed.
+- Only the state folder itself is checked, not the folders above it.
+- Some other invisible characters (for example U+061C, U+2060–2064, tag
+  characters, Hangul fillers) are not escaped yet.
+- In the terminal UI, keys typed ahead are not dropped at the memory-limit
+  and "Press Enter" prompts (the `[y/N]` question still drops them).
+
 ## [0.1.0] - 2026-12-01
 
 First release.
@@ -36,4 +97,5 @@ First release.
   detect it.
 - `vhdx-bloat` and `mnt-c-repo` have no automatic fix by design.
 
+[0.2.0]: #020---2026-12-02
 [0.1.0]: #010---2026-12-01

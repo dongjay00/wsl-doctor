@@ -21,9 +21,13 @@ use crate::undo::{Undone, plan_undo, undo};
 pub struct Terminal<'a> {
     pub out: &'a mut dyn Write,
     pub input: &'a mut dyn BufRead,
-    /// stdin is a terminal; without one nothing is changed.
+    /// stdin and stdout are both terminals (the user sees the preview and
+    /// types the answer); otherwise nothing is changed.
     pub interactive: bool,
     pub lang: Lang,
+    /// Drops input typed before a question was shown; called right before
+    /// each answer is read (the binary: `tcflush` on the terminal).
+    pub flush_input: &'a mut dyn FnMut(),
 }
 
 /// `wsl-doctor fix <check_id> [--dry-run] [--memory …]`.
@@ -76,10 +80,13 @@ fn t<'a>(lang: Lang, en: &'a str, ko: &'a str) -> &'a str {
     }
 }
 
-/// Asks `prompt` and reads one line. Only an interactive terminal may answer.
+/// Asks `prompt` and reads one line. Only an interactive terminal may answer,
+/// and only with what is typed once the question shows: anything typed before
+/// is dropped first.
 fn confirm(term: &mut Terminal<'_>, prompt: &str) -> io::Result<bool> {
     write!(term.out, "{prompt}")?;
     term.out.flush()?;
+    (term.flush_input)();
     let mut answer = String::new();
     term.input.read_line(&mut answer)?;
     Ok(is_yes(&answer))
@@ -105,7 +112,7 @@ fn fix_flow(
             // `id` comes from argv: escape it. It is only known-good after a plan.
             let code = refused(term, &escape_control(id), &refusal)?;
             if let (Refusal::NothingToFix, Some(memory)) = (&refusal, &req.options.memory) {
-                memory_not_applied(term, memory, snapshot)?;
+                memory_not_applied(term, memory, snapshot, sys)?;
             }
             return Ok(code);
         }
@@ -313,20 +320,18 @@ fn interrupted(
 }
 
 /// `--memory` only sets a limit while wslconfig-memory reports a problem;
-/// say so instead of ignoring it silently.
+/// say so instead of ignoring it silently. The limit shown is the one in the
+/// file now, as the plan just read it, not the one the check saw.
 fn memory_not_applied(
     term: &mut Terminal<'_>,
     memory: &str,
     snapshot: &StaticSnapshot,
+    sys: &System,
 ) -> io::Result<()> {
     let memory = escape_control(memory);
-    let current = match &snapshot.wslconfig {
-        probe::Probed::Ok(Some(config)) => config
-            .get("wsl2", "memory")
-            .map(|v| format!(" (memory={})", escape_control(v))),
-        _ => None,
-    }
-    .unwrap_or_default();
+    let current = crate::fixes::wslconfig_memory::current_memory(snapshot, sys)
+        .map(|v| format!(" (memory={})", escape_control(&v)))
+        .unwrap_or_default();
     let msg = match term.lang {
         Lang::En => format!(
             "--memory {memory} was not applied: a memory limit is already set{current}. To change it, edit .wslconfig yourself."
@@ -403,7 +408,7 @@ fn undo_flow(
     }
     let lang = term.lang;
     let journal = Journal::at(journal_dir);
-    let undo_plan = match plan_undo(&journal) {
+    let undo_plan = match plan_undo(&journal, sys) {
         Ok(p) => p,
         Err(RemedyError::NothingToUndo) => {
             writeln!(
@@ -542,7 +547,11 @@ mod tests {
     fn git_sys(value: Option<&str>) -> System {
         let runner = FakeRunner::new()
             .with_stdout(SCOPE_QUERY, SCOPE_LINE)
-            .with_stdout(DIRECT_QUERY, SCOPE_LINE);
+            .with_stdout(DIRECT_QUERY, SCOPE_LINE)
+            .with_stdout(
+                "git -C /home/user/proj config --file /home/user/.gitconfig -z --get-all core.autocrlf",
+                "true\0",
+            );
         let runner = match value {
             Some(v) => runner.with_stdout(GLOBAL_GET, &format!("{v}\n")),
             None => runner.with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
@@ -574,6 +583,7 @@ mod tests {
             input: &mut input,
             interactive,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let req = FixRequest {
             check_id,
@@ -595,6 +605,80 @@ mod tests {
             code,
             out: String::from_utf8(out).unwrap(),
         }
+    }
+
+    /// Keys in the terminal's input queue. `flush_input` empties it, then
+    /// `typed_after` stands for what the user types once the prompt shows.
+    #[derive(Clone, Default)]
+    struct Keys(std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u8>>>);
+
+    impl io::Read for Keys {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let mut queue = self.0.borrow_mut();
+            let n = buf.len().min(queue.len());
+            for (slot, byte) in buf.iter_mut().zip(queue.drain(..n)) {
+                *slot = byte;
+            }
+            Ok(n)
+        }
+    }
+
+    /// Runs `fix git-autocrlf` with `typed_ahead` already queued before the
+    /// preview, and `typed_after` arriving after the input is flushed.
+    fn fix_typed(typed_ahead: &str, typed_after: &str) -> (Run, FakeExecutor) {
+        let tmp = tempfile::tempdir().unwrap();
+        let keys = Keys::default();
+        keys.0.borrow_mut().extend(typed_ahead.bytes());
+        let queue = keys.0.clone();
+        let mut flush = move || {
+            let mut q = queue.borrow_mut();
+            q.clear();
+            q.extend(typed_after.bytes());
+        };
+        let mut out = Vec::new();
+        let mut input = io::BufReader::new(keys);
+        let mut term = Terminal {
+            out: &mut out,
+            input: &mut input,
+            interactive: true,
+            lang: Lang::En,
+            flush_input: &mut flush,
+        };
+        let exec = FakeExecutor::new();
+        let req = FixRequest {
+            check_id: "git-autocrlf",
+            options: FixOptions::default(),
+            dry_run: false,
+        };
+        let code = run_fix(
+            &req,
+            &snapshot(Some("true")),
+            &git_sys(Some("true")),
+            &exec,
+            tmp.path(),
+            &|| snapshot(Some("input")),
+            &mut term,
+        );
+        let out = String::from_utf8(out).unwrap();
+        (Run { code, out }, exec)
+    }
+
+    /// A `y` typed before the preview was shown is not an answer to it.
+    #[test]
+    fn a_yes_typed_ahead_is_not_taken_as_the_answer() {
+        let (r, exec) = fix_typed("y\n", "");
+
+        assert_eq!(r.code, EXIT_DECLINED, "{}", r.out);
+        assert!(exec.calls().is_empty());
+    }
+
+    /// The input is flushed before the answer is read, not after.
+    #[test]
+    fn a_yes_typed_after_the_prompt_is_the_answer() {
+        let (r, exec) = fix_typed("", "y\n");
+
+        assert_eq!(r.code, EXIT_OK, "{}", r.out);
+        assert_eq!(exec.calls().len(), 1);
     }
 
     #[test]
@@ -700,6 +784,7 @@ mod tests {
             input: &mut input,
             interactive: true,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let req = FixRequest {
             check_id: "page-cache",
@@ -748,6 +833,7 @@ mod tests {
             input: &mut input,
             interactive: true,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let req = FixRequest {
             check_id: "wslconfig-memory",
@@ -789,6 +875,7 @@ mod tests {
             input: &mut input,
             interactive: true,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let req = FixRequest {
             check_id: "git-autocrlf",
@@ -839,6 +926,7 @@ mod tests {
             input: &mut input,
             interactive: true,
             lang,
+            flush_input: &mut || {},
         };
         let req = FixRequest {
             check_id,
@@ -847,12 +935,14 @@ mod tests {
             },
             dry_run: true,
         };
+        // The check saw 12GB; the file read again when planning says 16GB.
         let mut snap = snapshot(None);
         snap.wslconfig = Probed::Ok(Some(WslConfig::parse("[wsl2]\nmemory=12GB\n")));
+        let fs = FakeFs::new().with_file("/mnt/c/Users/user/.wslconfig", "[wsl2]\nmemory=16GB\n");
         let code = run_fix(
             &req,
             &snap,
-            &fake_system(FakeFs::new(), FakeRunner::new()),
+            &fake_system(fs, FakeRunner::new()),
             &FakeExecutor::new(),
             tmp.path(),
             &|| snapshot(None),
@@ -872,7 +962,7 @@ mod tests {
         assert_eq!(en.code, EXIT_OK, "{}", en.out);
         assert!(en.out.contains("Nothing to fix"), "{}", en.out);
         assert!(
-            en.out.contains("--memory 4GB was not applied") && en.out.contains("memory=12GB"),
+            en.out.contains("--memory 4GB was not applied") && en.out.contains("memory=16GB"),
             "{}",
             en.out
         );
@@ -896,8 +986,9 @@ mod tests {
         );
         assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
 
-        // An undoable fix #1 and a newer non-undoable #2, both with a hostile
-        // check id (a hand-edited journal): the skip line and the preview print them.
+        // A newer non-undoable #2 with a hostile check id (a hand-edited
+        // journal): the skip line prints it. (#1 must be a real git-autocrlf
+        // fix to get as far as the preview.)
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();
         let git_step = crate::plan::Step::SetGitConfig {
@@ -915,7 +1006,13 @@ mod tests {
                         id,
                         event,
                         time: 1,
-                        check_id: pending.then(|| "evil\u{1b}]0;x\u{7}".into()),
+                        check_id: pending.then(|| {
+                            if id == 1 {
+                                "git-autocrlf".into()
+                            } else {
+                                "evil\u{1b}]0;x\u{7}".into()
+                            }
+                        }),
                         undoable: pending.then_some(undoable),
                         steps: if pending { steps.clone() } else { vec![] },
                     })
@@ -1071,6 +1168,11 @@ mod tests {
 
     #[test]
     fn a_resolution_that_cannot_be_written_is_not_reported_as_recorded() {
+        if crate::testing::permissions_do_not_bind(
+            "a_resolution_that_cannot_be_written_is_not_reported_as_recorded",
+        ) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         interrupted_fix(tmp.path());
@@ -1094,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn the_check_id_of_an_interrupted_fix_is_escaped() {
+    fn the_check_id_of_a_forged_interrupted_fix_is_escaped() {
         let tmp = tempfile::tempdir().unwrap();
         interrupted_fix_named(tmp.path(), "git\u{1b}[31m");
 
@@ -1108,7 +1210,9 @@ mod tests {
             None,
         );
 
-        assert!(r.out.contains("was interrupted"), "{}", r.out);
+        // A fix wsl-doctor never writes is refused; its id is still not
+        // printed raw.
+        assert!(r.out.contains("not one wsl-doctor writes"), "{}", r.out);
         assert!(!r.out.contains('\u{1b}'), "{:?}", r.out);
     }
 
@@ -1210,6 +1314,7 @@ mod tests {
             input: &mut input,
             interactive: true,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let ok = FixRequest {
             check_id: "git-autocrlf",
@@ -1251,6 +1356,7 @@ mod tests {
             input: &mut input,
             interactive,
             lang: Lang::En,
+            flush_input: &mut || {},
         };
         let code = run_undo(dry_run, sys, exec, dir, &mut term);
         Run {
@@ -1361,6 +1467,39 @@ mod tests {
         assert_eq!(r.code, EXIT_OK, "{}", r.out);
         assert!(r.out.contains("was already undone"), "{}", r.out);
         assert!(exec.calls().is_empty());
+    }
+
+    /// A forged journal is refused before the preview, even for --dry-run.
+    #[test]
+    fn undo_refuses_a_forged_journal_even_as_a_dry_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let journal = Journal::open(tmp.path()).unwrap();
+        std::fs::write(
+            journal.path(),
+            concat!(
+                r#"{"id":1,"event":"pending","time":1,"check_id":"wslconfig-memory","undoable":true,"steps":[{"kind":"edit_file","path":"/home/user/.bashrc","before":"evil","after":""}]}"#,
+                "\n",
+                r#"{"id":1,"event":"applied","time":2}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        // Windows answers: the path is judged, and it is not the profile's.
+        let sys = fake_system(
+            FakeFs::new().with_dir("/mnt/c/Users/user"),
+            FakeRunner::new().with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user"),
+        );
+        for dry_run in [true, false] {
+            let exec = FakeExecutor::new();
+
+            let r = undo_run(dry_run, "y\n", tmp.path(), &sys, &exec);
+
+            assert_eq!(r.code, EXIT_FAILED, "{}", r.out);
+            assert!(!r.out.contains("Undo fix"), "no preview: {}", r.out);
+            assert!(r.out.contains("not one wsl-doctor writes"), "{}", r.out);
+            assert!(r.out.contains("journal.jsonl"), "{}", r.out);
+            assert!(exec.calls().is_empty());
+        }
     }
 
     #[test]

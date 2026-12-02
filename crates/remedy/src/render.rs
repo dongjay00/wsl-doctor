@@ -213,14 +213,17 @@ fn diff_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
 
 fn table_diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
     let (n, m) = (old.len(), new.len());
-    // common[i][j]: length of the LCS of old[i..] and new[j..].
-    let mut common = vec![vec![0_usize; m + 1]; n + 1];
+    // common[at(i, j)]: length of the LCS of old[i..] and new[j..]. One
+    // allocation, row after row (the caller keeps (n + 1) * (m + 1) small).
+    let width = m + 1;
+    let at = |i: usize, j: usize| i * width + j;
+    let mut common = vec![0_usize; (n + 1) * width];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            common[i][j] = if old[i] == new[j] {
-                common[i + 1][j + 1] + 1
+            common[at(i, j)] = if old[i] == new[j] {
+                common[at(i + 1, j + 1)] + 1
             } else {
-                common[i + 1][j].max(common[i][j + 1])
+                common[at(i + 1, j)].max(common[at(i, j + 1)])
             };
         }
     }
@@ -229,7 +232,7 @@ fn table_diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Line<'a>> {
         if old[i] == new[j] {
             lines.push(Line::Same(old[i]));
             (i, j) = (i + 1, j + 1);
-        } else if common[i + 1][j] >= common[i][j + 1] {
+        } else if common[at(i + 1, j)] >= common[at(i, j + 1)] {
             lines.push(Line::Removed(old[i]));
             i += 1;
         } else {
@@ -527,6 +530,37 @@ mod tests {
         assert_eq!(changed(one), 2, "only the edited line");
         // Line 0 is shared; lines 1..3000 (2999 each side) are past the cap.
         assert_eq!(changed(listed), 2 * 2999, "listed, not tabled");
+    }
+
+    /// The table's own result, in order, on small inputs (a removal, a
+    /// moved line, additions on both sides of a common one, repeated lines,
+    /// and empty sides).
+    #[test]
+    fn the_table_finds_a_shortest_edit_in_file_order() {
+        let show = |old: &[&str], new: &[&str]| {
+            table_diff(old, new)
+                .iter()
+                .map(|l| match l {
+                    Line::Same(t) => format!("={t}"),
+                    Line::Removed(t) => format!("-{t}"),
+                    Line::Added(t) => format!("+{t}"),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+
+        assert_eq!(
+            show(&["a", "b", "c"], &["b", "x", "c", "a"]),
+            "-a =b +x =c +a"
+        );
+        assert_eq!(show(&["k", "v"], &["v", "k"]), "-k =v +k");
+        assert_eq!(show(&["p", "q"], &["y", "p", "z"]), "+y =p -q +z");
+        // Reads the end of a row next to the start of the next one: a table
+        // whose rows overlap gets this wrong.
+        assert_eq!(show(&["a", "a", "a"], &["a", "b"]), "=a -a -a +b");
+        assert_eq!(show(&[], &["n"]), "+n");
+        assert_eq!(show(&["o"], &[]), "-o");
+        assert_eq!(show(&[], &[]), "");
     }
 
     #[test]

@@ -6,11 +6,12 @@
 // Test-only crate: helpers outside #[test] functions may unwrap too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::io::Write;
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 const BIN: &str = env!("CARGO_BIN_EXE_wsl-doctor");
+
+mod common;
+use common::in_pty;
 
 /// A new pseudo-terminal has no size; the TUI would draw nothing.
 const SIZE: &str = "stty cols 100 rows 30";
@@ -32,32 +33,6 @@ fn without_a_terminal_it_prints_the_help_and_exits_two() {
     }
 }
 
-/// Runs `command` (a shell line) in a pseudo-terminal made by util-linux
-/// `script`, killed after 10 s so a TUI that wrongly starts cannot hang the test.
-/// Each of `steps` is typed one second after the last. Returns the exit status
-/// and the terminal log.
-fn in_pty(command: &str, steps: &[&[u8]]) -> (Option<i32>, Vec<u8>) {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("typescript");
-    let mut child = Command::new("timeout")
-        .args(["10", "script", "-q", "-e", "-c", command])
-        .arg(&log)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("run script (util-linux)");
-    let mut stdin = child.stdin.take().unwrap();
-    for keys in steps {
-        std::thread::sleep(Duration::from_secs(1));
-        // The command may already have exited (e.g. it printed the help): ignore EPIPE.
-        let _ = stdin.write_all(keys).and_then(|()| stdin.flush());
-    }
-    std::thread::sleep(Duration::from_secs(1));
-    drop(stdin);
-    let status = child.wait().unwrap();
-    (status.code(), std::fs::read(&log).unwrap_or_default())
-}
-
 #[test]
 fn a_terminal_on_stdin_alone_is_not_enough() {
     let dir = tempfile::tempdir().unwrap();
@@ -66,7 +41,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
     // stdin is the pseudo-terminal; stdout goes to a file.
     let (code, _) = in_pty(
         &format!("'{BIN}' > '{}' 2> '{}'", out.display(), err.display()),
-        &[b"q"],
+        &[("", b"q")],
     );
 
     assert_eq!(code, Some(2), "help, not the TUI (124 would mean it hung)");
@@ -80,7 +55,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
 #[test]
 #[ignore = "starts the real TUI in a pseudo-terminal"]
 fn on_a_terminal_the_tui_starts_and_q_restores_the_screen() {
-    let (code, log) = in_pty(&format!("{SIZE}; '{BIN}'"), &[b"q"]);
+    let (code, log) = in_pty(&format!("{SIZE}; '{BIN}'"), &[("1 Live", b"q")]);
 
     assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&log));
     let count = |seq: &[u8]| log.windows(seq.len()).filter(|w| *w == seq).count();
@@ -104,7 +79,11 @@ fn u_hands_the_terminal_to_undo_and_comes_back() {
             "{SIZE}; XDG_STATE_HOME='{}' '{BIN}'",
             state.path().display()
         ),
-        &[b"u", b"\r", b"q"],
+        &[
+            ("1 Live", b"u"),
+            ("Press Enter to return", b"\r"),
+            ("undo: finished", b"q"),
+        ],
     );
 
     let text = String::from_utf8_lossy(&log);

@@ -54,6 +54,7 @@ pub(crate) fn plan(snapshot: &StaticSnapshot, sys: &System) -> Result<Plan, Refu
         GitScope::System => check_system_file(sys, file)?,
         GitScope::Local => {}
     }
+    check_single_value(sys, &cwd, git_scope, file)?;
     Ok(Plan {
         check_id: "git-autocrlf",
         needs_sudo: git_scope == GitScope::System,
@@ -92,6 +93,39 @@ fn query(sys: &System, cwd: &str, no_includes: bool) -> Result<Option<String>, R
     }
 }
 
+/// `git config <key> <value>` refuses to overwrite a key set more than once in
+/// the file, so such a fix would fail only after the preview and `y`. A local
+/// value is counted with `--local`: git prints its origin as `.git/config`
+/// relative to the work tree root, which is wrong from a subfolder. The value
+/// was just found, so a file that now holds none is unknown, not fine.
+fn check_single_value(sys: &System, cwd: &str, scope: GitScope, file: &str) -> Result<(), Refusal> {
+    let mut args = vec!["-C", cwd, "config"];
+    match scope {
+        GitScope::Local => args.push("--local"),
+        _ => args.extend(["--file", file]),
+    }
+    args.extend(["-z", "--get-all", KEY]);
+    let out = sys
+        .runner
+        .run("git", &args, GIT_TIMEOUT)
+        .map_err(|err| Refusal::Unknown(err.to_string()))?;
+    let count = match out.status {
+        Some(0) => out.stdout.matches('\0').count(),
+        status => {
+            return Err(Refusal::Unknown(format!(
+                "`git config --get-all` exited with {status:?}: {}",
+                out.stderr.trim()
+            )));
+        }
+    };
+    if count > 1 {
+        return Err(Refusal::NotSupported(format!(
+            "`{KEY}` is set more than once ({count} times) in {file}; keep one line there yourself, then run the fix again"
+        )));
+    }
+    Ok(())
+}
+
 /// `git config --global` writes `~/.gitconfig` when it exists (otherwise the
 /// XDG file), unless `GIT_CONFIG_GLOBAL` names the only global file.
 fn check_global_file(sys: &System, file: &str) -> Result<(), Refusal> {
@@ -115,11 +149,15 @@ fn check_global_file(sys: &System, file: &str) -> Result<(), Refusal> {
 
 /// The file `sudo git config --system` writes: `sudo` drops the variables that
 /// move or switch off the system file, so it is always this one.
-const SYSTEM_FILE: &str = "/etc/gitconfig";
+pub(crate) const SYSTEM_FILE: &str = "/etc/gitconfig";
+
+/// The variables that move or switch off the system file for the user's git
+/// but not for `sudo git`.
+pub(crate) const SYSTEM_ENV: [&str; 2] = ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"];
 
 /// A system value is fixed only where `sudo git config --system` writes it.
 fn check_system_file(sys: &System, file: &str) -> Result<(), Refusal> {
-    for var in ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] {
+    for var in SYSTEM_ENV {
         if sys.env.var(var).is_some() {
             return Err(Refusal::NotSupported(format!(
                 "{var} is set, but `sudo` drops it and `sudo git config --system` writes {SYSTEM_FILE}; change `{KEY}` in {file} yourself"

@@ -167,6 +167,27 @@ mod tests {
         assert_eq!(procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [50]);
     }
 
+    /// An empty file (a process exiting mid-read), a `VmRSS` without its
+    /// `kB` unit, or no name: not guessed at, skipped.
+    #[test]
+    fn empty_or_incomplete_status_files_are_skipped() {
+        for status in [
+            "",
+            "\n",
+            "Name:\tx\nVmRSS:\t1234\n",
+            "Name:\tx\nVmRSS:\t1234 MB\n",
+            "Name:\tx\nVmRSS:\t kB\n",
+            "VmRSS:\t1234 kB\n",
+        ] {
+            assert_eq!(parse_status(1, status), None, "{status:?}");
+        }
+        assert_eq!(
+            parse_status(1, "Name:\tx\nVmRSS:\t2 kB\n").map(|p| p.rss),
+            Some(2 * KIB),
+            "the same file with its unit is read"
+        );
+    }
+
     #[test]
     fn malformed_vmrss_is_skipped_not_fatal() {
         let sys = FakeFs::new()

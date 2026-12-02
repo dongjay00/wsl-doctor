@@ -1,6 +1,6 @@
 [package]
 name = "wsl-doctor"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,6 +12,8 @@ cockpit = { path = "../cockpit" }
 doctor = { path = "../doctor" }
 probe = { path = "../probe" }
 remedy = { path = "../remedy" }
+# tcflush before each [y/N] (already in Cargo.lock via crossterm).
+rustix = { version = "1.1", features = ["termios"] }
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 # Spec: cockpit — V1
 
 Module id: `cockpit` (see `spec/capability-map.md`)
-Status: approved (2026-11-30)
+Status: approved (2026-11-30); 0.2.0 보강 반영(`spec/SPEC-hardening.md`, 2026-12-02)
 Depends on: `probe`, `doctor`, `remedy`
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 
@@ -107,7 +107,8 @@ pub fn summary_line(report: &Report, lang: Lang) -> String;
 ## Testing Strategy
 - **`app.rs`:** 키·tick·진단 이벤트별 상태 전이와 `Effect`를 단위 테스트(탭 전환, 선택 경계, `f`가 켜지는/꺼지는 조건 전부, 진단 중 `r` 무시, 오래된 세대 결과 버림, 종료 키).
 - **`view/`:** ratatui `TestBackend` + `insta` 스냅샷 — Live(정상, 일부 Unavailable, 첫 tick CPU `—`, swap 없음), Doctor(진단 전, 결과 5종 섞임, Unknown 선택, 진단 중), 작은 터미널, en/ko 각각. 제어 문자가 든 프로세스 이름이 이스케이프되는지.
-- **`runtime.rs`:** fake `Screen` + 가짜 수정 클로저로 일시 정지 순서(suspend → 흐름 → Enter 대기 → resume → StartDoctor)와, 흐름이 오류를 내도 resume이 불리는지 확인. Live 갱신이 FakeRunner를 0회 부르는지.
+- **`runtime.rs`:** fake `Screen` + 가짜 수정 클로저로 일시 정지 순서(suspend → 흐름 → Enter 대기 → resume → StartDoctor)와, 흐름이 오류를 내도 resume이 불리는지 확인. Live 갱신이 FakeRunner를 0회 부르는지. (0.2) 답 없이 끝난 진단 스레드는 오류로 끝남, 메모리 입력 읽기 실패는 취소, resume 실패는 그 오류로 루프 종료, 밀린 tick은 몰아 내지 않음(`TerminalEvents::wait`).
+- (0.2) **pty 테스트(`#[ignore]`, CI에서 실행):** 키마다 화면에 표지가 나올 때까지 기다린 뒤 입력하고(상한 있음), 끝은 종료를 기다린다 — 고정 대기 없음.
 - **실제 시스템(`#[ignore]`):** 없음 — TUI는 사람이 확인한다(Checkpoint).
 - 기본 `cargo test`는 실제 터미널·`/proc`·Windows·sudo를 건드리지 않는다.
 

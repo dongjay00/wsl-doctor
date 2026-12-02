@@ -135,22 +135,33 @@ fn fill(template: &str, finding: &Finding) -> String {
 /// Makes system-sourced text safe for a terminal: newlines, tabs and other
 /// control characters (C0, DEL, C1) become visible escapes such as `\n` or
 /// `\x1b`, so they cannot move the cursor, start an escape sequence, or break
-/// the one-line layout.
+/// the one-line layout. Bidi controls and zero-width characters become
+/// `\u{...}`, so text cannot read differently from what it is. A BOM is kept
+/// as the first character, where callers handle it.
 pub fn escape_control(text: &str) -> Cow<'_, str> {
-    if !text.chars().any(char::is_control) {
+    let needs_escape = |(i, c): (usize, char)| c.is_control() || is_invisible(i, c);
+    if !text.char_indices().any(needs_escape) {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len() + 8);
-    for c in text.chars() {
+    for (i, c) in text.char_indices() {
         match c {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if c.is_control() => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c if is_invisible(i, c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
             c => out.push(c),
         }
     }
     Cow::Owned(out)
+}
+
+/// Bidi embedding/override/isolate controls, zero-width characters and marks,
+/// and a BOM anywhere but at byte `0`.
+fn is_invisible(i: usize, c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}'..='\u{200f}')
+        || (c == '\u{feff}' && i > 0)
 }
 
 fn unknown_text(reason: &str, lang: Lang) -> String {
@@ -197,6 +208,30 @@ mod tests {
         let value = EvidenceValue::Text("a\x1b]0;x\x07\nb\tc\rd\u{7f}\u{9b}".into());
 
         assert_eq!(format_value(&value), r"a\x1b]0;x\x07\nb\tc\rd\x7f\x9b");
+    }
+
+    /// Bidi controls can make text read differently from what it is (e.g. a
+    /// path shown reversed); zero-width ones hide characters. A BOM is kept
+    /// only as the first character, where the callers handle it.
+    #[test]
+    fn bidi_and_zero_width_characters_are_shown_escaped() {
+        assert_eq!(
+            escape_control("a\u{202e}b\u{202a}\u{2066}\u{2069}c"),
+            r"a\u{202e}b\u{202a}\u{2066}\u{2069}c"
+        );
+        assert_eq!(
+            escape_control("x\u{200b}\u{200f}\u{feff}y"),
+            r"x\u{200b}\u{200f}\u{feff}y"
+        );
+        assert_eq!(escape_control("\u{feff}[wsl2]"), "\u{feff}[wsl2]");
+        // Only byte 0 is the start: right after one character it is escaped.
+        assert_eq!(escape_control("a\u{feff}b"), r"a\u{feff}b");
+        assert_eq!(escape_control("\u{feff}\u{feff}"), "\u{feff}\\u{feff}");
+        // Neighbours of the escaped ranges are left alone.
+        assert_eq!(
+            escape_control("\u{2029}\u{202f}\u{2065}\u{206a}\u{2010}"),
+            "\u{2029}\u{202f}\u{2065}\u{206a}\u{2010}"
+        );
     }
 
     #[test]

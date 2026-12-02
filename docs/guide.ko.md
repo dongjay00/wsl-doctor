@@ -137,10 +137,10 @@ wslconfig-memory 수정 내용:
 
 참고:
 
-- **`--memory`** 는 `MB`나 `GB`가 붙은 양의 정수입니다(`8GB`, `512MB`). 문제가 한도 없음뿐이면 꼭 필요합니다. 회수가 꺼져 있는 경우 `--memory`를 주면 같은 편집에서 함께 적용됩니다. `wslconfig-memory`에 고칠 것이 없으면 `--memory`는 적용하지 않고 현재 한도를 알려 줍니다. 바꾸려면 `.wslconfig`를 직접 편집하세요.
+- **`--memory`** 는 `MB`나 `GB`가 붙은 정수이고, `1MB`부터 `1048576MB`(`1024GB`)까지 받습니다(`8GB`, `512MB`). 문제가 한도 없음뿐이면 꼭 필요합니다. 회수가 꺼져 있는 경우 `--memory`를 주면 같은 편집에서 함께 적용됩니다. `wslconfig-memory`에 고칠 것이 없으면 `--memory`는 적용하지 않고 현재 한도를 알려 줍니다. 바꾸려면 `.wslconfig`를 직접 편집하세요.
 - **지금 있는 문제만 고칩니다.** 점검이 이제 OK면 고칠 것이 없다고 알립니다. 확인 불가 결과, `mnt-c-repo`, `vhdx-bloat`는 이유와 함께 거부합니다.
 - **계획 직전에 파일을 다시 읽습니다.** 진단 뒤에 `.wslconfig`를 고쳤다면(예: `memory`를 직접 넣음) 지금 파일 기준으로 계획하고, 사용자가 넣은 값을 덮어쓰지 않습니다.
-- **git-autocrlf를 거부하는 경우**(직접 고칠 파일 경로를 알려 줌): `git config`가 값이 있는 파일과 다른 파일에 쓰게 되는 경우입니다. `[include]`로 불러온 파일, `~/.gitconfig`가 있는데 값이 `~/.config/git/config`에 있는 경우, system 값이 `/etc/gitconfig` 밖에 있거나 `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 설정된 경우(`sudo`가 이 변수를 넘기지 않음)입니다.
+- **git-autocrlf를 거부하는 경우**(직접 고칠 파일 경로를 알려 줌): `git config`가 값이 있는 파일과 다른 파일에 쓰게 되는 경우입니다. `[include]`로 불러온 파일, `~/.gitconfig`가 있는데 값이 `~/.config/git/config`에 있는 경우, system 값이 `/etc/gitconfig` 밖에 있거나 `GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM`이 설정된 경우(`sudo`가 이 변수를 넘기지 않음)입니다. 그 파일에 `core.autocrlf`가 두 번 이상 있어도 거부합니다. git이 덮어쓰기를 거부해서 `y`를 누른 뒤에야 실패하기 때문입니다. 한 줄만 남기고 다시 실행하세요.
 - **적용 뒤 다시 진단합니다.** 그 진단이 판단하지 못하면(예: Windows 호출 멈춤) `적용했지만 … 다시 확인하지 못했습니다(이유)`라고 알리고 종료 코드 `0`으로 끝납니다. 나중에 `wsl-doctor check`로 확인하세요.
 
 ## 되돌리기
@@ -152,16 +152,23 @@ wsl-doctor undo --dry-run   # 무엇이 되돌려질지만 보기
 
 - `undo`는 아직 되돌리지 않은 가장 최근 수정 하나를 되돌립니다. 되돌릴 수 없는 수정(`page-cache`)은 알리고 건너뜁니다.
 - 현재 상태가 수정이 쓴 그대로일 때만 되돌립니다. 그 뒤에 값이나 파일을 바꿨다면 멈추고 아무것도 바꾸지 않습니다.
+- 무엇을 보여 주기 전에 저널에서 읽은 모든 단계를 확인합니다. wsl-doctor가 쓰는 단계(`core.autocrlf`를 `true`에서 `input`으로, 또는 지금 Windows 프로필의 `.wslconfig`)가 아니면 `--dry-run`이어도 거부하고 저널 경로를 알려 줍니다. [안전장치](#안전장치) 참고.
+- system 범위 `git-autocrlf`를 되돌릴 때는 `/etc/gitconfig`에서 값을 읽고, 계획할 때처럼 `GIT_CONFIG_SYSTEM`이나 `GIT_CONFIG_NOSYSTEM`이 있으면 거부합니다.
 - 이전 undo가 되돌리기는 했지만 기록을 못 했다면, 다음 `undo`는 이미 원래대로인 것을 확인하고 아무것도 실행하지 않은 채 기록만 합니다.
 
 ## 안전장치
 
 - **터미널과 명시적인 `y`(또는 `yes`) 없이는 아무것도 바꾸지 않습니다.** `--yes`는 없습니다. `--dry-run`은 절대 바꾸지 않습니다.
+- **보이는 것에 답합니다.** `fix`와 `undo`는 입력과 출력이 모두 터미널일 때만 묻습니다. 그래서 미리보기가 파이프나 파일로 빠져 안 보이는 채로 답하는 일이 없습니다. 질문이 나오기 전에(예: 진단하는 동안) 친 키는 버리고, `[y/N]`이 나온 뒤에 친 것만 답으로 봅니다.
 - **백업이 먼저입니다.** 바꾸기 전에 이전 상태를 저널에 기록합니다. 기록에 실패하면 아무것도 바꾸지 않습니다.
 - **바꾸기 직전에 확인합니다.** 적용 직전과 되돌리기 직전에 현재 상태를 계획과 비교하고, 그 사이에 바뀐 것이 있으면 멈춥니다.
-- **파일은 원자적으로 교체합니다.** 같은 폴더의 임시 파일에 쓴 뒤 이름을 바꿉니다.
+- **저널을 믿지 않습니다.** 저널을 고칠 수 있는 사람이 `undo`로 아무 파일이나 쓰거나 `sudo`로 아무 git 설정이나 바꾸게 할 수 없도록, 되돌리거나 끊긴 수정을 판정하기 전에 기록된 단계가 모두 wsl-doctor가 쓰는 것인지 확인합니다. `core.autocrlf`를 `true`에서 `input`으로(local이면 절대 경로의 저장소), 또는 지금 Windows 프로필의 `.wslconfig`(경로는 wsl-doctor가 직접 계산)만 받습니다. 수정마다 그 수정이 쓰는 모양(git 단계 하나, `.wslconfig` 단계 하나, 캐시 비우기 하나)이어야 하고, 한 번호로 두 번 기록된 수정도 거부합니다.
+- **상태 폴더는 내 것이어야 합니다.** 심볼릭 링크이거나, 다른 사용자 소유이거나, 다른 사람이 쓸 수 있으면 거부하고 아무것도 읽거나 쓰지 않습니다. 저널은 일반 파일이어야 하고 링크를 따라가 열지 않습니다.
+- **파일은 원자적으로 교체합니다.** 같은 폴더에 새 비공개 임시 파일을 만들어(이미 있는 파일이나 링크는 쓰지 않음) 쓴 뒤 이름을 바꿉니다. 기존 파일을 바꿀 때는 원래 권한을 그대로 둡니다.
 - **셸을 쓰지 않습니다.** 명령은 인자 목록으로 실행합니다.
-- **Windows는 건드리지 않습니다.** `wsl --shutdown`을 실행하지 않고, 가상 디스크를 건드리지 않고, Windows 관리자 권한이 필요 없습니다.
+- **Windows는 건드리지 않습니다.** `wsl --shutdown`을 실행하지 않고, 가상 디스크를 건드리지 않고, Windows 관리자 권한이 필요 없습니다. `cmd.exe`는 `/d`로 실행해서 사용자의 AutoRun 명령이 먼저 돌지 않습니다.
+
+이 확인으로 막지 못하는 것: 이미 나로서 파일을 쓸 수 있는 사람은 모양이 맞는 단계를 저널에 꾸며 넣을 수 있습니다(예: 내 다른 저장소의 `core.autocrlf`, 또는 그 사람이 정한 `.wslconfig` 내용). 이런 단계도 `undo`가 미리보기로 보여 주고 `y`를 받은 뒤에만 실행하니, 미리보기를 꼭 읽으세요. 상태 폴더 자체만 확인하고, 그 위 폴더들은 확인하지 않습니다.
 
 ## 언어
 
@@ -196,6 +203,14 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 
 **"cannot write the journal" / "could not record it"(기록하지 못함).** 상태 폴더에 쓸 수 없습니다. 메시지에 시스템에 실제로 무슨 일이 있었는지가 나옵니다(예: "fix #1 was applied, but the journal could not record it" — 이런 오류 메시지는 영어로만 나옵니다). 다음 `fix`나 `undo`가 그 수정을 다시 판정합니다.
 
+**"… is not safe to use: …; nothing was changed"(안전하지 않음).** 상태 폴더나 저널이 [안전장치](#안전장치)의 확인을 통과하지 못했습니다. 링크이거나, 다른 소유자이거나, 다른 사람이 쓸 수 있거나, 일반 파일이 아닌 경우입니다. 흔한 원인은 `sudo -E wsl-doctor …`(root가 내 `HOME`으로 실행)이나, `XDG_STATE_HOME`이 Windows 드라이브를 가리키는 경우(기본 설정에서 `/mnt/c`는 모두 `0777`로 보임)입니다. wsl-doctor를 내 계정으로, 상태 폴더는 Linux 파일 시스템에 두고 실행하세요.
+
+**"cannot check fix #N right now: the Windows profile is unknown …"(지금은 확인할 수 없음).** `wslconfig-memory` 수정을 되돌리거나 끊긴 수정을 판정할 때는 파일 경로를 Windows 프로필과 맞춰 보는데, 이때 Windows의 응답이 필요합니다. interop이 멈춰 있으면 확인할 수 없어 아무것도 실행하지 않았습니다. 저널이 조작됐다는 뜻은 아닙니다. 잠시 뒤 다시 실행하세요.
+
+**"fix #N in the journal is not one wsl-doctor writes"(wsl-doctor가 쓰지 않는 수정).** 저널의 단계가 wsl-doctor가 썼을 리 없는 내용입니다([안전장치](#안전장치) 참고). 아무것도 실행하지 않았습니다. 알려 준 경로의 저널을 확인하세요. 직접 고친 적이 없다면 다른 누군가가 고쳤을 수 있습니다.
+
+**"아무것도 바꾸지 않았습니다: 확인을 받으려면 터미널이 필요합니다".** 입력이나 출력이 터미널이 아닙니다(예: `wsl-doctor fix … | tee log`). 직접 실행하세요. 계획만 보려면 어디서든 `--dry-run`을 쓰면 됩니다.
+
 **"Cannot fix git-autocrlf: … change it in <파일> yourself".** 값이 `git config`가 쓰지 않는 파일에 있습니다([문제 고치기](#문제-고치기) 참고). 알려 준 파일에서 `autocrlf = true`를 `autocrlf = input`으로 직접 바꾸세요.
 
 **UI가 안 뜨고 도움말이 나와요.** 입력이나 출력이 터미널이 아닙니다. 파이프 없이 터미널 창에서 직접 실행하세요. 진짜 터미널이 없는 도구 안에서는 `wsl-doctor check`를 쓰세요.
@@ -206,7 +221,7 @@ LANG=ko_KR.UTF-8 wsl-doctor          # 한국어 UI
 
 | 경로 | 내용 |
 |---|---|
-| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (기본 `~/.local/state/wsl-doctor/journal.jsonl`) | 저널: 이벤트마다 한 줄(백업이 담긴 `pending` → `applied`/`failed` → `undone`). 폴더 `0700`, 파일 `0600`. 처음 실제로 `fix`할 때 만들어지며, `check`, `--dry-run`, 되돌릴 것이 없는 `undo`는 만들지 않습니다 |
+| `$XDG_STATE_HOME/wsl-doctor/journal.jsonl` (기본 `~/.local/state/wsl-doctor/journal.jsonl`) | 저널: 이벤트마다 한 줄(백업이 담긴 `pending` → `applied`/`failed` → `undone`). 폴더 `0700`, 파일 `0600`. 처음 실제로 `fix`할 때 만들어지며, `check`, `--dry-run`, 되돌릴 것이 없는 `undo`는 만들지 않습니다. 상대 경로인 `XDG_STATE_HOME`이나 `HOME`은 무시합니다 |
 | Windows 프로필의 `.wslconfig` | `fix wslconfig-memory`에서 `y`로 답했을 때만 바뀌거나 새로 만들어집니다 |
 
 진단은 `/proc`, `statvfs`, `git config`, `.wslconfig`를 읽고, 배포판 디스크 파일은 PowerShell로 Windows에 묻습니다. 아무것도 바꾸지 않습니다.

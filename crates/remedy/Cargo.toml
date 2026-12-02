@@ -1,6 +1,6 @@
 [package]
 name = "remedy"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -16,6 +16,8 @@ probe = { path = "../probe" }
 thiserror.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# No-follow opens and the euid check (already in Cargo.lock via crossterm).
+rustix = { version = "1.1", features = ["fs", "process"] }
 
 [dev-dependencies]
 insta = "1.49"

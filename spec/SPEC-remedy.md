@@ -1,7 +1,7 @@
 # Spec: remedy — V1
 
 Module id: `remedy` (see `spec/capability-map.md`)
-Status: approved (2026-11-27)
+Status: approved (2026-11-27); 0.2.0 보강 반영(`spec/SPEC-hardening.md`, 2026-12-02)
 Depends on: `probe`, `doctor` (with `spec/SPEC-doctor-fix-kinds.md` applied)
 Inherits: Tech Stack, Project Structure, Commands, Code Style, Testing Strategy, Boundaries from the capability map.
 
@@ -36,10 +36,11 @@ doctor가 찾은 문제 중 **WSL 안에서 안전하게 고칠 수 있는 것**
 `git-autocrlf`는 값이 있는 파일이 그 범위에서 git이 쓰는 파일일 때만 고친다(`/review` O5, 2026-12-01 사용자 결정: 거부). 아니면 그 파일 경로와 함께 거부한다(`NotSupported`, 종료 코드 2):
 - 값이 `[include]`로 불러온 파일에서 온다 — `--show-scope --show-origin --get`과 같은 질의에 `--no-includes`를 붙인 결과가 다르다.
 - `global`인데 `~/.gitconfig`가 있고 값은 다른 파일(예: `~/.config/git/config`)에 있다 — `git config --global`은 `~/.gitconfig`에 쓴다. `GIT_CONFIG_GLOBAL`이 있으면 git은 그 파일만 읽고 쓰므로 이 검사를 하지 않는다. `HOME`이 없으면 거부한다.
-- `system`인데 `GIT_CONFIG_SYSTEM`이나 `GIT_CONFIG_NOSYSTEM`이 설정돼 있거나, 값이 있는 파일이 `/etc/gitconfig`가 아니다 — 수정은 `sudo git config --system`으로 쓰는데, `sudo`는 이 환경 변수를 넘기지 않아 `/etc/gitconfig`에 쓴다(2026-12-01 사용자 결정: 거부). sudo가 다른 git(예: 소스 설치)을 써서 system 파일 위치가 다른 경우는 확인하지 못한다 — 알려진 한계.
+- `system`인데 `GIT_CONFIG_SYSTEM`이나 `GIT_CONFIG_NOSYSTEM`이 설정돼 있거나, 값이 있는 파일이 `/etc/gitconfig`가 아니다 — 수정은 `sudo git config --system`으로 쓰는데, `sudo`는 이 환경 변수를 넘기지 않아 `/etc/gitconfig`에 쓴다(2026-12-01 사용자 결정: 거부). sudo가 다른 git(예: 소스 설치)을 써서 system 파일 위치가 다른 경우는 확인하지 못한다 — 알려진 한계. (0.2) `sudo git -C / config --system …`으로 실행해 root의 git이 현재 폴더의 저장소를 보지 않는다. 되돌리기·끊긴 수정 판정 때도 같은 환경 변수 확인을 하고(`GitSystemEnv`로 거부), 값은 `git config --file /etc/gitconfig --get`으로 읽는다.
+- (0.2) 값이 있는 파일에 `core.autocrlf`가 둘 이상이면(`git -C <cwd> config --file <그 파일> -z --get-all`, local은 `--local`; 다시 읽지 못하면 `Unknown`) 미리보기 전에 파일 경로·횟수와 함께 거부한다. `git config <key> <value>`가 덮어쓰기를 거부해 `y` 뒤에 실패하기 때문이다.
 그렇지 않으면 `undo`가 원래 없던 값을 `~/.gitconfig`·`/etc/gitconfig`에 남기거나, include가 이겨 수정이 먹지 않는다.
 
-- `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 양의 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`), 쓸 때는 단위를 대문자로 맞춘다(`8gb` → `8GB`). 0이나 그 밖의 값은 거부한다.
+- `--memory` 없이 `no-memory-limit`을 고치려 하면 아무것도 바꾸지 않고 사용법을 안내한다. 값 형식은 양의 정수 + `MB`/`GB`(대소문자 무시, 예: `8GB`), 쓸 때는 단위를 대문자로 맞춘다(`8gb` → `8GB`). 0이나 그 밖의 값은 거부한다. (0.2) 범위는 1MB 이상 1TB(1048576MB) 이하. `--memory`가 적용되지 않았다는 안내의 현재 한도는 다시 읽은 파일에서 가져온다.
 - `.wslconfig`를 바꾼 뒤에는 "Windows에서 `wsl --shutdown`을 실행해야 적용된다"고 안내한다. **직접 실행하지 않는다.**
 - `page-cache`를 비운 뒤에는 "reclaim이 꺼져 있는 한 캐시는 다시 늘어난다 — `wsl-doctor fix wslconfig-memory`"를 안내한다.
 - 해당 점검이 지금 고칠 상태가 아니면(예: 이미 Ok, Unknown) 아무것도 바꾸지 않고 그 이유를 말한다. Unknown이면 판단 근거가 없으므로 고치지 않는다.
@@ -52,7 +53,7 @@ wsl-doctor fix wslconfig-memory --memory 8GB  # 메모리 상한 지정
 wsl-doctor undo                               # 마지막 수정의 미리보기 → 확인 → 되돌리기
 wsl-doctor undo --dry-run
 ```
-- **확인은 항상 터미널에서 받는다.** stdin이 터미널이 아니면 적용을 거부한다(`--dry-run`은 허용). V1에는 `--yes`가 없다.
+- **확인은 항상 터미널에서 받는다.** stdin이 터미널이 아니면 적용을 거부한다(`--dry-run`은 허용). V1에는 `--yes`가 없다. (0.2) stdin **과 stdout**이 모두 터미널이어야 묻는다(미리보기를 보고 답하게). `[y/N]`을 쓰기 직전에 터미널 입력 버퍼를 비운다(`tcflush`, 바이너리의 `Terminal.flush_input` 훅) — 미리 쳐 둔 키는 답이 아니다.
 - 확인 프롬프트의 기본값은 No: `Apply? [y/N]`. `y`/`yes`(대소문자 무시)만 승인.
 - 종료 코드: `0` 적용·되돌리기 성공 또는 고칠 것 없음, `1` 사용자가 거절, `2` 실패(적용 실패, 확인 불가, 터미널 아님, 잘못된 인자). 적용 후 다시 진단했는데 아직 고쳐지지 않았으면 `2`. 다시 진단한 결과가 Unknown이면(예: Windows 호출 멈춤) "적용했지만 다시 확인하지 못함(이유)"을 알리고 `0` — 적용은 끝났고, 확인만 못 했다.
 
@@ -79,9 +80,11 @@ pub fn plan(check_id: &str, snapshot: &probe::StaticSnapshot, sys: &probe::Syste
     -> Result<Plan, Refusal>;
 // sys: 적용·되돌리기 직전에 현재 상태가 Step의 이전 상태와 같은지 다시 읽는 데만 쓴다(읽기 전용).
 pub fn apply(plan: &Plan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<Applied, RemedyError>;
-// UndoPlan { id, check_id, steps: 원래 Step들(되돌리기는 각 Step의 반대 동작), skipped: 건너뛴 되돌릴 수 없는 기록 }
+// UndoPlan: 검증된 Step들(되돌리기는 각 Step의 반대 동작)과 건너뛴 되돌릴 수 없는 기록. (0.2) 필드는 crate 밖에서
+// 읽기만 한다(id(), check_id(), steps(), skipped()) — plan_undo만 만들 수 있어 undo는 검증된 step만 실행한다.
 // 되돌릴 것이 없으면 RemedyError::NothingToUndo, pending이면 Pending, 저널이 깨졌으면 CorruptJournal (Task 4)
-pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError>;
+// (0.2) sys: 파일 step의 경로를 지금 Windows 프로필로 확인. V1이 쓰지 않는 step이면 UntrustedJournal
+pub fn plan_undo(journal: &Journal, sys: &probe::System) -> Result<UndoPlan, RemedyError>;
 pub fn undo(plan: &UndoPlan, sys: &probe::System, exec: &dyn Executor, journal: &Journal) -> Result<Undone, RemedyError>;
 pub enum Undone { Reverted, AlreadyReverted } // AlreadyReverted: 모든 step이 이미 바꾸기 전 상태라 실행 없이 기록만
 // 끊긴(pending) 수정의 판정. 없으면 None. 판정할 수 없으면 RemedyError::Unresolved (리뷰 R1)
@@ -92,6 +95,8 @@ pub fn resolve(resolution: &Resolution, sys: &probe::System, journal: &Journal) 
 /// 시스템을 바꾸는 모든 동작. 실제 구현과 테스트용 fake.
 pub trait Executor {
     fn write_file_atomic(&self, path: &Path, contents: &str) -> io::Result<()>; // 같은 폴더 임시 파일 + rename
+    // (0.2) 임시 파일 `.<name>.wsl-doctor-<pid>-<n>.tmp`를 create_new + O_NOFOLLOW + 0600으로 새로 만든다(이름이
+    // 있으면 최대 8번 다음 이름). 바꾸는 파일이 이미 있으면 그 권한을 유지한다.
     fn remove_file(&self, path: &Path) -> io::Result<()>;
     fn run_interactive(&self, program: &str, args: &[&str]) -> io::Result<ExitStatus>; // 터미널 상속(sudo 프롬프트용)
 }
@@ -101,7 +106,9 @@ pub trait Executor {
 - 셸을 거치지 않는다. 모든 명령은 인자 배열로 실행하고, 사용자·시스템에서 온 값을 셸 문자열에 넣지 않는다.
 
 ## Journal (기록과 되돌리기)
-- 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`). 디렉터리는 0700, `journal.jsonl`은 0600(steps에 `.wslconfig` 내용이 들어갈 수 있어서 — Checkpoint A 후 결정, 기존 파일도 다음 기록 때 0600으로 바꾼다).
+- 위치: `$XDG_STATE_HOME/wsl-doctor/`(없으면 `~/.local/state/wsl-doctor/`). (0.2) 상대 경로인 `XDG_STATE_HOME`·`HOME`은 무시한다.
+- (0.2) 상태 폴더는 `O_PATH|O_DIRECTORY|O_NOFOLLOW`로 열어 그 fd를 `fstat`으로 확인한다: 링크, 디렉터리 아님, 다른 소유자(euid 기준), 그룹·기타 쓰기 권한이면 `UnsafeState`로 거부하고 아무것도 읽거나 쓰지 않는다. 저널은 그 fd에서 `openat`(`O_NOFOLLOW|O_NONBLOCK`)으로 열고 일반 파일만 받는다(FIFO·폴더 거부). 상위 폴더는 확인하지 않는다 — 알려진 한계.
+- (0.2) **저널을 믿지 않는다.** `plan_undo`·`plan_resolve`는 저널에서 꺼낸 모든 step을 V1 수정이 만들 수 있는 것인지 확인한다(`validate.rs`): `SetGitConfig`는 `core.autocrlf`, `from`이 대소문자 무시 `true`, `to`가 `input`, local이면 절대 경로 `repo`(다른 범위는 `repo` 없음). `EditFile`은 지금 계산한 Windows 프로필의 `.wslconfig`(프로필을 모르면 거부)이고, 이후에는 저널의 표기 대신 계산한 경로를 쓴다. 같은 id의 `pending`이 둘 이상이어도 거부한다. (리뷰) 수정마다 모양도 고정한다: `git-autocrlf`는 `SetGitConfig` 하나, `wslconfig-memory`는 `EditFile` 하나(둘 다 `undoable: true`), `page-cache`는 `DropCaches` 하나(`undoable: false`). 로컬 중복 확인은 `--local --get-all`(하위 폴더에서도 저장소 파일). 거부는 `UntrustedJournal`(이유와 저널 경로, 종료 코드 2), Executor 호출 0회. 모양이 맞는 조작 step은 미리보기 + `y` 뒤 실행될 수 있다 — 저널 서명은 미룸(`spec/SPEC-hardening.md` Out of Scope). 디렉터리는 0700, `journal.jsonl`은 0600(steps에 `.wslconfig` 내용이 들어갈 수 있어서 — Checkpoint A 후 결정, 기존 파일도 다음 기록 때 0600으로 바꾼다).
   - `journal.jsonl` — 추가만 하는 이벤트 로그. 한 줄에 이벤트 하나: `pending`(steps 포함) → `applied` / `failed` → `undone`. 한 수정의 현재 상태는 그 id의 마지막 이벤트다.
   - 변경 뒤 `applied`/`failed` 기록에 실패하면 두 사실을 함께 알린다: "적용했지만 기록하지 못함" 또는 "변경 실패(이유) + 기록하지 못함"(종료 코드 `2`). 저널에는 `pending`이 남으므로 다음 `fix`/`undo`가 그 수정의 상태를 다시 판정한다(`/review` O2, 2026-12-01).
   - **백업은 `pending` 이벤트 안의 steps다.** 각 Step이 바꾸기 전 상태(`from`, `before`)와 쓸 내용(`to`, `after`)을 들고 있으므로 별도 백업 파일을 두지 않는다(Task 3 결정: 저장 위치가 하나라 백업과 기록이 어긋날 수 없다).
@@ -126,7 +133,7 @@ pub trait Executor {
 - 편집 함수는 순수 함수(`&str` → `String`)로, fixture로 테스트한다.
 
 ## Tech Stack
-capability map의 의존성만 쓴다. 터미널 판별은 `std::io::IsTerminal`. 시각은 `std::time::SystemTime`(Unix 초). 새 의존성은 **Ask first**.
+capability map의 의존성만 쓴다. 터미널 판별은 `std::io::IsTerminal`. (0.2) 직접 의존성 `rustix`(remedy: `fs`, `process` — `O_NOFOLLOW`·`openat`·`fstat`·`geteuid`; 바이너리: `termios` — `tcflush`), `unsafe` 없이. 시각은 `std::time::SystemTime`(Unix 초). 새 의존성은 **Ask first**.
 
 ## Project Structure
 ```

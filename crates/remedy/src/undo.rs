@@ -9,39 +9,58 @@ use crate::error::RemedyError;
 use crate::exec::Executor;
 use crate::journal::{Event, EventKind, Journal, now};
 use crate::plan::Step;
+use crate::validate::{check_steps, pending_record};
 
 /// The fix `undo` would revert. `steps` are the original steps; undo performs
-/// the reverse of each, in reverse order.
+/// the reverse of each, in reverse order. Only [`plan_undo`] makes one, so
+/// `undo` only ever runs steps that were checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoPlan {
-    pub id: u64,
-    pub check_id: String,
-    pub steps: Vec<Step>,
-    /// Newer applied fixes that cannot be undone (e.g. dropped caches), skipped
-    /// to reach this one: `(id, check_id)`.
-    pub skipped: Vec<(u64, String)>,
+    pub(crate) id: u64,
+    pub(crate) check_id: String,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) skipped: Vec<(u64, String)>,
 }
 
-/// Picks the newest applied, undoable fix that has not been undone.
-pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError> {
+impl UndoPlan {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn check_id(&self) -> &str {
+        &self.check_id
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    /// Newer applied fixes that cannot be undone (e.g. dropped caches),
+    /// skipped to reach this one: `(id, check_id)`.
+    pub fn skipped(&self) -> &[(u64, String)] {
+        &self.skipped
+    }
+}
+
+/// Picks the newest applied, undoable fix that has not been undone, if its
+/// steps are ones wsl-doctor writes (`sys` gives the Windows profile for a
+/// file step).
+pub fn plan_undo(journal: &Journal, sys: &System) -> Result<UndoPlan, RemedyError> {
     if let Some(id) = journal.pending()? {
         return Err(RemedyError::Pending { id });
     }
-    // Per fix: the `pending` event (what it was) and the last event (where it is now).
-    let mut started: BTreeMap<u64, Event> = BTreeMap::new();
+    // Per fix: the last event (where it is now); `pending_record` is what it was.
+    let events = journal.events()?;
     let mut last: BTreeMap<u64, EventKind> = BTreeMap::new();
-    for event in journal.events()? {
+    for event in &events {
         last.insert(event.id, event.event);
-        if event.event == EventKind::Pending {
-            started.insert(event.id, event);
-        }
     }
     let mut skipped = Vec::new();
     for (id, kind) in last.iter().rev() {
         if *kind != EventKind::Applied {
             continue;
         }
-        let Some(fix) = started.get(id) else {
+        let Some(fix) = pending_record(&events, *id, journal)? else {
             continue; // an `applied` with no `pending`: nothing to restore from
         };
         let check_id = fix.check_id.clone().unwrap_or_default();
@@ -49,10 +68,11 @@ pub fn plan_undo(journal: &Journal) -> Result<UndoPlan, RemedyError> {
             skipped.push((*id, check_id));
             continue;
         }
+        let steps = check_steps(fix, sys, journal)?;
         return Ok(UndoPlan {
             id: *id,
             check_id,
-            steps: fix.steps.clone(),
+            steps,
             skipped,
         });
     }
@@ -205,7 +225,7 @@ mod tests {
     use crate::plan::{GitScope, Plan};
     use crate::testing::{ExecCall, FakeExecutor};
     use probe::CommandOutput;
-    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::testing::{FakeEnv, FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
 
@@ -277,7 +297,7 @@ mod tests {
         .unwrap();
         let exec = FakeExecutor::new();
         let result = undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &with_profile()).unwrap(),
             &fake_system(now, FakeRunner::new()),
             &exec,
             &journal,
@@ -333,6 +353,287 @@ mod tests {
         (tmp, journal)
     }
 
+    // --- The journal is not trusted (spec 0.2 A) ---
+
+    const PROFILE_WIN: &str = r"C:\Users\u";
+    const PROFILE: &str = "/mnt/c/Users/u";
+
+    /// A system whose Windows profile is /mnt/c/Users/u.
+    fn with_profile() -> System {
+        fake_system(
+            FakeFs::new().with_dir(PROFILE),
+            FakeRunner::new().with_windows_profile(PROFILE_WIN, PROFILE),
+        )
+    }
+
+    /// Writes fix #1 as `pending` with `steps` (JSON) and then `applied`,
+    /// exactly as a journal line on disk.
+    fn journal_with(check_id: &str, steps: &str) -> (tempfile::TempDir, Journal) {
+        let (tmp, journal) = journal();
+        let lines = format!(
+            "{{\"id\":1,\"event\":\"pending\",\"time\":1,\"check_id\":\"{check_id}\",\"undoable\":true,\"steps\":[{steps}]}}\n{{\"id\":1,\"event\":\"applied\",\"time\":2}}\n"
+        );
+        std::fs::write(journal.path(), lines).unwrap();
+        (tmp, journal)
+    }
+
+    /// The step shapes 0.1.0 writes, as they are on disk, are still accepted.
+    #[test]
+    fn journals_written_by_0_1_0_are_accepted() {
+        let git = [
+            r#"{"kind":"set_git_config","scope":"global","repo":null,"key":"core.autocrlf","from":"true","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"system","repo":null,"key":"core.autocrlf","from":"TRUE","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"local","repo":"/home/u/proj","key":"core.autocrlf","from":"True","to":"input"}"#,
+        ];
+        for step in git {
+            let (_tmp, journal) = journal_with("git-autocrlf", step);
+            assert!(plan_undo(&journal, &with_profile()).is_ok(), "{step}");
+        }
+        for before in ["null", r#""[wsl2]\r\nmemory=8GB\r\n""#] {
+            let step = format!(
+                r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":{before},"after":"[experimental]\r\nautoMemoryReclaim=gradual\r\n"}}"#
+            );
+            let (_tmp, journal) = journal_with("wslconfig-memory", &step);
+            assert!(plan_undo(&journal, &with_profile()).is_ok(), "{step}");
+        }
+    }
+
+    #[test]
+    fn a_git_step_wsl_doctor_never_writes_is_refused() {
+        let forged = [
+            r#"{"kind":"set_git_config","scope":"system","repo":null,"key":"core.fsmonitor","from":"true","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"global","repo":null,"key":"core.autocrlf","from":"true","to":"/tmp/x"}"#,
+            r#"{"kind":"set_git_config","scope":"global","repo":null,"key":"core.autocrlf","from":"false","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"global","repo":null,"key":"core.autocrlf","from":null,"to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"local","repo":"proj","key":"core.autocrlf","from":"true","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"local","repo":null,"key":"core.autocrlf","from":"true","to":"input"}"#,
+            r#"{"kind":"set_git_config","scope":"global","repo":"/home/u","key":"core.autocrlf","from":"true","to":"input"}"#,
+        ];
+        for step in forged {
+            let (_tmp, journal) = journal_with("git-autocrlf", step);
+
+            let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{step}: {err}"
+            );
+            assert!(
+                err.to_string()
+                    .contains(&journal.path().display().to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_step_outside_the_profile_wslconfig_is_refused() {
+        for path in [
+            "/home/u/.bashrc",
+            "/mnt/c/Users/other/.wslconfig",
+            "/mnt/c/Users/u/.wslconfig.bak",
+        ] {
+            let step =
+                format!(r#"{{"kind":"edit_file","path":"{path}","before":"x","after":"y"}}"#);
+            let (_tmp, journal) = journal_with("wslconfig-memory", &step);
+
+            let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { .. }),
+                "{path}: {err}"
+            );
+        }
+    }
+
+    /// Without the profile (an interop stall) the path cannot be judged.
+    /// That is a passing condition, not a sign of a tampered journal.
+    #[test]
+    fn a_file_step_is_refused_while_the_profile_is_unknown() {
+        let step = format!(
+            r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":null,"after":"y"}}"#
+        );
+        let (_tmp, journal) = journal_with("wslconfig-memory", &step);
+        let no_profile = fake_system(
+            FakeFs::new(),
+            FakeRunner::new().with_timeout("cmd.exe /d /v:on /c echo !USERPROFILE!"),
+        );
+
+        let err = plan_undo(&journal, &no_profile).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::CannotCheckNow { id: 1, .. }),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(text.contains("Windows profile"), "{text}");
+        assert!(text.contains("try again"), "{text}");
+        assert!(!text.contains("not one wsl-doctor writes"), "{text}");
+    }
+
+    /// Each fix writes one fixed shape: one git step, one file step, or one
+    /// cache drop that cannot be undone. Valid-looking steps under another
+    /// label, or more of them, are refused.
+    #[test]
+    fn steps_that_do_not_match_the_fix_they_claim_are_refused() {
+        let git = r#"{"kind":"set_git_config","scope":"local","repo":"/home/u/a","key":"core.autocrlf","from":"true","to":"input"}"#;
+        let file = format!(
+            r#"{{"kind":"edit_file","path":"{PROFILE}/.wslconfig","before":null,"after":"y"}}"#
+        );
+        let cases = [
+            ("page-cache", git.to_owned()),
+            ("git-autocrlf", format!("{git},{git}")),
+            ("git-autocrlf", file.clone()),
+            ("git-autocrlf", String::new()),
+            ("wslconfig-memory", git.to_owned()),
+            ("wslconfig-memory", format!("{file},{git}")),
+            ("something-else", git.to_owned()),
+        ];
+        for (check_id, steps) in cases {
+            let (_tmp, journal) = journal_with(check_id, &steps);
+
+            let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{check_id} [{steps}]: {err}"
+            );
+        }
+    }
+
+    /// 0.1.0 never reuses an id, so a second `pending` for one is forged
+    /// (and judging the first while undoing the last would disagree).
+    #[test]
+    fn a_fix_with_two_pending_records_is_refused() {
+        let (_tmp, journal) = journal();
+        let git = |repo: &str| {
+            format!(
+                r#"{{"id":1,"event":"pending","time":1,"check_id":"git-autocrlf","undoable":true,"steps":[{{"kind":"set_git_config","scope":"local","repo":"{repo}","key":"core.autocrlf","from":"true","to":"input"}}]}}"#
+            )
+        };
+        let applied = r#"{"id":1,"event":"applied","time":2}"#;
+        let lines = format!("{}\n{applied}\n{}\n{applied}\n", git("/a"), git("/b"));
+        std::fs::write(journal.path(), lines).unwrap();
+
+        let err = plan_undo(&journal, &with_profile()).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+        assert!(err.to_string().contains("more than one"), "{err}");
+    }
+
+    /// The step is checked against the profile's `.wslconfig`, then that
+    /// path, not the journal's spelling of it, is shown and used.
+    #[test]
+    fn the_undo_plan_uses_the_wslconfig_path_it_computed() {
+        for spelling in [
+            "/mnt/c/Users/u/./.wslconfig",
+            "/mnt/c//Users/u/.wslconfig",
+            "/mnt/c/Users/u/.wslconfig/",
+        ] {
+            let step =
+                format!(r#"{{"kind":"edit_file","path":"{spelling}","before":null,"after":"y"}}"#);
+            let (_tmp, journal) = journal_with("wslconfig-memory", &step);
+
+            let plan = plan_undo(&journal, &with_profile()).unwrap();
+
+            let Step::EditFile { path, .. } = &plan.steps()[0] else {
+                panic!("{:?}", plan.steps());
+            };
+            assert_eq!(
+                path.as_os_str(),
+                std::ffi::OsStr::new("/mnt/c/Users/u/.wslconfig"),
+                "{spelling}"
+            );
+        }
+    }
+
+    // --- System scope: `sudo git config --system` writes /etc/gitconfig ---
+
+    const SYSTEM_GET: &str = "git config --file /etc/gitconfig --get core.autocrlf";
+    const SYSTEM_STEP: &str = r#"{"kind":"set_git_config","scope":"system","repo":null,"key":"core.autocrlf","from":"true","to":"input"}"#;
+
+    /// The value is read from the file `sudo git` writes, not from whatever
+    /// system file the user's git reads.
+    #[test]
+    fn a_system_undo_reads_etc_gitconfig() {
+        let (_tmp, journal) = journal_with("git-autocrlf", SYSTEM_STEP);
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
+        let runner = FakeRunner::new().with_stdout(SYSTEM_GET, "input\n");
+        let exec = FakeExecutor::new();
+
+        undo(
+            &plan,
+            &fake_system(FakeFs::new(), runner.clone()),
+            &exec,
+            &journal,
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec.calls(),
+            vec![run(
+                "sudo",
+                &[
+                    "git",
+                    "-C",
+                    "/",
+                    "config",
+                    "--system",
+                    "core.autocrlf",
+                    "true"
+                ]
+            )]
+        );
+        assert!(
+            runner.calls().iter().all(|c| c == SYSTEM_GET),
+            "{:?}",
+            runner.calls()
+        );
+    }
+
+    /// As when planning: with these set, the user's git and `sudo git`
+    /// disagree about the system file, so nothing is judged or changed.
+    #[test]
+    fn a_system_undo_is_refused_while_git_is_pointed_at_another_system_file() {
+        let (_tmp, journal) = journal_with("git-autocrlf", SYSTEM_STEP);
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
+        for var in ["GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] {
+            let sys = System {
+                env: Box::new(FakeEnv::new().with_var(var, "1")),
+                ..fake_system(
+                    FakeFs::new(),
+                    FakeRunner::new().with_stdout(SYSTEM_GET, "input\n"),
+                )
+            };
+            let exec = FakeExecutor::new();
+
+            let err = undo(&plan, &sys, &exec, &journal).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::GitSystemEnv { .. }),
+                "{var}: {err}"
+            );
+            assert!(err.to_string().contains(var), "{err}");
+            assert!(exec.calls().is_empty(), "{var}");
+        }
+    }
+
+    /// A git-only undo never asks Windows for the profile.
+    #[test]
+    fn a_git_undo_does_not_ask_windows() {
+        let (_tmp, journal) = journal_with(
+            "git-autocrlf",
+            r#"{"kind":"set_git_config","scope":"global","repo":null,"key":"core.autocrlf","from":"true","to":"input"}"#,
+        );
+        let runner = FakeRunner::new();
+
+        plan_undo(&journal, &fake_system(FakeFs::new(), runner.clone())).unwrap();
+
+        assert!(runner.calls().is_empty(), "{:?}", runner.calls());
+    }
+
     #[test]
     fn apply_then_undo_restores_the_value_as_written() {
         let (_tmp, journal) = journal();
@@ -344,7 +645,7 @@ mod tests {
         )
         .unwrap();
 
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
         let exec = FakeExecutor::new();
         undo(&plan, &git_reads(Some("input")), &exec, &journal).unwrap();
 
@@ -365,14 +666,16 @@ mod tests {
         )
         .unwrap();
 
+        // No V1 fix records an unset value, so plan_undo refuses this journal;
+        // `undo` itself still knows how to revert one.
+        let undo_plan = UndoPlan {
+            id: 1,
+            check_id: "git-autocrlf".into(),
+            steps: git_plan(None).steps,
+            skipped: vec![],
+        };
         let exec = FakeExecutor::new();
-        undo(
-            &plan_undo(&journal).unwrap(),
-            &git_reads(Some("input")),
-            &exec,
-            &journal,
-        )
-        .unwrap();
+        undo(&undo_plan, &git_reads(Some("input")), &exec, &journal).unwrap();
 
         assert_eq!(
             exec.calls(),
@@ -393,7 +696,7 @@ mod tests {
             &journal,
         )
         .unwrap();
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
         let exec = FakeExecutor::new();
 
         let err = undo(&plan, &git_reads(Some("false")), &exec, &journal).unwrap_err();
@@ -401,7 +704,7 @@ mod tests {
         assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
         assert!(exec.calls().is_empty());
         assert_eq!(
-            plan_undo(&journal).unwrap().id,
+            plan_undo(&journal, &with_profile()).unwrap().id,
             plan.id,
             "still undoable later"
         );
@@ -418,7 +721,7 @@ mod tests {
         )
         .unwrap();
         undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &with_profile()).unwrap(),
             &git_reads(Some("input")),
             &FakeExecutor::new(),
             &journal,
@@ -428,13 +731,17 @@ mod tests {
         let last = journal.events().unwrap().last().map(|e| e.event);
         assert_eq!(last, Some(EventKind::Undone));
         assert!(matches!(
-            plan_undo(&journal),
+            plan_undo(&journal, &with_profile()),
             Err(RemedyError::NothingToUndo)
         ));
     }
 
     #[test]
     fn a_revert_whose_record_fails_says_it_was_undone() {
+        if crate::testing::permissions_do_not_bind("a_revert_whose_record_fails_says_it_was_undone")
+        {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, journal) = journal();
         apply(
@@ -444,7 +751,7 @@ mod tests {
             &journal,
         )
         .unwrap();
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
         let read_only = std::fs::Permissions::from_mode(0o400);
         std::fs::set_permissions(journal.path(), read_only).unwrap();
         let exec = FakeExecutor::new();
@@ -469,7 +776,7 @@ mod tests {
             &journal,
         )
         .unwrap();
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
         let exec = FakeExecutor::new();
 
         // The revert ran earlier, but its `undone` was never written.
@@ -484,34 +791,34 @@ mod tests {
     #[test]
     fn a_fix_only_partly_back_to_before_is_refused() {
         let (_tmp, journal) = journal();
-        let step = |key: &str| Step::SetGitConfig {
-            scope: GitScope::Global,
-            repo: None,
-            key: key.into(),
-            from: Some("true".into()),
-            to: "input".into(),
+        let wslconfig = format!("{PROFILE}/.wslconfig");
+        let file_step = Step::EditFile {
+            path: wslconfig.clone().into(),
+            before: Some("old".into()),
+            after: "new".into(),
         };
         let plan = Plan {
-            steps: vec![step("core.autocrlf"), step("core.other")],
+            steps: vec![git_plan(Some("true")).steps[0].clone(), file_step],
             ..git_plan(Some("true"))
         };
-        let reads = |a: &str, b: &str| {
-            let runner = FakeRunner::new()
-                .with_stdout(GLOBAL_GET, &format!("{a}\n"))
-                .with_stdout("git config --global --get core.other", &format!("{b}\n"));
-            fake_system(FakeFs::new(), runner)
+        // core.autocrlf reads `git`, .wslconfig holds `file`.
+        let reads = |git: &str, file: &str| {
+            let runner = FakeRunner::new().with_stdout(GLOBAL_GET, &format!("{git}\n"));
+            fake_system(FakeFs::new().with_file(&wslconfig, file), runner)
         };
-        apply(
-            &plan,
-            &reads("true", "true"),
-            &FakeExecutor::new(),
-            &journal,
-        )
-        .unwrap();
-        let undo_plan = plan_undo(&journal).unwrap();
+        apply(&plan, &reads("true", "old"), &FakeExecutor::new(), &journal).unwrap();
+        // No V1 fix writes two steps (`plan_undo` refuses one), so the plan
+        // is made here to test undoing two.
+        let undo_plan = UndoPlan {
+            id: 1,
+            check_id: "git-autocrlf".into(),
+            steps: plan.steps.clone(),
+            skipped: vec![],
+        };
         let exec = FakeExecutor::new();
 
-        let err = undo(&undo_plan, &reads("true", "input"), &exec, &journal).unwrap_err();
+        // git is back to before, the file is still what the fix wrote.
+        let err = undo(&undo_plan, &reads("true", "new"), &exec, &journal).unwrap_err();
 
         assert!(matches!(err, RemedyError::Changed { .. }), "{err}");
         assert!(exec.calls().is_empty());
@@ -523,7 +830,7 @@ mod tests {
     fn nothing_to_undo_in_an_empty_journal_or_after_failures() {
         let (_tmp, journal) = journal();
         assert!(matches!(
-            plan_undo(&journal),
+            plan_undo(&journal, &with_profile()),
             Err(RemedyError::NothingToUndo)
         ));
 
@@ -534,7 +841,10 @@ mod tests {
             &journal,
         );
         assert!(
-            matches!(plan_undo(&journal), Err(RemedyError::NothingToUndo)),
+            matches!(
+                plan_undo(&journal, &with_profile()),
+                Err(RemedyError::NothingToUndo)
+            ),
             "failed fixes changed nothing"
         );
     }
@@ -562,7 +872,7 @@ mod tests {
                 .unwrap();
         }
 
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
 
         assert_eq!(plan.id, applied.id);
         assert_eq!(
@@ -588,7 +898,7 @@ mod tests {
                 .unwrap();
         }
 
-        let err = plan_undo(&journal).unwrap_err();
+        let err = plan_undo(&journal, &with_profile()).unwrap_err();
 
         assert!(matches!(err, RemedyError::NothingToUndo), "{err}");
     }
@@ -608,7 +918,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            plan_undo(&journal),
+            plan_undo(&journal, &with_profile()),
             Err(RemedyError::Pending { id: 3 })
         ));
     }
@@ -625,7 +935,7 @@ mod tests {
             &journal,
         )
         .unwrap();
-        let plan = plan_undo(&journal).unwrap();
+        let plan = plan_undo(&journal, &with_profile()).unwrap();
         journal
             .append(&Event {
                 id: plan.id + 1,

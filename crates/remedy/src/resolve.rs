@@ -9,6 +9,7 @@ use crate::error::RemedyError;
 use crate::journal::{Event, EventKind, Journal, now, pending_in};
 use crate::plan::Step;
 use crate::undo::check_still_ours;
+use crate::validate::{check_steps, pending_record};
 
 /// What to record for an interrupted fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,36 +27,54 @@ pub fn plan_resolve(journal: &Journal, sys: &System) -> Result<Option<Resolution
     let Some(id) = pending_in(&events) else {
         return Ok(None);
     };
-    let Some(fix) = events
-        .iter()
-        .find(|e| e.id == id && e.event == EventKind::Pending)
-    else {
+    let Some(fix) = pending_record(&events, id, journal)? else {
         return Ok(None); // `pending()` found it, so this does not happen
     };
-    // A cache drop leaves no state to compare; the other steps decide.
-    let judged: Vec<&Step> = fix
-        .steps
-        .iter()
-        .filter(|s| !matches!(s, Step::DropCaches))
-        .collect();
-    let all_written = !judged.is_empty() && judged.iter().all(|s| check_still_ours(s, sys).is_ok());
-    let first_difference = judged.iter().find_map(|s| check_before(s, sys).err());
-    let record = match (all_written, first_difference) {
-        (true, _) => EventKind::Applied,
-        (false, None) => EventKind::Failed,
-        (false, Some(err)) => {
-            return Err(RemedyError::Unresolved {
-                id,
-                reason: err.to_string(),
-                journal: journal.path(),
-            });
-        }
-    };
+    // Only a fix wsl-doctor writes is read back and judged.
+    let steps = check_steps(fix, sys, journal)?;
+    let record = judge_steps(id, &steps, sys, journal)?;
     Ok(Some(Resolution {
         id,
         check_id: fix.check_id.clone().unwrap_or_default(),
         record,
     }))
+}
+
+/// `Applied` if every step is as written, `Failed` if none was changed,
+/// `Unresolved` otherwise. A cache drop leaves no state to compare; the other
+/// steps decide.
+fn judge_steps(
+    id: u64,
+    steps: &[Step],
+    sys: &System,
+    journal: &Journal,
+) -> Result<EventKind, RemedyError> {
+    let judged: Vec<&Step> = steps
+        .iter()
+        .filter(|s| !matches!(s, Step::DropCaches))
+        .collect();
+    // A state that cannot be judged at all is reported as such, not as a difference.
+    let judge = |result: Result<(), RemedyError>| match result {
+        Err(err @ RemedyError::GitSystemEnv { .. }) => Err(err),
+        other => Ok(other.err()),
+    };
+    let mut all_written = !judged.is_empty();
+    let mut first_difference = None;
+    for step in &judged {
+        all_written &= judge(check_still_ours(step, sys))?.is_none();
+        if first_difference.is_none() {
+            first_difference = judge(check_before(step, sys))?;
+        }
+    }
+    match (all_written, first_difference) {
+        (true, _) => Ok(EventKind::Applied),
+        (false, None) => Ok(EventKind::Failed),
+        (false, Some(err)) => Err(RemedyError::Unresolved {
+            id,
+            reason: err.to_string(),
+            journal: journal.path(),
+        }),
+    }
 }
 
 /// Records the judgment as one event, after judging again: if the state or the
@@ -85,7 +104,7 @@ mod tests {
     use crate::plan::GitScope;
     use crate::undo::plan_undo;
     use probe::CommandOutput;
-    use probe::testing::{FakeFs, FakeRunner, fake_system};
+    use probe::testing::{FakeEnv, FakeFs, FakeRunner, fake_system};
 
     const GLOBAL_GET: &str = "git config --global --get core.autocrlf";
     const PATH: &str = "/mnt/c/Users/user/.wslconfig";
@@ -108,11 +127,12 @@ mod tests {
             None => FakeRunner::new()
                 .with_output(GLOBAL_GET, CommandOutput::from_bytes(Some(1), b"", b"")),
         };
+        let runner = runner.with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user");
         let fs = match file {
             Some(text) => FakeFs::new().with_file(PATH, text),
             None => FakeFs::new(),
         };
-        fake_system(fs, runner)
+        fake_system(fs.with_dir("/mnt/c/Users/user"), runner)
     }
 
     /// A journal whose fix #1 (`check_id`, `steps`) stopped after `pending`.
@@ -134,6 +154,96 @@ mod tests {
             })
             .unwrap();
         (tmp, journal)
+    }
+
+    /// An interrupted fix is judged only if it is something wsl-doctor
+    /// writes; a forged one is not even read back.
+    #[test]
+    fn a_forged_interrupted_fix_is_refused_without_reading_its_target() {
+        let forged = Step::SetGitConfig {
+            scope: GitScope::System,
+            repo: None,
+            key: "core.fsmonitor".into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![forged]);
+        let runner = FakeRunner::new();
+
+        let err = plan_resolve(&journal, &fake_system(FakeFs::new(), runner.clone())).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+        assert!(runner.calls().is_empty(), "{:?}", runner.calls());
+    }
+
+    #[test]
+    fn an_interrupted_fix_with_two_pending_records_is_refused() {
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![git_step()]);
+        journal
+            .append(&Event {
+                id: 1,
+                event: EventKind::Pending,
+                time: 2,
+                check_id: Some("git-autocrlf".into()),
+                undoable: Some(true),
+                steps: vec![git_step()],
+            })
+            .unwrap();
+
+        let err = plan_resolve(&journal, &sys(Some("true"), None)).unwrap_err();
+
+        assert!(
+            matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_interrupted_system_fix_is_not_judged_while_git_reads_another_system_file() {
+        let step = Step::SetGitConfig {
+            scope: GitScope::System,
+            repo: None,
+            key: "core.autocrlf".into(),
+            from: Some("true".into()),
+            to: "input".into(),
+        };
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![step]);
+        let sys = System {
+            env: Box::new(FakeEnv::new().with_var("GIT_CONFIG_SYSTEM", "/opt/x")),
+            ..fake_system(
+                FakeFs::new(),
+                FakeRunner::new().with_stdout(
+                    "git config --file /etc/gitconfig --get core.autocrlf",
+                    "true\n",
+                ),
+            )
+        };
+
+        let err = plan_resolve(&journal, &sys).unwrap_err();
+
+        assert!(matches!(err, RemedyError::GitSystemEnv { .. }), "{err}");
+    }
+
+    /// The `undoable` flag is part of a fix's shape: a cache drop is never
+    /// undoable, the other fixes always are.
+    #[test]
+    fn an_interrupted_fix_with_the_wrong_undoable_flag_is_refused() {
+        for (check_id, undoable, step) in [
+            ("page-cache", true, Step::DropCaches),
+            ("git-autocrlf", false, git_step()),
+        ] {
+            let (_tmp, journal) = interrupted(check_id, undoable, vec![step]);
+
+            let err = plan_resolve(&journal, &sys(Some("true"), None)).unwrap_err();
+
+            assert!(
+                matches!(err, RemedyError::UntrustedJournal { id: 1, .. }),
+                "{check_id}: {err}"
+            );
+        }
     }
 
     #[test]
@@ -159,7 +269,7 @@ mod tests {
         );
         assert_eq!(journal.pending().unwrap(), None);
         assert!(matches!(
-            plan_undo(&journal),
+            plan_undo(&journal, &sys(None, None)),
             Err(RemedyError::NothingToUndo)
         ));
     }
@@ -173,7 +283,7 @@ mod tests {
         resolve(&r, &now, &journal).unwrap();
 
         assert_eq!(r.record, EventKind::Applied);
-        assert_eq!(plan_undo(&journal).unwrap().id, 1);
+        assert_eq!(plan_undo(&journal, &sys(None, None)).unwrap().id, 1);
     }
 
     #[test]
@@ -231,14 +341,19 @@ mod tests {
             before: None,
             after: "[wsl2]\r\nmemory=8GB\r\n".into(),
         };
-        let (_tmp, journal) = interrupted("mixed", true, vec![git_step(), edit]);
+        // No V1 fix writes two steps (the journal check refuses one), so the
+        // judging itself is tested with two.
+        let steps = [git_step(), edit];
+        let (_tmp, journal) = interrupted("git-autocrlf", true, vec![]);
 
         // The git value is as written, the file is still missing.
-        let git_only = plan_resolve(&journal, &sys(Some("input"), None));
+        let git_only = judge_steps(1, &steps, &sys(Some("input"), None), &journal);
         // The file is as written, the git value is still as before.
-        let file_only = plan_resolve(
-            &journal,
+        let file_only = judge_steps(
+            1,
+            &steps,
             &sys(Some("true"), Some("[wsl2]\r\nmemory=8GB\r\n")),
+            &journal,
         );
 
         assert!(
@@ -333,6 +448,10 @@ mod tests {
             "{r2:?}"
         );
         assert_eq!(journal.events().unwrap().len(), 2);
-        assert_eq!(plan_undo(&journal).unwrap().id, 1, "still undoable");
+        assert_eq!(
+            plan_undo(&journal, &sys(None, None)).unwrap().id,
+            1,
+            "still undoable"
+        );
     }
 }

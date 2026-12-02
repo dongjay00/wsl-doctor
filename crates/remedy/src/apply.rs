@@ -7,6 +7,7 @@ use probe::System;
 
 use crate::error::RemedyError;
 use crate::exec::Executor;
+use crate::fixes::git_autocrlf::{SYSTEM_ENV, SYSTEM_FILE};
 use crate::journal::{Event, EventKind, Journal, now};
 use crate::plan::{GitScope, Plan, Step};
 
@@ -156,7 +157,8 @@ fn change(step: &Step, exec: &dyn Executor) -> Result<(), RemedyError> {
 }
 
 /// `git … config --<scope> <key> <value>` (or `--unset <key>` when `value` is
-/// `None`), prefixed with `sudo` for the system scope.
+/// `None`), prefixed with `sudo` for the system scope and then run in `/`
+/// (`-C /`), so git as root looks at no repository in the current directory.
 pub(crate) fn git_set_args(
     scope: GitScope,
     repo: Option<&Path>,
@@ -168,8 +170,12 @@ pub(crate) fn git_set_args(
         args.push("sudo".into());
     }
     args.push("git".into());
-    if let (GitScope::Local, Some(repo)) = (scope, repo) {
-        args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
+    match (scope, repo) {
+        (GitScope::Local, Some(repo)) => {
+            args.extend(["-C".into(), repo.to_string_lossy().into_owned()]);
+        }
+        (GitScope::System, _) => args.extend(["-C".into(), "/".into()]),
+        _ => {}
     }
     args.extend(["config".into(), scope_flag(scope).into()]);
     match value {
@@ -210,7 +216,9 @@ pub(crate) fn run(exec: &dyn Executor, argv: &[String]) -> Result<(), RemedyErro
 /// The current value of a git config key in `scope` (read-only; exit 1 = not
 /// set). With a scope flag git reads that scope's files only and does not
 /// follow `[include]`s (the default for `--global` etc.; checked with git 2.43),
-/// so this is the value the fix itself wrote or found.
+/// so this is the value the fix itself wrote or found. The system value is read
+/// from /etc/gitconfig, the file `sudo git config --system` writes, and only
+/// while the user's git reads that file too (else `GitSystemEnv`).
 pub(crate) fn current_git_value(
     sys: &System,
     scope: GitScope,
@@ -219,10 +227,18 @@ pub(crate) fn current_git_value(
 ) -> Result<Option<String>, RemedyError> {
     let repo_arg = repo.map(|r| r.to_string_lossy().into_owned());
     let mut args: Vec<&str> = Vec::new();
-    if let (GitScope::Local, Some(repo)) = (scope, repo_arg.as_deref()) {
-        args.extend(["-C", repo]);
+    match (scope, repo_arg.as_deref()) {
+        (GitScope::Local, Some(repo)) => args.extend(["-C", repo, "config", "--local"]),
+        // The file `sudo git config --system` writes, checked as when planning.
+        (GitScope::System, _) => {
+            if let Some(var) = SYSTEM_ENV.into_iter().find(|v| sys.env.var(v).is_some()) {
+                return Err(RemedyError::GitSystemEnv { var });
+            }
+            args.extend(["config", "--file", SYSTEM_FILE]);
+        }
+        _ => args.extend(["config", scope_flag(scope)]),
     }
-    args.extend(["config", scope_flag(scope), "--get", key]);
+    args.extend(["--get", key]);
     let out = sys
         .runner
         .run("git", &args, GIT_TIMEOUT)
@@ -320,7 +336,10 @@ mod tests {
         let journal = Journal::open(tmp.path()).unwrap();
         let runner = FakeRunner::new()
             .with_stdout("git -C /repo config --local --get core.autocrlf", "true\n")
-            .with_stdout("git config --system --get core.autocrlf", "true\n");
+            .with_stdout(
+                "git config --file /etc/gitconfig --get core.autocrlf",
+                "true\n",
+            );
 
         let local = FakeExecutor::new();
         apply(
@@ -350,8 +369,39 @@ mod tests {
             system.calls(),
             vec![run(
                 "sudo",
-                &["git", "config", "--system", "core.autocrlf", "input"]
+                &[
+                    "git",
+                    "-C",
+                    "/",
+                    "config",
+                    "--system",
+                    "core.autocrlf",
+                    "input"
+                ]
             )]
+        );
+    }
+
+    /// `sudo git` runs in `/`, so no repository's config (or hooks setup)
+    /// in the current directory is looked at as root; undo uses the same args.
+    #[test]
+    fn a_system_git_command_runs_in_the_root_directory() {
+        assert_eq!(
+            git_set_args(GitScope::System, None, "core.autocrlf", None),
+            [
+                "sudo",
+                "git",
+                "-C",
+                "/",
+                "config",
+                "--system",
+                "--unset",
+                "core.autocrlf"
+            ]
+        );
+        assert_eq!(
+            git_set_args(GitScope::Global, None, "core.autocrlf", Some("true")),
+            ["git", "config", "--global", "core.autocrlf", "true"]
         );
     }
 
@@ -449,6 +499,11 @@ mod tests {
 
     #[test]
     fn an_applied_fix_whose_record_fails_says_it_was_applied() {
+        if crate::testing::permissions_do_not_bind(
+            "an_applied_fix_whose_record_fails_says_it_was_applied",
+        ) {
+            return;
+        }
         let (err, journal, _tmp) = apply_then_lose_the_record(0);
 
         assert!(
@@ -462,6 +517,11 @@ mod tests {
 
     #[test]
     fn a_failed_change_whose_record_fails_keeps_both_reasons() {
+        if crate::testing::permissions_do_not_bind(
+            "a_failed_change_whose_record_fails_keeps_both_reasons",
+        ) {
+            return;
+        }
         let (err, _journal, _tmp) = apply_then_lose_the_record(1);
 
         assert!(
@@ -481,6 +541,11 @@ mod tests {
 
     #[test]
     fn if_the_journal_cannot_be_written_nothing_is_changed() {
+        if crate::testing::permissions_do_not_bind(
+            "if_the_journal_cannot_be_written_nothing_is_changed",
+        ) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();

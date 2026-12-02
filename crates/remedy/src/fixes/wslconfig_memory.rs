@@ -7,11 +7,17 @@ use probe::{Probed, StaticSnapshot, System, WslConfig};
 use crate::plan::{FixOptions, Plan, Refusal, Step, finding};
 use crate::wslconfig_edit::set_value;
 
-/// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case).
-/// Returns it with the unit upper-cased, as WSL's docs write it.
+/// The largest `--memory`, in MB: 1TB.
+const MAX_MB: u64 = 1024 * 1024;
+
+/// Validates `--memory`: a positive integer followed by `MB` or `GB` (any case),
+/// from 1MB to 1TB. Returns it with the unit upper-cased, as WSL's docs write it.
 pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
-    let invalid =
-        || Refusal::InvalidValue(format!("--memory {value} (expected e.g. 8GB or 512MB)"));
+    let invalid = || {
+        Refusal::InvalidValue(format!(
+            "--memory {value} (expected e.g. 8GB or 512MB, from 1MB to 1024GB)"
+        ))
+    };
     let upper = value.to_ascii_uppercase();
     let (number, unit) = upper
         .strip_suffix("GB")
@@ -22,7 +28,28 @@ pub(crate) fn parse_memory(value: &str) -> Result<String, Refusal> {
     if !digits_only || number.starts_with('0') {
         return Err(invalid()); // also rejects 0 and leading zeros
     }
+    let per_unit = if unit == "GB" { 1024 } else { 1 };
+    let mb = number
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(per_unit));
+    if !mb.is_some_and(|mb| mb <= MAX_MB) {
+        return Err(invalid());
+    }
     Ok(format!("{number}{unit}"))
+}
+
+/// The `[wsl2] memory` value in `.wslconfig` as the file is now (read again,
+/// read-only), for telling the user which limit is in place. `None` if the
+/// file, the profile or the value is not there.
+pub(crate) fn current_memory(snapshot: &StaticSnapshot, sys: &System) -> Option<String> {
+    let Probed::Ok(profile) = &snapshot.windows_profile else {
+        return None;
+    };
+    let text = sys.fs.read_to_string(&profile.join(".wslconfig")).ok()?;
+    WslConfig::parse(&text)
+        .get("wsl2", "memory")
+        .map(str::to_owned)
 }
 
 /// Plans the edit for a `reclaim-disabled` or `no-memory-limit` finding. The
@@ -151,7 +178,8 @@ mod tests {
             Some(c) => FakeFs::new().with_file(PATH, c),
             None => FakeFs::new(),
         };
-        fake_system(fs, FakeRunner::new())
+        let runner = FakeRunner::new().with_windows_profile(r"C:\Users\user", "/mnt/c/Users/user");
+        fake_system(fs.with_dir("/mnt/c/Users/user"), runner)
     }
 
     fn with_memory(memory: &str) -> FixOptions {
@@ -186,6 +214,24 @@ mod tests {
                 matches!(parse_memory(bad), Err(Refusal::InvalidValue(_))),
                 "{bad:?}"
             );
+        }
+    }
+
+    /// 1MB to 1TB: below is no memory, above is a typo.
+    #[test]
+    fn memory_values_are_between_1mb_and_1tb() {
+        for ok in ["1MB", "1048576MB", "1024GB", "1GB"] {
+            assert!(parse_memory(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "1048577MB",
+            "1025GB",
+            "99999999999999999999GB",
+            "184467440737095516160MB",
+        ] {
+            let err = parse_memory(bad).unwrap_err();
+            assert!(matches!(err, Refusal::InvalidValue(_)), "{bad}");
+            assert!(format!("{err:?}").contains("1024GB"), "{bad}: {err:?}");
         }
     }
 
@@ -310,7 +356,7 @@ mod tests {
 
         let exec = FakeExecutor::new();
         undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(&after)),
             &exec,
             &journal,
@@ -335,7 +381,7 @@ mod tests {
 
         let exec = FakeExecutor::new();
         undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(&after)),
             &exec,
             &journal,
@@ -365,7 +411,7 @@ mod tests {
         apply(&p, &sys(Some(DISABLED)), &FakeExecutor::new(), &journal).unwrap();
         let exec = FakeExecutor::new();
         let err = undo(
-            &plan_undo(&journal).unwrap(),
+            &plan_undo(&journal, &sys(None)).unwrap(),
             &sys(Some(edited_by_user)),
             &exec,
             &journal,
