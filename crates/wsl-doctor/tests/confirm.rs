@@ -44,8 +44,11 @@ impl Setup {
 fn a_yes_typed_before_the_question_is_dropped() {
     let setup = Setup::new();
 
-    // y at 1 s (during sleep), the question by ~2.4 s, n at 3 s.
-    let (code, log) = in_pty(&format!("sleep 2; {}", setup.fix()), &[b"y\r", b"", b"n\r"]);
+    // y once `sleep` has started, n once the question shows.
+    let (code, log) = in_pty(
+        &format!("echo typing-now; sleep 2; {}", setup.fix()),
+        &[("typing-now", b"y\r"), ("Apply? [y/N]", b"n\r")],
+    );
 
     let text = String::from_utf8_lossy(&log);
     assert!(text.contains("Apply? [y/N]"), "{text}");
@@ -63,7 +66,7 @@ fn without_a_terminal_on_stdout_nothing_is_asked() {
 
     let (code, _) = in_pty(
         &format!("{} > '{}' 2>&1", setup.fix(), out.display()),
-        &[b"y\r"],
+        &[("", b"y\r")],
     );
 
     let text = std::fs::read_to_string(&out).unwrap();

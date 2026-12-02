@@ -701,6 +701,10 @@ mod tests {
 
     #[test]
     fn a_revert_whose_record_fails_says_it_was_undone() {
+        if crate::testing::permissions_do_not_bind("a_revert_whose_record_fails_says_it_was_undone")
+        {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, journal) = journal();
         apply(

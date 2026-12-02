@@ -499,6 +499,11 @@ mod tests {
 
     #[test]
     fn an_applied_fix_whose_record_fails_says_it_was_applied() {
+        if crate::testing::permissions_do_not_bind(
+            "an_applied_fix_whose_record_fails_says_it_was_applied",
+        ) {
+            return;
+        }
         let (err, journal, _tmp) = apply_then_lose_the_record(0);
 
         assert!(
@@ -512,6 +517,11 @@ mod tests {
 
     #[test]
     fn a_failed_change_whose_record_fails_keeps_both_reasons() {
+        if crate::testing::permissions_do_not_bind(
+            "a_failed_change_whose_record_fails_keeps_both_reasons",
+        ) {
+            return;
+        }
         let (err, _journal, _tmp) = apply_then_lose_the_record(1);
 
         assert!(
@@ -531,6 +541,11 @@ mod tests {
 
     #[test]
     fn if_the_journal_cannot_be_written_nothing_is_changed() {
+        if crate::testing::permissions_do_not_bind(
+            "if_the_journal_cannot_be_written_nothing_is_changed",
+        ) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let journal = Journal::open(tmp.path()).unwrap();

@@ -1160,6 +1160,11 @@ mod tests {
 
     #[test]
     fn a_resolution_that_cannot_be_written_is_not_reported_as_recorded() {
+        if crate::testing::permissions_do_not_bind(
+            "a_resolution_that_cannot_be_written_is_not_reported_as_recorded",
+        ) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         interrupted_fix(tmp.path());

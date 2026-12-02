@@ -41,7 +41,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
     // stdin is the pseudo-terminal; stdout goes to a file.
     let (code, _) = in_pty(
         &format!("'{BIN}' > '{}' 2> '{}'", out.display(), err.display()),
-        &[b"q"],
+        &[("", b"q")],
     );
 
     assert_eq!(code, Some(2), "help, not the TUI (124 would mean it hung)");
@@ -55,7 +55,7 @@ fn a_terminal_on_stdin_alone_is_not_enough() {
 #[test]
 #[ignore = "starts the real TUI in a pseudo-terminal"]
 fn on_a_terminal_the_tui_starts_and_q_restores_the_screen() {
-    let (code, log) = in_pty(&format!("{SIZE}; '{BIN}'"), &[b"q"]);
+    let (code, log) = in_pty(&format!("{SIZE}; '{BIN}'"), &[("1 Live", b"q")]);
 
     assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&log));
     let count = |seq: &[u8]| log.windows(seq.len()).filter(|w| *w == seq).count();
@@ -79,7 +79,11 @@ fn u_hands_the_terminal_to_undo_and_comes_back() {
             "{SIZE}; XDG_STATE_HOME='{}' '{BIN}'",
             state.path().display()
         ),
-        &[b"u", b"\r", b"q"],
+        &[
+            ("1 Live", b"u"),
+            ("Press Enter to return", b"\r"),
+            ("undo: finished", b"q"),
+        ],
     );
 
     let text = String::from_utf8_lossy(&log);

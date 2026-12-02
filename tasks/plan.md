@@ -47,7 +47,7 @@ T9 문서·버전 0.2.0·spec 반영
 - [x] Task 5: 작은 보강
 - [x] Task 6: 정확성
 - [x] Task 7: 테스트 보강
-- [ ] Task 8: 불안정 요인과 LCS
+- [x] Task 8: 불안정 요인과 LCS
 
 ### Checkpoint B
 - [ ] SC 5–8, CI 초록

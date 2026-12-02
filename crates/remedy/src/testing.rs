@@ -66,3 +66,14 @@ impl Executor for FakeExecutor {
         Ok(ExitStatus::from_raw(self.exit_code << 8))
     }
 }
+
+/// Whether a test that needs a write to be refused by file permissions must
+/// be skipped: root (also root in a user namespace, as in some containers)
+/// is not stopped by them. Says so on stderr, so a skip is never silent.
+pub fn permissions_do_not_bind(test: &str) -> bool {
+    let root = rustix::process::geteuid().is_root();
+    if root {
+        eprintln!("skipped {test}: running as root, which file permissions do not stop");
+    }
+    root
+}

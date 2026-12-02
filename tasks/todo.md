@@ -133,15 +133,20 @@ Source spec: spec/SPEC-hardening.md · Plan: tasks/plan.md
 
 **Files:** `crates/cockpit/src/{runtime.rs,view/doctor.rs,view/chrome.rs}`, `crates/probe/src/{process.rs,vhdx.rs}`
 
-- 변이 6개 모두 잡힘: N(끊긴 채널을 "진행 중"으로 — 기존 테스트는 `catch_unwind` 안의 패닉이라 못 잡았음, `clock` 패닉으로 채널만 끊기게 해 잡음), C4(읽기 실패에 값 지어내기), resume 오류 무시, 밀린 tick 몰아 내기(`wait`로 빼서), `kB` 단위 검사 빼기
+- 변이 5개 모두 잡힘: N(끊긴 채널을 "진행 중"으로 — 기존 테스트는 `catch_unwind` 안의 패닉이라 못 잡았음, `clock` 패닉으로 채널만 끊기게 해 잡음), C4(읽기 실패에 값 지어내기), resume 오류 무시, 밀린 tick 몰아 내기(`wait`로 빼서), `kB` 단위 검사 빼기
 
 ## Task 8: 불안정 요인과 LCS (spec G18, G19)
-- [ ] `pgrep -f` 대신 자식 PID로 확인
-- [ ] pty 테스트: 고정 1초 대신 화면에 표지가 나올 때까지 대기(상한 있음)
-- [ ] root로 돌면 권한 기반 테스트 건너뛰고 출력
-- [ ] LCS 표를 평평한 `Vec` 하나로(작은 입력으로만 검증)
+- [x] `pgrep -f` 대신 자식 PID로 확인
+- [x] pty 테스트: 고정 1초 대신 화면에 표지가 나올 때까지 대기(상한 있음)
+- [x] root로 돌면 권한 기반 테스트 건너뛰고 출력
+- [x] LCS 표를 평평한 `Vec` 하나로(작은 입력으로만 검증)
 
 **Files:** `crates/probe/src/sys.rs`, `crates/wsl-doctor/tests/no_args.rs`, `crates/remedy/src/{journal.rs,apply.rs,undo.rs,render.rs}` 테스트
+
+- 자식 PID: `sh -c 'echo $$ > 파일; exec sleep 7'`로 PID를 받아 `/proc/<pid>/stat`에 `(sleep)`이 없는지 확인(좀비도 잡음). 변이: kill 빼기·wait 빼기 → 둘 다 잡힘
+- pty: 단계마다 표지(`1 Live`, `Press Enter to return`, `Apply? [y/N]` 등)가 나올 때까지 대기(상한 8초, `script -f`로 즉시 기록), 끝은 고정 1초 대신 종료 대기. 5회 연속 통과, TUI 테스트 4초대 → 0.1초. `tcflush` 빼기 변이 여전히 잡힘
+- root: `unshare -r`(사용자 네임스페이스의 root)로 실제 재현 — 권한 기반 테스트 5개 실패 → `permissions_do_not_bind`로 건너뛰고 stderr에 이유 출력, 다른 크레이트는 root로도 모두 통과
+- LCS: 표를 `Vec` 하나로(`at(i, j) = i * (m + 1) + j`). 작은 입력의 정확한 결과를 고정하는 테스트 추가. 열 우선 변이는 살아남음(그것도 올바른 배치라 정상), 행 폭 `m` 변이는 처음엔 살아남아 작은 입력 탐색으로 찾은 `[a,a,a]→[a,b]` 사례를 넣어 잡음. 큰 입력·trim/cap 변이는 하지 않음(메모리 제약)
 
 ### Checkpoint B
 - [ ] SC 5–8, CI 초록

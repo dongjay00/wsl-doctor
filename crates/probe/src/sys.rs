@@ -325,20 +325,29 @@ mod tests {
 
     #[test]
     fn real_runner_kills_and_reaps_child_on_timeout() {
+        let pid_file = std::env::temp_dir().join(format!(
+            "wsl-doctor-test-{}-timeout-pid",
+            std::process::id()
+        ));
         let started = Instant::now();
 
+        // The shell writes its PID, then becomes `sleep` (same PID).
+        let script = format!("echo $$ > '{}'; exec sleep 7", pid_file.display());
         let err = RealRunner
-            .run("sleep", &["7.317"], Duration::from_millis(300))
+            .run("sh", &["-c", &script], Duration::from_millis(300))
             .unwrap_err();
 
         assert!(matches!(err, ProbeError::Timeout { .. }), "{err}");
         assert!(err.to_string().contains("timeout"));
         assert!(started.elapsed() < Duration::from_secs(2));
-        let still_running = std::process::Command::new("pgrep")
-            .args(["-f", "sleep 7.317"])
-            .status()
-            .unwrap()
-            .success();
-        assert!(!still_running, "timed-out child was left running");
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let _ = std::fs::remove_file(&pid_file);
+        // Gone, not even a zombie (that would still show `(sleep)`); a new
+        // process that reused the PID would show another name.
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+        assert!(
+            !stat.as_deref().is_ok_and(|s| s.contains("(sleep)")),
+            "timed-out child left running or unreaped: {stat:?}"
+        );
     }
 }
