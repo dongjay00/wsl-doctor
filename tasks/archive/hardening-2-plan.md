@@ -38,7 +38,7 @@ T7 문서·spec 반영, PR 머지
 ### Checkpoint A
 - [x] SC 1–8, 테스트·clippy·fmt·CI, `check` 출력 0.2.0과 비교
 
-- [ ] Task 7: 문서·spec 반영, PR → `main`
+- [x] Task 7: 문서·spec 반영, PR → `main`
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

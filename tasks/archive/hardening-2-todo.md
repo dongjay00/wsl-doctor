@@ -70,4 +70,4 @@ Source spec: spec/SPEC-hardening-2.md · Plan: tasks/plan.md · 브랜치 `v0.3-
 ## Task 7: 문서·spec 반영, PR
 - [x] CHANGELOG `[Unreleased]`, README·가이드(영·한)에서 바뀐 거부 조건
 - [x] `SPEC-remedy.md`·`SPEC-doctor.md`·`SPEC-cockpit.md` 반영, `SPEC-hardening-2.md` Status: implemented
-- [ ] PR → CI → `main` 머지
+- [x] PR → CI → `main` 머지 (PR #4, `8c715bb`)
