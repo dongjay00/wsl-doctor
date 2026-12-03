@@ -14,5 +14,6 @@ record that supersedes the old one; old records are not deleted.
 | [0006](0006-exit-code-3-for-incomplete-results.md) | `check` exits 3 when results are incomplete |
 | [0007](0007-few-dependencies.md) | Few dependencies; new ones need approval |
 | [0008](0008-publish-to-crates-io.md) | Publish all five crates to crates.io under `wsl-doctor-` names |
+| [0009](0009-publish-from-github-actions.md) | Publish from a hand-run GitHub Actions workflow with Trusted Publishing |
 
 Detailed requirements and their history are in `spec/`.
