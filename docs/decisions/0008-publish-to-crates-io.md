@@ -1,7 +1,8 @@
 # ADR-0008: Publish all five crates to crates.io under `wsl-doctor-` names
 
 ## Status
-Accepted
+Accepted. Where `cargo publish` runs is amended by
+[ADR-0009](0009-publish-from-github-actions.md).
 
 ## Date
 2026-12-03

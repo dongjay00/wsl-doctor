@@ -108,6 +108,8 @@ pub fn parse_meminfo(raw: &str) -> Result<MemInfo, ProbeError> {
 - 모듈 id, 디렉터리, 라이브러리 이름(`[lib] name`)은 그대로다. 코드는 `use probe::…`를 계속 쓴다. `cargo -p`에는 패키지 이름을 쓴다(`cargo test -p wsl-doctor-probe`).
 - 다섯 crate는 버전을 함께 올리고, 의존 순서대로 배포한다: probe → doctor → remedy → cockpit → wsl-doctor. `cargo publish --workspace`가 이 순서를 따른다.
 - 배포 전 확인: `cargo publish --workspace --dry-run --target x86_64-unknown-linux-gnu`(Linux에서. macOS에서는 바이너리 링크 단계만 실패한다). 실제 `cargo publish`는 되돌릴 수 없으므로(yank만 가능) 사람이 실행한다.
+- 0.3.0 다음 버전부터는 GitHub Actions `Publish` workflow(`.github/workflows/publish.yml`)로 배포한다(ADR-0009). 사람이 태그를 지정해 수동 실행하고(`workflow_dispatch`만), `crates-io` 환경을 거치며, crates.io Trusted Publishing으로 인증한다(저장소에 토큰 없음). 태그는 `main`에 있어야 하고 다섯 crate의 버전과 같아야 한다. Linux에서 dry-run을 먼저 돌린다.
+- 순서: 버전 올리기 PR 머지 → `v*` 태그 push(Release workflow가 정적 바이너리 첨부) → Publish workflow 실행.
 - 사전 빌드한 정적 바이너리(GitHub release)는 그대로 유지한다.
 
 ## Out of Scope (Deferred, V2+)

@@ -1,0 +1,63 @@
+# Publishes the five crates to crates.io from an existing `v*` tag
+# (ADR-0009). Run by hand only: a published version cannot be removed.
+# Authenticates with crates.io Trusted Publishing (OIDC), so the repository
+# holds no crates.io token. Each crate's trusted publisher on crates.io names
+# this repository, `publish.yml` and the `crates-io` environment.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v0.4.0"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  crates-io:
+    runs-on: ubuntu-24.04
+    # Required reviewers on this environment (repository settings) make a
+    # second person, or a second click, approve each publish.
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived crates.io token
+    env:
+      # Never interpolated into scripts directly.
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - name: Check the tag is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main || { echo "$TAG is not on main"; exit 1; }
+      - name: Check the tag matches every crate's version
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$manifest")
+            test "v$version" = "$TAG" || { echo "tag $TAG != $manifest version $version"; exit 1; }
+          done
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Dry run (packages and builds every crate)
+        run: cargo publish --workspace --locked --dry-run
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --workspace --locked
