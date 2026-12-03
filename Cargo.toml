@@ -6,7 +6,7 @@ members = ["crates/probe", "crates/doctor", "crates/remedy", "crates/cockpit", "
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-publish = false
+repository = "https://github.com/dongjay00/wsl-doctor"
 
 [workspace.dependencies]
 thiserror = "2.0"

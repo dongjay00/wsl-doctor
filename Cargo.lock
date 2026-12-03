@@ -223,16 +223,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
-name = "cockpit"
-version = "0.3.0"
-dependencies = [
- "doctor",
- "insta",
- "probe",
- "ratatui",
-]
-
-[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -410,16 +400,6 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
-]
-
-[[package]]
-name = "doctor"
-version = "0.3.0"
-dependencies = [
- "insta",
- "probe",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1087,18 +1067,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
-name = "probe"
-version = "0.3.0"
-dependencies = [
- "insta",
- "rustix",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "wait-timeout",
-]
-
-[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1291,20 +1259,6 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "remedy"
-version = "0.3.0"
-dependencies = [
- "doctor",
- "insta",
- "probe",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "rustc_version"
@@ -1957,13 +1911,59 @@ name = "wsl-doctor"
 version = "0.3.0"
 dependencies = [
  "clap",
- "cockpit",
- "doctor",
- "probe",
- "remedy",
  "rustix",
  "serde_json",
  "tempfile",
+ "wsl-doctor-cockpit",
+ "wsl-doctor-doctor",
+ "wsl-doctor-probe",
+ "wsl-doctor-remedy",
+]
+
+[[package]]
+name = "wsl-doctor-cockpit"
+version = "0.3.0"
+dependencies = [
+ "insta",
+ "ratatui",
+ "wsl-doctor-doctor",
+ "wsl-doctor-probe",
+]
+
+[[package]]
+name = "wsl-doctor-doctor"
+version = "0.3.0"
+dependencies = [
+ "insta",
+ "serde",
+ "serde_json",
+ "wsl-doctor-probe",
+]
+
+[[package]]
+name = "wsl-doctor-probe"
+version = "0.3.0"
+dependencies = [
+ "insta",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wait-timeout",
+]
+
+[[package]]
+name = "wsl-doctor-remedy"
+version = "0.3.0"
+dependencies = [
+ "insta",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "wsl-doctor-doctor",
+ "wsl-doctor-probe",
 ]
 
 [[package]]

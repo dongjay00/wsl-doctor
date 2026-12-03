@@ -93,7 +93,7 @@ pub enum Probed<T> {
 4. `wsl_env`가 WSL2가 아니라고 판단하면 `static_snapshot`은 `powershell.exe`/`cmd.exe`를 **한 번도 호출하지 않는다**(FakeRunner 호출 기록으로 검증).
 5. `live_snapshot`은 외부 명령을 호출하지 않는다(FakeRunner 호출 기록 0회).
 6. `top_processes` 중간에 프로세스가 사라지는 상황(`status` 읽기가 NotFound)을 fake로 재현해도 나머지 결과를 돌려준다.
-7. `cargo test -p probe -- --ignored`를 이 PC에서 실행하면 실제 시스템에서 `static_snapshot`이 모든 항목을 `Ok`로 수집하고, `static_snapshot` 전체가 **3초 안에** 끝난다.
+7. `cargo test -p wsl-doctor-probe -- --ignored`를 이 PC에서 실행하면 실제 시스템에서 `static_snapshot`이 모든 항목을 `Ok`로 수집하고, `static_snapshot` 전체가 **3초 안에** 끝난다.
 8. `live_snapshot` 1회 수집이 실제 시스템에서 **50ms 안에** 끝난다(1초 갱신 TUI가 버벅이지 않도록).
 9. clippy 경고 0, `cargo fmt --check` 통과, 라이브러리 코드에 `unwrap()`/`expect()` 없음.
 

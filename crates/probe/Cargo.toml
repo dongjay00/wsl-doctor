@@ -1,11 +1,17 @@
 [package]
-name = "probe"
+name = "wsl-doctor-probe"
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 description = "Read-only system probes for wsl-doctor"
+keywords = ["wsl", "wsl2", "diagnostics"]
+categories = ["os::linux-apis"]
+
+[lib]
+# The module id stays the library name (spec/capability-map.md).
+name = "probe"
 
 [features]
 # Exposes FakeFs, FakeRunner and FakeEnv so other crates can test against fake systems.
