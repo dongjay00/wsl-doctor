@@ -28,7 +28,7 @@ jobs:
       # Never interpolated into scripts directly.
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Check the tag matches the crate version
